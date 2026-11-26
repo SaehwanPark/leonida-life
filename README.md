@@ -1,34 +1,38 @@
-# Leonida Life
+# Leonida Life (리오나이다 라이프)
 
-A text-based life simulator set in a fictionalized Leonida, inspired by Grand Theft Auto VI, statistical life simulators, and dice-driven gamebooks.
+GTA VI의 리오나이다를 배경으로, 통계 기반 인생 시뮬레이터와 주사위 판정형 게임북에서 영감을 받은 텍스트 기반 인생 시뮬레이션 게임.
 
-You are not the protagonist of GTA VI. You are someone born into economic hardship, growing up in the same society. Your family, neighborhood, opportunities, decisions, and chance shape a life from birth to death. Ordinary work, friendship, education, crime, family, and economic mobility are all possible paths, not mandatory quests.
+당신은 GTA VI의 주인공이 아니다. 같은 사회에서 경제적 어려움 속에 태어난 한 사람이다. 가족, 공동체, 기회, 선택과 우연이 출생부터 죽음까지의 삶을 만들어 간다. 평범한 노동, 우정, 교육, 범죄, 가족, 사회경제적 이동은 모두 가능한 삶의 경로이지 필수 퀘스트가 아니다.
 
-## Design goals
+## 핵심 설계
 
-- Start at birth in a household below the applicable federal poverty guideline, or in an eligible out-of-home care setting.
-- Let childhood circumstances and age-appropriate choices shape adulthood without determining it completely.
-- Ground the fictional world's missing socioeconomic details in public Florida data, with documented assumptions and fictional adjustments.
-- Use deterministic rules, seeded probability models, and reusable encounters rather than a runtime LLM.
-- Make an ordinary life worth playing; wealth and crime are neither mandatory nor universal victory conditions.
-- Keep the game local-first, keyboard-friendly, and reproducible.
+- 출생 시점의 연방빈곤지침 미만 가정 또는 별도 요건을 충족하는 가정 외 보호 환경에서 0세로 시작한다.
+- 성장 환경과 연령에 맞는 선택이 성인기의 출발점을 형성하되, 이후의 삶을 완전히 결정하지는 않는다.
+- 원작에 묘사되지 않은 사회경제적 환경은 플로리다 공개 데이터로 보완하고 가정과 세계관 보정을 명시한다.
+- 런타임 LLM 대신 결정적 규칙, 시드 기반 확률 모델, 재사용 가능한 인카운터를 활용한다.
+- 평범한 삶 자체가 즐길 만해야 한다. 부와 범죄는 필수 목표나 보편적인 승리 조건이 아니다.
+- 로컬 우선 실행, 키보드 중심 조작, 재현 가능한 시뮬레이션을 지향한다.
 
-## Project status
+## 지원 언어
 
-**Design phase.** This repository currently contains planning documents, not a playable game. Installation commands, screenshots, release badges, and build status will be added when implementation exists.
+초기 게임의 기본 지원 언어는 **한국어(ko-KR)** 다. UI, 생애 기록, 인카운터, 선택지, 도움말 등 플레이어가 접하는 콘텐츠를 한국어로 우선 제공한다. 영어는 후속 지원으로 계획하며 초기 출시의 필수 요건으로 삼지 않는다. 게임 규칙과 표시 텍스트를 분리해 향후 번역 및 현지화를 지원한다.
 
-Planned stack: TypeScript (strict), React, Vite, CSS Modules, Zod, IndexedDB, Vitest, fast-check, and Playwright. Python (uv, Polars, NumPy/SciPy) is for offline research and calibration, not gameplay.
+## 개발 상태
 
-## Documentation
+**설계 단계.** 현재 저장소에는 기획 및 설계 문서가 있으며, 실행 가능한 게임은 아직 없다. 설치 명령, 스크린샷, 릴리즈 배지, 빌드 상태는 실제 구현 이후 추가한다.
 
-| Document | Purpose |
+예정 기술스택: TypeScript(strict), React, Vite, CSS Modules, Zod, IndexedDB, Vitest, fast-check, Playwright. Python(uv, Polars, NumPy/SciPy)은 오프라인 데이터 연구와 모델 보정에만 활용한다.
+
+## 프로젝트 문서
+
+| 문서 | 역할 |
 | --- | --- |
-| [Project proposal](docs/PROPOSAL.md) | Vision, scope, priorities, risks, and delivery strategy |
-| [Game specification](docs/SPECIFICATION.md) | Player-facing rules, simulation semantics, and acceptance criteria |
-| [Technical design](docs/TECHNICAL_DESIGN.md) | Architecture, contracts, modeling, content, persistence, and testing |
-| [Benchmark research](docs/BENCHMARKS.md) | Reference games, empirical sources, and research/validation plan |
-| [Agent instructions](AGENTS.md) | Engineering and autonomous development conventions |
+| [프로젝트 제안서](docs/PROPOSAL.md) | 비전, 범위, 우선순위, 위험 요소, 개발 전략 |
+| [게임 명세](docs/SPECIFICATION.md) | 게임 규칙, 시뮬레이션 계약 및 인수 조건 |
+| [기술설계](docs/TECHNICAL_DESIGN.md) | 아키텍처, 모델링, 콘텐츠, 저장, 검증 |
+| [벤치마크 조사](docs/BENCHMARKS.md) | 레퍼런스 게임, 공개 데이터, 연구 및 검증 계획 |
+| [개발 에이전트 지침](AGENTS.md) | 엔지니어링 및 자율 개발 원칙 |
 
-## Status and rights
+## 권리 및 배포
 
-This is an independent, unofficial fan-project concept. It is not affiliated with, endorsed by, or an official extension of Rockstar Games or Take-Two Interactive. Third-party names, characters, and settings belong to their respective rights holders. No original game assets are included. Public release and licensing of the fictional world pack require a separate rights review; no license or permission to distribute third-party material is implied. The engine should remain separable from the setting.
+이 프로젝트는 독립적인 비공식 팬 프로젝트 구상이며 Rockstar Games 및 Take-Two Interactive의 공식 외전이 아니고 이들과 제휴하거나 승인을 받은 것이 아니다. 제3자의 명칭, 인물 및 세계관에 관한 권리는 해당 권리자에게 있다. 원작 게임 에셋은 포함하지 않는다. 세계관 데이터의 공개 배포와 라이선스는 별도의 권리 검토가 필요하며, 제3자 콘텐츠의 배포 허가를 전제하지 않는다. 엔진과 세계관 데이터는 분리 가능한 상태로 유지한다.

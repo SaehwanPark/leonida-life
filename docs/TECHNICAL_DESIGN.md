@@ -1,87 +1,87 @@
-# Technical design
+# 기술설계
 
-Status: initial architecture baseline. Game behavior is defined in [SPECIFICATION.md](SPECIFICATION.md). This document explains how to implement it. Prefer the simplest correct solution; introduce complexity in response to demonstrated need.
+상태: 초기 아키텍처 기준선. 게임 행동은 [게임 명세](SPECIFICATION.md)를 따른다. 이 문서는 구현 접근법을 정의한다. 가장 단순하고 올바른 해결책을 우선하며 실제 필요성이 입증된 경우에만 복잡성을 추가한다.
 
-## 1. Stack and decisions
+## 1. 기술스택과 주요 결정
 
-| Concern | Baseline |
+| 영역 | 기본 선택 |
 | --- | --- |
-| Language/runtime | TypeScript strict, browser and Node.js LTS |
-| UI/build | React, Vite, CSS Modules, CSS variables |
-| Session management | React reducer/context or simpler local state; one authoritative engine state |
-| Boundary validation | Zod for serialized content, saves and external inputs |
-| Persistence | IndexedDB adapter, JSON import/export |
-| Randomness | Explicit seeded PRNG, stable named streams; PCG32 candidate, subject to reference-vector tests |
-| Research | Python, uv, Polars, NumPy/SciPy; offline only |
-| Tests | Vitest, fast-check, Playwright; headless simulation CLI |
-| Quality | ESLint, TypeScript typechecking, dependency-cycle checks as warranted, GitHub Actions |
-| Distribution | Static browser build; optional Tauri desktop wrapper later |
+| 언어/런타임 | TypeScript strict, 브라우저 및 Node.js LTS |
+| UI/빌드 | React, Vite, CSS Modules, CSS variables |
+| 세션 관리 | React reducer/context 또는 더 단순한 로컬 상태; 엔진 상태가 유일한 진실의 원천 |
+| 경계 검증 | Zod: 직렬화된 콘텐츠, 세이브, 외부 입력 |
+| 영속화 | IndexedDB 어댑터, JSON 가져오기/내보내기 |
+| 난수 | 명시적인 시드 기반 PRNG, 안정적인 명명 스트림; PCG32 후보, 참조 벡터 테스트 필요 |
+| 데이터 연구 | Python, uv, Polars, NumPy/SciPy; 오프라인 전용 |
+| 테스트 | Vitest, fast-check, Playwright; 헤드리스 시뮬레이션 CLI |
+| 품질 | ESLint, TypeScript 타입 검사, 필요에 따른 순환 의존 검사, GitHub Actions |
+| 배포 | 정적 브라우저 빌드; 추후 선택적 Tauri 데스크톱 래퍼 |
 
-Use one package and lockfile initially. Pin supported toolchain and library versions at scaffolding time; do not fabricate dependency files or CI badges in the design-only repository. No backend server, runtime LLM, web API dependency, global state framework, complex FP library, ECS, or generic event language initially. Evaluate worker threads/Web Workers or Rust/WASM only after profiling identifies a meaningful bottleneck.
+초기에는 하나의 패키지와 lockfile을 사용한다. 스캐폴딩 시 지원되는 도구 및 라이브러리 버전을 고정한다. 설계 단계에서 가짜 의존성 파일이나 CI 배지를 만들지 않는다. 백엔드 서버, 런타임 LLM, 웹 API 의존성, 전역 상태 프레임워크, 복잡한 FP 라이브러리, ECS, 범용 이벤트 언어는 초기 도입하지 않는다. 프로파일링을 통해 유의미한 병목을 확인한 경우에만 worker threads/Web Workers 또는 Rust/WASM을 검토한다.
 
-## 2. Architecture and repository layout
+## 2. 아키텍처와 저장소 구조
 
-Functional Core, Imperative Shell; domain-oriented modular monolith. The simulation core accepts explicit data and returns values, without React, browser storage, file/network access, system clock, or hidden randomness. Browser UI and headless Node CLI use the same core. Python generates versioned data artifacts; it is not a runtime dependency.
+Functional Core, Imperative Shell 패턴과 도메인 중심 모듈러 모놀리스를 사용한다. 시뮬레이션 코어는 명시적인 데이터를 받아 값을 반환하며 React, 브라우저 저장소, 파일/네트워크 접근, 시스템 시각, 숨겨진 난수에 의존하지 않는다. 브라우저 UI와 헤드리스 Node CLI는 같은 코어를 사용한다. Python은 버전이 지정된 데이터 산출물을 생성하며 런타임 의존성이 아니다.
 
 ```mermaid
 flowchart TD
-  R[Public data and documented source assumptions] --> P[Offline Python pipeline]
-  P --> W[Versioned world pack]
-  C[Authored characters, encounters, localization] --> W
-  UI[React UI] --> A[Application/session]
-  CLI[Headless CLI] --> A
-  A --> S[Simulation orchestration]
-  S --> D[Domain rules and random primitives]
+  R[공개 데이터와 출처별 가정] --> P[오프라인 Python 파이프라인]
+  P --> W[버전이 지정된 세계관 팩]
+  C[창작 인물, 인카운터, 현지화] --> W
+  UI[React UI] --> A[애플리케이션/세션]
+  CLI[헤드리스 CLI] --> A
+  A --> S[시뮬레이션 오케스트레이션]
+  S --> D[도메인 규칙과 난수 기본 함수]
   W --> S
-  A --> I[Persistence adapter]
-  S --> E[Structured domain events]
-  E --> V[Presentation and reports]
+  A --> I[영속화 어댑터]
+  S --> E[구조화된 도메인 이벤트]
+  E --> V[표시 및 보고서]
 ```
 
-Indicative structure; create directories as their features are implemented, not as empty ceremony.
+아래는 예시 구조다. 기능을 구현할 때 필요한 디렉터리를 만들며 형식적인 빈 구조를 미리 생성하지 않는다.
 
 ```text
 src/
-  domain/                # cohesive modules: household, character, finance, ...
-  simulation/            # lifecycle, orchestration, encounters, RNG
-  content/               # schemas, loaders, cross-reference validation
-  application/           # session commands, effect coordination
-  persistence/           # storage adapters and migrations
-  presentation/          # event projections, localization
-  ui/                    # React and styles
-world/leonida/           # source definitions + generated compact artifacts
-research/                # Python pipelines, provenance, calibration
-  sources/               # manifests, not huge raw downloads
+  domain/                # 가구, 인물, 재정 등 응집된 도메인 모듈
+  simulation/            # 생애, 오케스트레이션, 인카운터, RNG
+  content/               # 스키마, 로더, 참조 검증
+  application/           # 세션 명령, 부수효과 조정
+  persistence/           # 저장 어댑터 및 마이그레이션
+  presentation/          # 이벤트 표시 모델, 현지화
+  ui/                    # React와 스타일
+world/leonida/           # 원본 정의 및 생성된 경량 데이터
+research/                # Python 파이프라인, 출처, 보정
+  sources/               # 출처 manifest; 대용량 원본 데이터 제외
   pipelines/
   calibration/
 tools/                   # simulate, inspect, validate-world
 ```
 
-Dependencies flow from UI/CLI to application to simulation to domain/primitives. Content schemas and adapters are boundary modules. Avoid cycles and domain modules importing aggregate WorldState merely for convenience. Pass narrow state slices and parameters. Compose cross-domain behavior at simulation level via explicit state updates and typed events; do not introduce a generic event bus or repository/service classes without need. Keep module-local tests adjacent to source, separate integration/E2E suites when needed. Export small meaningful module APIs, avoid barrel cycles.
+의존성은 UI/CLI → application → simulation → domain/primitives 방향으로 흐른다. 콘텐츠 스키마와 어댑터는 경계 모듈이다. 순환 의존 및 편의를 위해 도메인 모듈이 전체 WorldState를 import하는 구조를 피한다. 좁은 상태 조각과 파라미터를 전달한다. 도메인 간 동작은 시뮬레이션 계층에서 명시적 상태 갱신과 타입이 지정된 이벤트로 합성한다. 필요 없는 범용 이벤트 버스나 repository/service 클래스를 도입하지 않는다. 모듈 단위 테스트는 소스 가까이에 두고 필요에 따라 통합/E2E 테스트를 분리한다. 공개 모듈 API는 작고 의미 있게 유지하고 barrel export에 의한 순환을 피한다.
 
-## 3. Domain model and invariants
+## 3. 도메인 모델과 불변조건
 
-Use strict TS, readonly inputs, discriminated unions for mutually exclusive states, brands for meaningful ID and units when justified, checked constructors at boundaries, exhaustive switch. `Readonly` is shallow; nested values and arrays must be readonly by design. Do not assume a brand alone validates runtime data. Avoid type-level programming that obscures a rule.
+TypeScript strict, readonly 입력, 상호 배타적 상태의 discriminated union, 필요한 경우 ID/단위의 branded type, 경계의 검증 생성 함수, exhaustive switch를 활용한다. `Readonly`는 얕은 제약이므로 중첩 값과 배열도 readonly로 설계한다. brand만으로 런타임 데이터가 검증되는 것은 아니다. 규칙의 의미를 흐리는 타입 수준 프로그래밍은 지양한다.
 
-| Model | Responsibility |
+| 모델 | 책임 |
 | --- | --- |
-| Character | Stable identity, birth date, life status, attributes, skills, health, education, personal finance |
-| Household | Members, shared cash/obligations, dwelling, dependent support |
-| Guardianship / Relationship | Explicit participants; relationship type, directional trust/closeness, history |
-| Employment / Occupation | Actual arrangement vs definition; job seeking separate from student/retired statuses |
-| Region / Organization | Locations, institutions, economic conditions, opportunities |
-| ActiveEncounter | Stable instance ID, definition ID, cast, context, offered choices, expiration |
-| WorldDefinition | Readonly definitions, provenance, parameters, registries, versions |
-| WorldState | Mutable-over-time state, keyed by IDs, dynamic conditions |
-| LifeHistory | Structured chronological significant events and decisions |
+| Character | 안정적 정체성, 출생일, 생존 상태, 능력치, 기술, 건강, 교육, 개인 재정 |
+| Household | 구성원, 공동 현금/의무, 거주지, 부양 |
+| Guardianship / Relationship | 명시적 참여자, 관계 유형, 방향성 있는 신뢰/친밀도, 이력 |
+| Employment / Occupation | 실제 고용 관계와 직종 정의의 구분; 구직 상태와 학생/은퇴 상태 분리 |
+| Region / Organization | 장소, 기관, 경제 환경, 기회 |
+| ActiveEncounter | 안정적인 인스턴스 ID, 정의 ID, 참여자, 맥락, 제시된 선택지, 만료 |
+| WorldDefinition | readonly 정의, 출처, 파라미터, 레지스트리, 버전 |
+| WorldState | 시간에 따라 변화하는 ID 기반 상태 및 동적 환경 |
+| LifeHistory | 시간 순서가 있는 구조화된 주요 사건 및 선택 이력 |
 
-Model people once and reference by ID. Canonical facts in definitions and simulated state are separate. Represent age, money, and time consistently; store money as safe integer cents (check overflow, signs, rounding), with separate positive amounts and signed balances where needed. Derive age from dates. Represent death and pending decision as explicit states. No dangling references, contradictory household memberships, or impossible alive/dead transitions. Do not hide duplicate state in UI or derived caches.
+개인은 한 번만 모델링하고 ID로 참조한다. 공식 설정은 정의 데이터에, 시뮬레이션 상태는 별도로 유지한다. 연령, 화폐, 시간 단위를 통일한다. 화폐는 안전한 정수 센트로 저장하며 오버플로, 부호, 반올림을 검증한다. 필요시 양수 금액과 부호 있는 잔액을 별도 타입으로 구분한다. 연령은 날짜에서 도출한다. 사망과 선택 대기는 명시적인 상태로 표현한다. 끊어진 참조, 모순되는 가구 소속, 불가능한 생존 상태 전이는 허용하지 않는다. UI 또는 파생 캐시에 독립적인 중복 상태를 숨기지 않는다.
 
-A family-origin is a variant with explicit eligibility evidence; care-origin is distinct. For birth sampling, ensure the eligible population is nonempty and sample from a precomputed conditional distribution instead of unbounded rejection. Keep source year, family unit definition and poverty ratio inspectable. Validate person/household/birth weighting and geography mappings. Calibration may refine distribution but cannot silently alter origin criteria.
+가정 출신은 명시적인 자격 근거를 갖는 variant이며 보호 출신과 구분한다. 출생 추출에서는 적격 집단이 비어 있지 않은지 검증하고 무제한 rejection sampling 대신 사전 계산된 조건부 분포를 이용한다. 출처 연도, 가족 단위 정의, 빈곤 비율을 조회 가능하게 한다. 개인/가구/출생 가중치와 지역 매핑을 검증한다. 모델 보정이 출생 선정 조건을 암묵적으로 변경해서는 안 된다.
 
-## 4. Engine contract
+## 4. 엔진 계약
 
-Indicative interface (names may evolve, preserve semantics):
+예시 인터페이스다. 이름은 바뀔 수 있으나 의미론은 보존한다.
 
 ```ts
 type Command =
@@ -103,36 +103,36 @@ function step(
   command: Command,
   world: WorldDefinition
 ): StepResult {
-  // Implementation belongs to the simulation layer.
+  // 실제 구현은 시뮬레이션 계층에서 담당한다.
   return resolveCommand(state, command, world);
 }
 ```
 
-`initialize(seed, world, options)` constructs initial state. `step` is pure and deterministic given versions and inputs. Rejected commands do not change state or RNG. A failed in-game action is an accepted outcome, not a programming error. Save/load, presentation, and debug queries do not consume gameplay randomness. Use `advancing | awaiting-choice | ended` phases and explicit terminal state. Any transition affecting a player decision must record it and halt as appropriate.
+`initialize(seed, world, options)`는 초기 상태를 생성한다. `step`은 동일 버전과 입력에 대해 순수하고 결정적이다. 거부된 명령은 상태나 RNG를 변경하지 않는다. 게임 속 행동의 실패는 유효한 판정 결과이지 프로그래밍 오류가 아니다. 저장/불러오기, 표시, 디버그 조회는 게임플레이 난수를 소비하지 않는다. `advancing | awaiting-choice | ended` 단계와 명시적인 종료 상태를 사용한다. 플레이어 선택에 영향을 주는 전이는 이를 기록하고 필요시 정지해야 한다.
 
-### Monthly lifecycle
+### 월별 생애 진행
 
-Keep the internal calendar at month precision, including birthdays and effective dates. Batch advancement is repeated single-month advancement (same logical result for equivalent commands, no pending decision skipped). Initial candidate phase order:
+생일과 적용 시점을 포함한 내부 달력은 월 단위 정밀도를 유지한다. 배치 진행은 단일 월 진행의 반복이며 동등한 명령에 대해 같은 논리적 결과를 생성하고 대기 선택지를 건너뛰지 않는다. 초기 단계 순서의 후보는 다음과 같다.
 
-1. Establish interval and calendar context; update world/region conditions and due scheduled changes.
-2. Evaluate household, education, employment and NPC transitions from relevant state.
-3. Settle income, obligations, transfers, arrears and explicit borrowing with a defined effective-period convention.
-4. Resolve health, development, relationships, mortality and consequences in a documented order.
-5. Evaluate encounter candidates, schedule/activate decisions, update chronology and produce summary events.
+1. 기간과 달력 맥락을 설정하고 세계/지역 환경 및 예정된 변화를 갱신한다.
+2. 관련 상태를 바탕으로 가구, 교육, 고용, NPC의 상태 전이를 평가한다.
+3. 정의된 적용 기간 규칙에 따라 소득, 의무, 이전, 연체, 명시적 차입을 정산한다.
+4. 건강, 발달, 관계, 사망 및 결과를 문서화된 순서로 판정한다.
+5. 인카운터 후보를 평가하고 결정을 예약/활성화하며 연대기와 요약 이벤트를 생성한다.
 
-Before implementing, explicitly define the period convention for birth, death, work start/end, birthdays, and school enrollment; use it consistently. A terminal result short-circuits further player actions. Resolve multiple events with stable priorities/tie-breakers. Cross-character shocks apply once, not independently. Avoid hidden order effects: take a phase-start snapshot when simultaneous decisions require it; apply changes in deterministic order. Use scheduled follow-up events with explicit dates, IDs, expiry and deduplication, not real-world timers.
+구현 전 출생, 사망, 근무 시작/종료, 생일, 학교 등록의 유효 기간 규칙을 명시하고 일관되게 적용한다. 종료 결과는 추가 플레이어 행동을 차단한다. 다중 이벤트에는 안정적 우선순위와 동률 해결 규칙을 사용한다. 숨은 실행 순서 효과를 방지하기 위해 동시 의사결정에 필요한 경우 단계 시작 스냅샷을 활용하고 변경을 결정적 순서로 적용한다. 여러 인물에 대한 공유 충격은 독립적으로 추첨하지 않는다. 후속 사건은 명시적 날짜, ID, 만료, 중복 제거가 있는 일정으로 등록하며 현실 타이머를 사용하지 않는다.
 
-### Randomness and replay
+### 난수 및 재현성
 
-Central random primitives: uniform integer/float, Bernoulli, categorical, weighted sampling, bounded draws, empirical distribution, hazard-to-interval conversion. Use checked probabilities, stable ordering before weighted selection and known PRNG test vectors. For a constant hazard over a year, monthly probability is `1 - (1 - annualProbability) ** (1 / 12)`; do not apply that to prevalence or nonconstant hazards without justification. Define competing risks and absolute vs relative encounter weights explicitly.
+공통 난수 기본 함수: 균등 정수/실수, Bernoulli, categorical, 가중 추출, 제한 범위 추출, 경험적 분포, 위험률의 기간 변환. 검증된 확률, 가중 추출 전 안정적인 정렬, 알려진 PRNG 참조 벡터를 활용한다. 연중 일정 위험률을 가정할 때 월별 확률은 `1 - (1 - annualProbability) ** (1 / 12)`이다. 유병률이나 일정하지 않은 위험률에 근거 없이 적용하지 않는다. 경쟁 위험과 절대 발생률/상대 인카운터 가중치를 명시적으로 구분한다.
 
-Derive domain RNG streams from a master seed using a stable documented derivation and versioned algorithm. Start with a few streams (population, economy, health, encounters, NPC); split further only as needed. Persist stream state/counters; no `Math.random()` in the core. UI cosmetic randomness, if any, is isolated. Reproducibility is within a fixed engine/world/PRNG version and documented numeric semantics, not arbitrary future code versions. Use stable ordering, stable IDs, and canonical logical comparison; do not depend on locale sorting or browser clock. Serialize any bigint state explicitly if selected by the PRNG implementation.
+마스터 시드에서 안정적이고 문서화된 파생 방식 및 버전이 지정된 알고리즘으로 도메인 RNG 스트림을 생성한다. 초기에는 인구, 경제, 건강, 인카운터, NPC 정도로 시작하고 필요에 따라 분리한다. 스트림 상태/카운터를 저장하며 코어에서 `Math.random()`을 직접 호출하지 않는다. UI의 장식적 난수는 필요시 격리한다. 재현성은 고정된 엔진/세계관/PRNG 버전과 문서화된 수치 의미론 내에서 보장하며 모든 미래 버전과의 호환까지 요구하지 않는다. 안정된 정렬과 ID, 정규화된 논리 상태 비교를 사용하고 언어별 정렬이나 브라우저 시각에 의존하지 않는다. PRNG가 bigint를 사용하면 직렬화를 명시적으로 처리한다.
 
-## 5. Rules and encounters
+## 5. 규칙, 인카운터 및 현지화
 
-Separate empirical parameters, pure probability calculation, draw, state transition, and presentation. A typical function sequence is `calculateJobLossProbability`, `sampleBernoulli`, `terminateEmployment`. Unit-test each independent contract. Use explicit feasible actions; no reliance on unrestricted scripts or reflection to modify state.
+실증 파라미터, 순수 확률 계산, 추첨, 상태 전이, 표시를 분리한다. 예를 들어 `calculateJobLossProbability`, `sampleBernoulli`, `terminateEmployment`의 조합이며 각 독립 계약을 테스트한다. 가능한 행동을 명시적으로 표현하고 상태를 변경하는 무제한 스크립트나 리플렉션에 의존하지 않는다.
 
-Start with typed TypeScript definitions for encounter rules and JSON for static data and localized templates. An encounter is not an arbitrary expression language. Define shared helpers only after repeated meaningful patterns emerge.
+인카운터 규칙은 타입이 지정된 TypeScript 정의, 정적 데이터와 현지화 템플릿은 JSON으로 시작한다. 인카운터를 범용 표현 언어로 만들지 않는다. 의미 있는 반복 패턴이 확인된 뒤 공통 헬퍼를 정의한다.
 
 ```ts
 const apprenticeshipOffer = defineEncounter({
@@ -147,37 +147,44 @@ const apprenticeshipOffer = defineEncounter({
 });
 ```
 
-This is an interface sketch, not compiled code. Definitions refer to typed functions for conditions, cast selection and effects; serialized IDs reference validated registries. Capture all relevant active instance context; revalidate command feasibility at resolution only according to explicit time semantics. Render structured events with localization templates and safe plain text; never interpret narrative as logic. Content validation must catch duplicate IDs, missing translations, broken references, unreachable age conditions when detectable, invalid probability parameters and missing handlers.
+이는 컴파일된 코드가 아닌 인터페이스 예시다. 정의는 발생 조건, 참여자 선택, 효과의 타입 안전한 함수를 참조하며 직렬화된 ID는 검증된 레지스트리에 대응한다. 활성 인스턴스의 필요한 맥락을 보존한다. 명령 판정 시 재검증은 명시적인 시간 의미론에 따라 수행한다. 구조화된 이벤트는 안전한 일반 텍스트와 현지화 템플릿으로 표시한다. 서술을 로직으로 해석하지 않는다. 콘텐츠 검증은 중복 ID, 누락된 필수 언어 키, 끊어진 참조, 탐지 가능한 불가능한 연령 조건, 잘못된 확률 파라미터, 누락된 핸들러를 검사한다.
 
-## 6. NPC and world simulation
+### 한국어 우선 현지화
 
-Use persistent detailed state for player, household and close NPCs; simplified transitions for peripheral NPCs; regional population distributions for unseen people. First version can simulate a small explicit cast rather than implement dynamic tier management. Generate additional characters on demand from conditional distributions; bind them permanently to identity. Store last-updated simulation month; catch up inactive characters with defined aggregate transitions before reactivation. Preserve already known facts and chronology. Avoid maintaining millions of agents or creating people solely for a forced plot.
+- 초기 지원 locale은 `ko-KR`이며, UI와 세계관 콘텐츠는 한국어가 기준이다. 영어(`en` 또는 추후 결정할 locale)는 후속 지원이며 초기에는 번역 파일이나 영문 텍스트를 강제하지 않는다.
+- 엔진은 안정적인 ID, 도메인 이벤트 및 구조화된 파라미터를 반환한다. presentation 계층은 해당 키의 한국어 템플릿을 선택하고 사람 이름, 조사, 호칭, 날짜, USD 금액 등을 문맥에 맞게 표시한다. 필요에 따라 `Intl`과 작은 한국어 조사 처리 함수를 사용한다. 고유명사의 공식 한국어 표기가 미확정이면 일관된 잠정 표기를 유지한다.
+- UI 문자열과 세계관 서술을 각각 응집된 위치에 두되 중복 번역 카탈로그나 범용 현지화 프레임워크를 성급하게 구축하지 않는다. 직렬화된 ID와 이벤트 키에는 언어에 독립적인 식별자를 사용한다.
+- 기본 한국어 카탈로그의 필수 키와 변수 호환성을 검증한다. 지원하지 않는 locale을 요청할 경우 기본 한국어를 사용하며, 한국어 키 누락을 영문 fallback으로 숨기지 않는다. 번역이나 표시 변경은 난수 소비, 저장 상태, 논리적 결과에 영향을 주지 않는다.
 
-NPC choices use feasible action sets with simple policy rules first. If needed, add bounded utility scores from character preferences, constraints, and relationships; probabilistic tie-breaking uses the NPC stream. Canon NPCs have documented hard constraints and versioned timeline facts; personality weights are design assumptions, not psychometric measurements. Never infer demographic group membership as a criminality or ability modifier. Track organization membership and shared events centrally.
+## 6. NPC 및 세계 시뮬레이션
 
-## 7. Empirical pipeline and data contracts
+플레이어, 가구, 가까운 NPC는 지속적이고 상세한 상태를 갖고 주변 NPC는 간소화된 상태 전이, 미등장 인구는 지역 인구분포를 사용한다. 초기에는 동적 계층 관리 없이 작은 명시적 인물 집합을 시뮬레이션할 수 있다. 필요한 경우 조건부 분포에서 추가 인물을 생성하고 안정적 정체성에 영구적으로 연결한다. 마지막 갱신 월을 보존하며 비활성 인물은 재등장 전에 정의된 집합적 전이로 시간을 따라잡는다. 이미 알려진 사실과 연대기를 보존한다. 수백만 에이전트를 관리하거나 정해진 줄거리를 강제하기 위해 인물을 생성하지 않는다.
 
-See [BENCHMARKS.md](BENCHMARKS.md) for source candidates. Workflow: retrieve and pin public source vintage/checksum -> harmonize geographies/units/codes -> weighted estimation or documented proxy -> fictional mapping and adjustment -> validate -> export compact JSON. Keep original source data outside the runtime bundle and avoid large binary files in Git. A manifest includes source URL, source table/file, release/reference year, retrieval date, license/terms, geography, transformation version, weight definition, variable/units, missingness, caveats and provenance category. Document whether a value is canon, inferred, empirical, or designed. Separate measured baseline from gameplay adjustment; never overwrite the baseline without trace.
+NPC는 가능한 행동 집합과 단순한 정책부터 사용한다. 필요한 경우 인물 선호, 제약, 관계의 제한된 효용 점수를 도입한다. 확률적 동률 해소에는 NPC 난수 스트림을 사용한다. 원작 NPC는 문서화된 강제 제약 및 버전이 있는 타임라인 사실을 갖는다. 성격 가중치는 심리측정값이 아니라 설계 가정이다. 인구집단 소속을 범죄 성향이나 능력 보정치로 해석하지 않는다. 조직 소속과 공유 사건을 중앙에서 추적한다.
 
-Conditional joint distributions matter for family size, income, parent age, education, employment and housing. Use calibrated weighted/synthetic samples, not raw source records as NPCs. ACS PUMS geography is PUMA-level and household data are not a birth cohort; use public birth data and explicit assumptions to reconcile. Distinguish FPG from OPM/SPM. Use historical nominal guidelines and dollars for the respective years. Cross-sectional prevalence is not a transition probability; calibrate hazards/flows using longitudinal or administrative data where available, label assumptions otherwise. Future years use modeled trends/scenarios, never unobserved future actuals.
+## 7. 실증 파이프라인 및 데이터 계약
 
-Keep a small synthetic fixture World Pack for unit tests and first vertical slice. Include at least one empirical end-to-end birth or wage/housing artifact early to validate the pipeline contract. Runtime loader validates schema and references at startup/build; offline extraction need not run for ordinary app builds when generated artifacts are committed. Version schemas independently of code and data releases.
+출처 후보는 [벤치마크 조사](BENCHMARKS.md)를 참조한다. 처리 흐름: 공개 데이터 확보 및 버전/checksum 고정 → 지리/단위/코드 정합화 → 가중 추정 또는 명시적 대리 지표 → 허구 세계관 매핑 및 조정 → 검증 → 경량 JSON 내보내기. 원본 데이터는 런타임 번들 밖에 두며 대용량 바이너리의 Git 저장을 피한다. manifest에 출처 URL, 테이블/파일, 발행/기준 연도, 취득일, 라이선스/조건, 지역, 변환 버전, 가중치 정의, 변수/단위, 결측, 한계, 근거 분류를 포함한다. 공식 설정, 추론, 실증, 설계를 구분한다. 측정된 기준과 게임 보정값은 별도로 유지하고 추적 없이 기준값을 덮어쓰지 않는다.
 
-## 8. Persistence and application boundary
+가족 규모, 소득, 부모 연령, 교육, 고용, 주거에는 조건부 결합분포가 중요하다. 보정된 가중/합성 표본을 사용하며 실제 원본 레코드를 NPC로 쓰지 않는다. ACS PUMS는 PUMA 단위 지리를 사용하고 가구 데이터가 곧 출생 코호트는 아니다. 공개 출생 자료와 명시적 가정을 이용해 정합화한다. FPG와 OPM/SPM을 구분한다. 해당 연도의 명목 지침 및 달러를 사용한다. 횡단면 비율은 전이 확률이 아니다. 가능하면 종단/행정 자료로 위험률과 이동을 보정하고, 불가능한 부분은 가정을 명기한다. 미래 연도는 모델링된 추세와 시나리오를 사용하며 관측되지 않은 미래의 실제 수치를 가정하지 않는다.
 
-Save envelope: schemaVersion, engineVersion, worldPackVersion, RNG algorithm/version and stream states, seed, authoritative game state, active encounters, decision history and relevant narrative events. Do not store duplicated RNG/state copies that can diverge. Snapshot plus useful history, not full event sourcing. Validate imported content before replacing active state. Migrations are pure and explicitly versioned; unsupported versions fail without destructive writes. Save atomically per slot; only commit stable boundaries. Surface failures and offer export. Keep UI local and offline; a production browser build must be usable without gameplay network calls (initial asset loading or optional offline packaging is separate). No personal telemetry, accounts, or external inference.
+단위 테스트와 최초 슬라이스용 작은 합성 fixture World Pack을 유지한다. 파이프라인 계약을 확인하기 위해 초기부터 출생 또는 임금/주거 관련 실증 데이터의 소규모 end-to-end 산출물 한 개 이상을 포함한다. 런타임 로더는 시작/빌드 시 스키마와 참조를 검증한다. 생성된 산출물이 커밋되어 있다면 일반 앱 빌드에 오프라인 추출을 강제하지 않는다. 스키마 버전은 코드와 데이터 버전과 구분한다.
 
-## 9. Validation and tooling
+## 8. 저장과 애플리케이션 경계
 
-- Unit tests express function contracts and boundary cases, not incidental implementation. Use explicit examples, deterministic inputs, no unnecessary mocks or trivial getter tests.
-- Property tests: reproducibility, valid references, cash/asset conservation under relevant transfers, finite probabilities, nonnegative stocks where required, terminal states, rejected commands not consuming RNG, batching equivalence.
-- Integration: family financial shock, age-18 recap, scope-wide shock, choice queue, save/load with pending choice, death mid-life, content references.
-- E2E: start, keyboard-only life, advance/choice, inspection, save/restore, death and replay. Avoid brittle narrative text snapshots; assert meaning or keys where practical.
-- Statistical validation: fixed seed sets and predeclared tolerances, compare suitable conditional distributions/cohorts; report Monte Carlo uncertainty separately from survey uncertainty. Compare plausible decision policies under shared initial circumstances; no claim of causal real-world estimates from model output.
-- Headless CLI: run seeds and policies, export structured metrics (JSON/CSV), inspect a single trace, validate world pack. CLI must observe the same player-visible information unless explicitly running an oracle/debug policy. Avoid selection bias from excluding early deaths or failed simulations. Capture engine/data/seed/policy versions.
+세이브 envelope: schemaVersion, engineVersion, worldPackVersion, RNG 알고리즘/버전 및 스트림 상태, 시드, 권위 있는 게임 상태, 활성 인카운터, 선택 이력, 관련 서사 이벤트. 서로 불일치할 수 있는 RNG/상태의 중복 복사본은 저장하지 않는다. 전체 event sourcing 대신 스냅샷과 유용한 이력을 저장한다. 활성 상태 교체 전 가져온 콘텐츠를 검증한다. 마이그레이션은 순수하며 명시적으로 버전 관리한다. 지원하지 않는 버전은 파괴적 쓰기 없이 거부한다. 슬롯별로 원자적 저장을 하고 안정적 경계에서만 커밋한다. 실패 시 안내하고 내보내기를 제공한다. UI는 로컬 오프라인으로 작동하며 프로덕션 브라우저 빌드는 게임 진행 중 네트워크 호출을 요구하지 않아야 한다(초기 에셋 로딩 또는 선택적 오프라인 패키징은 별도 문제). 개인 텔레메트리, 계정, 외부 추론은 없다.
 
-CI initially runs lint, typecheck, unit/integration tests, content validation and build. Add a small deterministic simulation smoke suite and E2E as soon as meaningful. Large statistical runs belong in an explicit or scheduled job, not every PR. Keep fixed-seed regression tests focused on contracts, not every historical RNG outcome. Define performance budgets after measuring the first full life (latency, memory, headless throughput); do not promise a scale before measuring it.
+## 9. 검증 및 개발 도구
 
-## 10. Development approach and tradeoffs
+- 유닛테스트는 우연한 구현 방식이 아니라 함수 계약과 경계조건을 표현한다. 명시적 예시와 결정적 입력을 사용하며 불필요한 mock이나 자명한 getter 테스트를 지양한다.
+- 속성 기반 테스트: 재현성, 유효 참조, 해당 이전 거래의 자금/자산 보존, 유한한 확률, 필요시 비음수 잔량, 종료 상태, 거부 명령의 RNG 미소비, 배치 동등성.
+- 통합 테스트: 가구 경제 충격, 18세 결산, 범위 공유 충격, 선택 대기열, 선택 대기 중 저장/불러오기, 조기 사망, 콘텐츠 참조.
+- E2E: 시작, 한국어 키보드 전용 플레이, 진행/선택, 상세 조회, 저장/복원, 사망과 재플레이. 취약한 전체 서술 스냅샷 대신 가능하면 의미나 키를 검증하고 필수 한국어 텍스트의 완결성을 별도로 확인한다.
+- 통계 검증: 고정 시드 집합 및 사전 지정 허용오차, 적합한 조건부 분포/코호트 비교. Monte Carlo 오차와 조사 표본 불확실성을 구분한다. 공유 초기 조건에서 개연성 있는 행동 정책들을 비교하고 게임 모델 결과를 현실 인과 추정으로 주장하지 않는다.
+- 헤드리스 CLI: 시드 및 정책 실행, 구조화된 지표(JSON/CSV) 내보내기, 단일 생애 추적, 세계관 팩 검증. 명시적으로 oracle/debug 정책을 실행하지 않는 한 실제 플레이어에게 보이는 정보만 정책에 제공한다. 조기 사망이나 실패한 시뮬레이션을 제외하여 선택 편향을 만들지 않는다. 엔진/데이터/시드/정책 버전을 기록한다.
 
-Prefer native TS functions and unions to a heavy FP framework; local mutation of owned temporaries is acceptable if observable behavior is pure. Structural sharing beats full deep copies; avoid performance abstractions until profiling. Document non-obvious assumptions, especially probabilities and timing. Follow [AGENTS.md](../AGENTS.md). The proposal defines delivery slices; this architecture should evolve with the actual game, not become a second independent product.
+CI는 초기 lint, typecheck, 단위/통합 테스트, 콘텐츠 검증, 빌드를 수행한다. 의미 있는 단계부터 작은 결정적 시뮬레이션 smoke test와 E2E를 추가한다. 대규모 통계 실행은 모든 PR이 아니라 명시적 또는 예약된 작업에 둔다. 고정 시드 회귀 테스트는 과거 RNG 결과 전체가 아니라 계약을 중심으로 한다. 최초 완결된 인생의 지연시간, 메모리, 헤드리스 처리량을 측정한 뒤 성능 예산을 정의한다. 측정하기 전에 처리 규모를 보장하지 않는다.
+
+## 10. 개발 접근법과 트레이드오프
+
+무거운 FP 프레임워크보다 TypeScript 기본 함수와 union을 선호한다. 소유한 임시 객체의 지역적 변경은 외부에서 관찰되는 행동이 순수한 경우 허용한다. 전체 deep copy 대신 구조적 공유를 활용하고 프로파일링 전 성능 추상화를 지양한다. 자명하지 않은 가정, 특히 확률 및 시간 의미론을 문서화한다. [AGENTS.md](../AGENTS.md)를 따른다. 개발 슬라이스는 제안서에 정의되어 있으며 기술설계는 별도 제품이 되지 않도록 실제 게임과 함께 발전시킨다.

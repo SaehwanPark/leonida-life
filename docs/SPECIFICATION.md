@@ -1,114 +1,119 @@
-# Game specification
+# 게임 명세
 
-Status: initial normative baseline. **MUST** denotes a required behavior when its feature is implemented; **SHOULD** denotes a preferred default; **MAY** denotes optional behavior. The full specification is a target, not a requirement to implement every feature in the first slice. Numeric tuning values below are hypotheses unless identified as requirements.
+상태: 초기 규범적 기준선. **MUST(필수)**는 해당 기능을 구현할 때 지켜야 할 계약, **SHOULD(권장)**는 기본적으로 따를 방침, **MAY(선택)**는 선택적으로 구현할 행동이다. 전체 명세는 개발 목표이며 첫 슬라이스에서 모두 구현해야 한다는 의미는 아니다. 필수로 명기하지 않은 수치와 튜닝값은 잠정 가설이다.
 
-## 1. Player and world initialization
+## 1. 플레이어 및 세계 초기화
 
-- The default life starts at age zero, from a randomized birth cohort and economically disadvantaged origin. The default cohort is approximately 18 years before the GTA VI campaign anchor; the exact in-universe date MUST be verified before canon timeline content is committed. Release year is not automatically story year. A fixture date is acceptable for early slices and must be labeled.
-- A family-origin start MUST have pre-birth/at-birth annualized family-unit cash income strictly below 100% of the applicable HHS federal poverty guideline for the relevant year, geography, and family size (including the newborn). Define income and family-unit membership consistently; this is a game selection rule, not a claim of eligibility for any real benefit. Zero/negative income is allowed when valid. Missing or incompatible data MUST be handled explicitly.
-- Out-of-home care starts (e.g., foster placement, kinship care, residential care) MAY enter through a separate eligibility path. Orphanhood, care placement, and poverty are distinct facts. An infant's actual placement must be age-appropriate; future care entry can also happen through the simulation. Do not classify all foster children as orphans.
-- Sample the population using appropriate birth/family weights and conditional/joint distributions, not uniformly over households or independent demographic fields. Separate household survey weights from birth event weights; document proxies when birth-linked data are unavailable. Never present a source record as a named fictional person.
-- NPCs span the full socioeconomic distribution; only default player initialization is constrained. A family can subsequently become prosperous or poorer without forced reversion to poverty.
-- World data MUST distinguish canon, inference, empirical proxies, and designed assumptions. Canonical claims require dated evidence; absent evidence, use inference or design. Never treat Florida as a one-to-one literal map of Leonida.
-- Past before the campaign anchor is reconstructed with documented historical assumptions. After the anchor the future branches under simulation. The canonical start history is preserved for named NPCs, while pre-anchor player interactions must not contradict established facts. Campaign events need not occur identically after the anchor.
+- 기본 플레이는 0세부터, 무작위 출생 코호트와 경제적으로 불리한 출발점에서 시작한다. 기본 코호트는 GTA VI 캠페인 기준 시점 약 18년 전이다. 원작 타임라인 콘텐츠를 추가하기 전 정확한 작중 시점을 반드시 검증한다. 발매 연도가 곧 작중 연도는 아니다. 초기 슬라이스에서는 명시적으로 표시한 fixture 날짜를 사용해도 된다.
+- 가정 출신 시작점의 출생 직전 또는 출생 시점 연환산 가족 단위 현금소득은 해당 연도, 지역 및 가족 규모(신생아 포함)에 적용되는 HHS 연방빈곤지침(FPG)의 100% **미만**이어야 한다. 소득과 가족 단위의 정의를 일관되게 적용한다. 이는 게임의 표본 선정 기준이지 실제 복지제도 자격 판정이 아니다. 유효한 0 또는 음수 소득을 허용하고 누락되거나 호환되지 않는 데이터는 명시적으로 처리한다.
+- 위탁보호, 친족 보호, 시설 양육 등 가정 외 보호 환경은 별도의 자격 경로로 포함할 수 있다. 고아 여부, 보호 배치, 빈곤은 별개의 사실이다. 영아의 보호 배치는 연령에 적합해야 하며 성장 중에도 보호 환경에 진입할 수 있다. 모든 위탁보호 아동을 고아로 분류하지 않는다.
+- 가구 균등 추출이나 인구학적 속성의 독립 추출 대신 적절한 출생/가족 가중치와 조건부·결합분포를 사용한다. 가구 조사 가중치와 출생 사건 가중치를 구분하며 출생 연계 데이터가 없을 경우 대리 지표를 문서화한다. 원본 데이터의 개인 레코드를 이름이 있는 가상 인물로 직접 제시하지 않는다.
+- NPC는 사회경제적 분포 전체에서 생성한다. 불리한 출발점 제약은 기본 플레이어 초기화에만 적용한다. 이후 가족이 부유해지거나 더 가난해질 수 있으며 빈곤으로 강제 회귀시키지 않는다.
+- 세계관 데이터는 공식 설정(canon), 추론(inferred), 실증적 대리 자료(empirical), 게임 설계 가정(designed)을 반드시 구분한다. 공식 설정에 관한 주장은 시점이 명확한 근거를 요구한다. 근거가 없다면 추론 또는 설계로 표시한다. 플로리다를 리오나이다의 일대일 지도처럼 취급하지 않는다.
+- 캠페인 기준 시점 이전은 문서화된 역사적 가정으로 재구성하고 이후의 미래는 시뮬레이션에서 분기한다. 원작 NPC의 확정된 과거를 보존하며 기준 시점 이전 플레이어의 상호작용도 알려진 사실과 충돌하지 않아야 한다. 이후 본편 사건이 원작과 동일하게 발생할 필요는 없다.
 
-## 2. Time, lifecycle, and agency
+## 2. 시간, 생애 및 자기결정권
 
-Internal time uses integer months on a simulated calendar. The UI can batch months; batching MUST stop at a decision requiring player input or at death. Age is derived from birth date and current date. No wall clock advances a saved life.
+시뮬레이션 달력의 내부 시간 단위는 정수 월(month)이다. UI는 여러 달을 묶어 진행할 수 있으나 플레이어 입력이 필요한 선택이나 사망에 이르면 반드시 멈춘다. 연령은 생년월일과 현재 작중 날짜로부터 계산한다. 실제 시스템 시각에 따라 저장된 인생이 자동 진행되지 않는다.
 
-| Age | Experience | Typical UI compression |
+| 연령 | 플레이 경험 | 일반적인 UI 시간 압축 |
 | --- | --- | --- |
-| 0–2 | Birth, care, family and health; observation, no forced adult-like choice | 6–12 months |
-| 3–5 | Play, curiosity, age-appropriate preferences | 6–12 months |
-| 6–11 | School, friendships, hobbies, opportunities | 3–12 months |
-| 12–14 | Interests, school, family responsibilities, peer relationships | 3–6 months |
-| 15–17 | Education, permitted work, training, preparation for independence | 1–3 months |
-| 18+ | Autonomous adult life within actual resources and constraints | 1 month or until next significant choice |
+| 0~2세 | 출생, 양육, 가족, 건강 관찰; 성인처럼 선택하도록 강제하지 않음 | 6~12개월 |
+| 3~5세 | 놀이, 호기심, 연령에 맞는 선호 표현 | 6~12개월 |
+| 6~11세 | 학교, 친구, 취미, 기회 | 3~12개월 |
+| 12~14세 | 관심사, 학업, 가족 내 책임, 또래 관계 | 3~6개월 |
+| 15~17세 | 교육, 허용된 노동, 훈련, 독립 준비 | 1~3개월 |
+| 18세 이상 | 실제 자원과 제약 안에서 자율적으로 성인 생활 | 1개월 또는 다음 의미 있는 선택까지 |
 
-Age ranges and UI batch sizes are provisional; internal monthly semantics remain common across ages. Age-gated choices must be appropriate to capacity and fictional setting. Parents/guardians control major household decisions in childhood. Children may express preferences, seek support, or make age-appropriate choices; these need not be accepted by adults. A player can die before adulthood; do not guarantee reaching age 18. On reaching 18, provide a one-time readable recap of formative events, skills, relationships, circumstances, and currently accessible paths. The recap is a view of existing state, not a reset or arbitrary grant of skills. Adult development remains possible.
+연령 구간과 UI 배치 크기는 잠정안이지만 내부의 월 단위 의미론은 모든 연령에 공통 적용한다. 선택지는 해당 연령의 역량과 세계관에 적합해야 한다. 아동기에는 부모/보호자가 주요 가구 결정을 담당한다. 아동은 선호를 표현하거나 도움을 요청하고 연령에 맞는 행동을 선택할 수 있으나 보호자가 반드시 받아들일 필요는 없다.
 
-## 3. Character and household
+성인이 되기 전에 사망할 수 있으며 18세 도달을 보장하지 않는다. 18세 도달 시 성장 과정의 주요 사건, 기술, 관계, 상황 및 현재 접근 가능한 경로를 한 번 정리해 보여준다. 이 결산은 기존 상태의 표현이지 상태 초기화나 임의의 능력치 지급이 아니다. 성인기에도 능력과 기술의 성장이 가능해야 한다.
 
-A Character is a person with a stable ID, birth date, identity, attributes, skills, health, educational history, employment, finances, region, relationships, and life status. The player is a Character controlled by player commands. A Household has independent membership, shared resources and costs, dependents, and a residence. Guardianship is a relationship, not synonymous with household membership. Family moves, reunification, placement, income changes, death, and separation are valid events. Preserve kinship and personal identity when households change.
+## 3. 개인 및 가구
 
-Distinguish mutable attributes (general abilities), skills (learned capabilities), temperament/preferences, transient health/wellbeing, credentials, and social capital. Candidate attributes are learning/problem solving, practical ability, social skill, self-regulation, physical capacity, and creativity. Final set and range are provisional. Do not infer innate intelligence, morality, or criminal propensity from race, ethnicity, income, disability, family type, or care history. Model specific mechanisms and constraints instead. No global moral score or intelligence destiny.
+Character(인물)는 안정적인 ID, 출생일, 정체성, 능력치, 기술, 건강, 교육 이력, 고용, 재정, 지역, 관계, 생존 상태를 갖는다. 플레이어는 사용자의 명령을 받는 Character다. Household(가구)는 독립적인 구성원, 공동 자원 및 비용, 부양가족, 거주지를 갖는다. 보호자 관계와 가구 소속은 동일하지 않다. 가족의 이주, 재결합, 보호 배치, 소득 변화, 사망 및 분리는 유효한 사건이며 가구가 달라져도 친족 관계와 개인의 정체성을 보존한다.
 
-Childhood development arises from access, activity, support, health, existing skills, time, and chance. Choices typically alter exposure, practice, relationships, and subsequent opportunities, with diminishing returns. No unlimited grind, automatic aptitude from hardship, or irreversible ceilings based solely on childhood. Use the same domain model for adult development where applicable.
+변화 가능한 일반 능력치(attribute), 학습한 기술(skill), 기질/선호, 일시적인 건강 및 안녕 상태, 자격·학력, 사회적 자본을 구분한다. 능력치 후보는 학습/문제 해결, 실용 능력, 사회적 기술, 자기조절, 신체 역량, 창의성이다. 최종 구성과 범위는 잠정적이다. 인종, 민족, 소득, 장애, 가족 유형, 보호 이력을 근거로 선천적 지능, 도덕성, 범죄 성향을 추정하지 않는다. 대신 구체적인 메커니즘과 제약을 모델링한다. 단일 도덕 점수나 고정된 지능 운명을 도입하지 않는다.
 
-## 4. Core player loop
+아동기의 발달은 접근 가능한 환경, 활동, 지원, 건강, 기존 기술, 시간 및 우연에서 발생한다. 선택은 주로 노출되는 경험, 연습, 관계, 이후 기회를 변화시키며 한계효용은 체감한다. 무제한 능력치 노가다, 역경에 따른 자동 적성 부여, 아동기만으로 결정되는 불가역적 성장 상한을 지양한다. 적용 가능한 경우 성인기의 성장에도 동일한 도메인 모델을 사용한다.
 
-1. Read a life-log entry and optionally inspect current circumstances.
-2. Choose an available action or standing policy, or advance time.
-3. Resolve deterministic rules and probabilistic outcomes using current state.
-4. Apply consequences; record what happened and preserve persistent relationships and pending follow-ups.
-5. Advance routine months until a meaningful new choice or requested stop; save at stable boundaries.
+## 4. 핵심 플레이 루프
 
-Actions include education/training, work, applications, relocation, spending/saving, seeking support, relationship activities, and age-appropriate leisure. Standing policies (e.g., save surplus, seek a job, continue education) reduce repetitive interaction and must be changeable. No choice should be available when required resources or conditions are absent, except intentional attempts whose failure is a valid outcome. Explain inaccessible options when helpful without exposing hidden facts.
+1. 생애 기록을 읽고 필요한 경우 현재 상황을 조회한다.
+2. 가능한 행동, 지속 적용할 방침 또는 시간 진행을 선택한다.
+3. 현재 상태를 이용해 결정적 규칙과 확률적 결과를 판정한다.
+4. 결과를 적용하고 발생한 사건을 기록한다. 지속적인 인간관계와 대기 중인 후속 사건을 보존한다.
+5. 새로운 의미 있는 선택이나 요청된 정지 시점까지 일상적인 달을 진행한다. 안정적인 경계에서 저장한다.
 
-## 5. Socioeconomic systems
+행동에는 교육/훈련, 노동, 지원 및 신청, 이주, 소비/저축, 도움 요청, 인간관계, 연령에 맞는 여가가 포함된다. 잉여 소득 저축, 구직, 학업 지속 등의 장기 방침은 반복 조작을 줄이고 변경 가능해야 한다. 필요 자원이나 조건이 없으면 선택지를 제공하지 않는다. 단, 시도 자체가 가능하고 실패가 유효한 결과인 행동은 예외다. 도움이 되는 경우 숨겨진 정보를 노출하지 않고 선택 불가 사유를 설명한다.
 
-| Domain | Minimum target behavior |
+## 5. 사회경제적 시스템
+
+| 도메인 | 최소 목표 행동 |
 | --- | --- |
-| Household | income, essential costs, changes to membership, support, residence and guardianship |
-| Education | enrollment, attendance/progress, credentials, access and cost, adult training |
-| Employment | job eligibility, offers and applications, earnings, unemployment, work schedules and advancement |
-| Finance | cash, debt, assets, essential and discretionary expenditure, household transfers, taxes/benefits at suitable abstraction |
-| Housing/transport | regional rent, availability, moving costs, access to work/school, disruptions |
-| Health | age-dependent mortality and selected health events, functional impacts, expenses and recovery |
-| Relationships | persistent identity, directional trust/closeness, history, help and conflict |
-| Economy | regional employment opportunities, prices, shocks and cost changes; future stochastic scenario |
-| Crime/legal | abstract choices with income/risk, consequences, legal records and exit options; not real-world procedural instruction |
+| 가구 | 소득, 필수 비용, 구성원 변화, 지원, 거주, 보호자 관계 |
+| 교육 | 등록, 출석/진척, 자격, 접근성/비용, 성인 훈련 |
+| 고용 | 직업 자격, 제안/지원, 임금, 실업, 근무 일정과 경력 발전 |
+| 재정 | 현금, 부채, 자산, 필수/재량 지출, 가구 간 이전, 적절히 추상화된 세금/급여·복지 |
+| 주거/교통 | 지역별 임대료, 공급, 이사 비용, 직장/학교 접근성, 이동 장애 |
+| 건강 | 연령별 사망률과 일부 건강 사건, 기능 영향, 비용, 회복 |
+| 인간관계 | 지속적 정체성, 방향성 있는 신뢰/친밀도, 이력, 도움과 갈등 |
+| 경제 | 지역별 고용 기회, 물가, 충격, 비용 변화, 확률적 미래 시나리오 |
+| 범죄/법률 | 수입과 위험을 수반하는 추상화된 선택, 결과, 법적 기록, 이탈 기회; 현실의 범죄 실행 절차를 제공하지 않음 |
 
-Economic rules MUST distinguish household and personal resources, nominal currency and price-level comparisons, income and net wealth. A failed payment must not silently create a loan; missed bills, arrears and explicit borrowing are separate consequences. Debt contracts specify principal, interest, payment schedule and default behavior. Avoid infinite wealth loops or unexplained asset loss. Support systems must respect modeled eligibility and time period, including care transition support where applicable. Do not guarantee assistance or assume that support stops at 18.
+경제 규칙은 가구와 개인의 자원, 명목화폐와 물가 수준 비교, 소득과 순자산을 반드시 구분한다. 지불 실패가 암묵적으로 대출을 발생시키지 않아야 한다. 미납, 연체, 명시적 차입은 별개 결과다. 부채 계약은 원금, 이자, 상환 일정과 채무 불이행의 처리 방식을 명시한다. 무한 부의 축적 루프나 설명되지 않는 자산 소실을 방지한다. 지원제도는 모델링된 자격 및 적용 시기에 부합해야 하며 보호 종료 전후 자립 지원도 해당되는 경우 반영한다. 지원 수급을 보장하거나 18세에 반드시 종료된다고 가정하지 않는다.
 
-Inequality should result from rules: money absorbs shocks, access to education requires time and resources, networks affect opportunity, and debt creates constraints. Same rules apply to wealthy and poor characters. A rich character may face lower financial friction without compensating difficulty buffs. Ensure multiple plausible options to seek stability, including noncriminal paths, without forcing an escape from poverty. Failure may be meaningful and lives can end under hardship.
+불평등은 규칙의 상호작용에서 발생해야 한다. 자금은 충격을 흡수하고 교육에는 시간과 자원이 필요하며 인맥은 기회를 변화시키고 부채는 제약을 만든다. 부유층과 빈곤층에 동일한 규칙을 적용한다. 부유해지면 경제적 마찰이 줄어들 수 있으며 이를 상쇄하기 위한 인위적인 난이도 상승은 하지 않는다. 범죄를 선택하지 않는 경로를 포함하여 안정적인 생활을 추구할 다양한 기회를 마련하되 빈곤 탈출을 강제하지 않는다. 실패도 의미 있는 결과이며 어려움 속에서 인생이 끝날 수 있다.
 
-## 6. Encounters and narrative
+## 6. 인카운터와 서사
 
-Separate (a) eligibility, (b) event occurrence probability or rate, (c) participant selection, (d) player options, (e) action outcome probabilities, and (f) consequences. An encounter definition has a stable ID, scope, age bounds where applicable, prerequisites, cast requirements, narrative keys, occurrence model, choice availability, resolution rules, repeat/cooldown policy and optional follow-up scheduling. An active encounter records the selected participants and context; loading it MUST NOT reroll its occurrence or participants.
+(a) 발생 자격, (b) 사건 발생 확률 또는 발생률, (c) 참여자 선정, (d) 플레이어 선택지, (e) 행동 결과 확률, (f) 결과 적용을 구분한다. 인카운터 정의는 안정적인 ID, 적용 범위, 필요시 연령 범위, 전제조건, 참여자 요건, 서술 키, 발생 모델, 선택 가능 조건, 판정 규칙, 반복/재발 제한, 선택적 후속 일정으로 구성한다. 활성 인카운터는 선정된 참여자와 맥락을 저장하며 불러올 때 발생 여부나 참여자를 다시 추첨하지 않는다.
 
-Event pools: world, regional, household, personal life, education/work, relationships, and canon-specific. A shared regional shock occurs once at its scope and affects exposed individuals; do not roll independent hurricanes per person. Competing or mutually exclusive outcomes must have an explicit selection rule; no unintentional probability normalization of absolute rates. Unresolved choices cannot be silently overwritten. Priority, expiration, and conflict rules must be deterministic and documented.
+이벤트 풀은 전역, 지역, 가구, 개인 생애, 교육/직업, 인간관계, 원작 세계관 고유 사건으로 나눈다. 지역의 공유 충격은 해당 범위에서 한 번 발생해 노출된 개인에게 영향을 준다. 허리케인을 사람마다 독립 추첨하지 않는다. 경쟁하거나 상호 배타적인 결과에는 명시적 선택 규칙이 필요하다. 절대 발생률을 상대 가중치처럼 의도치 않게 정규화하지 않는다. 미해결 선택지를 조용히 덮어쓰지 않는다. 우선순위, 만료, 충돌 처리 규칙은 결정적이어야 하고 문서화한다.
 
-The player should see relevant facts, tradeoffs, and qualitative uncertainty, not hidden NPC thoughts or raw simulation omniscience. Exact probabilities are optional debug information. Narrative uses authored templates and structured events, with localization-ready keys. All runtime text is local; no LLM or network needed. Avoid sensationalizing childhood adversity; provide concise non-graphic treatment and content warnings/options where appropriate without changing the hidden simulation unless explicitly selected.
+플레이어는 관련 사실, 트레이드오프, 정성적 불확실성을 알 수 있어야 하며 NPC의 숨겨진 내면이나 엔진의 전지적 정보를 제공받지 않는다. 정확한 확률은 선택적 디버그 정보다. 구조화된 사건과 현지화 가능한 키, 사전에 작성한 문장 템플릿으로 서술한다. 모든 런타임 텍스트는 로컬에서 처리하며 LLM이나 네트워크가 필요하지 않다. 아동기의 역경을 선정적으로 묘사하지 않고 간결하고 비노골적으로 처리한다. 필요한 경우 콘텐츠 안내 및 표시 옵션을 제공하며 플레이어가 명시적으로 선택하지 않는 한 숨겨진 시뮬레이션은 변경하지 않는다.
 
-## 7. World and NPC behavior
+## 7. 세계관 및 NPC 행동
 
-Regional anchors: Vice City, Leonida Keys, Port Gellhorn, Ambrosia, Grassrivers, Mount Kalaga. Expansion must be coherent with travel, local institutions, economics, and canonical geography; the map's playable scale is not a population census. New NPCs can be authored or procedurally generated; once introduced, preserve stable ID, biography, and meaningful history.
+주요 지역: Vice City(바이스 시티), Leonida Keys(리오나이다 키스), Port Gellhorn(포트 겔혼), Ambrosia(앰브로시아), Grassrivers(그래스리버스), Mount Kalaga(칼라가산). 한글 표기는 잠정적이며 원작 공식 한국어 표기가 확인되면 통일한다. 지역 확장은 이동, 지역 기관, 경제 및 원작 지리와 개연성이 있어야 한다. 플레이 가능한 맵의 크기를 실제 인구 규모로 해석하지 않는다. 신규 NPC는 직접 창작하거나 절차적으로 생성하며 등장한 이후에는 안정적인 ID, 이력, 의미 있는 과거를 보존한다.
 
-Canonical NPCs should have dated constraints on whereabouts, status, known relationships and behavior; do not invent official past events. Meeting a named character is neither guaranteed nor necessary. Use indirect encounters through businesses, friends, and news where plausible. NPC decisions should reflect feasible actions and their own goals/resources; use simple policies before elaborate utility models. All simulated people age; inactive NPCs must be advanced coherently before reintroduction. No resurrection or age inconsistencies unless explicitly supported by the story (not planned).
+원작 NPC의 위치, 상태, 알려진 관계, 행동에 관한 시점별 제약을 정의한다. 과거의 공식 사건을 지어내지 않는다. 유명 인물과의 만남을 보장하거나 필수화하지 않는다. 사업체, 친구, 뉴스 등의 간접 접점도 개연성 있게 활용한다. NPC의 의사결정은 자신의 목표/자원 및 가능한 행동을 반영해야 하며 복잡한 효용 모델 이전에 단순한 행동 정책을 사용한다. 모든 시뮬레이션 인물은 나이를 먹으며 비활성 NPC도 재등장하기 전에 일관되게 시간을 반영한다. 명시적으로 세계관에 근거하지 않는 부활이나 연령 모순은 허용하지 않는다(현재 계획 없음).
 
-## 8. Interface and persistence
+## 8. 인터페이스, 언어 및 저장
 
-Main screen: life log, current date/age/region, brief situation, active choice or advance action. Detail views for person, household, relationships, finances, region and history. Keyboard supports focus navigation, choice activation, advance, pause/stop and detail views without traps or inaccessible shortcuts; mouse is supported. Use restrained responsive layout; avoid unnecessary modal chains. Never rely solely on color to convey status. Allow reading earlier entries; keep focus stable at meaningful transitions.
+메인 화면은 생애 기록, 현재 날짜/연령/지역, 간결한 상황 정보, 활성 선택지 또는 진행 버튼으로 구성한다. 개인, 가구, 관계, 재정, 지역 및 이력에 관한 상세 조회 화면을 제공한다. 키보드로 초점 이동, 선택, 진행, 정지 및 상세 조회가 가능해야 하고 키보드 트랩이나 접근 불가능한 단축키를 만들지 않는다. 마우스도 지원한다. 절제된 반응형 레이아웃을 사용하고 불필요한 연속 모달을 지양한다. 색상만으로 상태를 전달하지 않는다. 이전 기록을 읽을 수 있으며 의미 있는 화면 전환에서 초점을 안정적으로 유지한다.
 
-Save locally at stable decision boundaries and after resolved choices. Allow named slots, export/import, and explicit deletion. Save contains game/PRNG state, engine and world versions, active encounter, relevant history and schema version. Import validates before changing any active session; unsupported saves fail with actionable messages. No online account, telemetry or network dependency in gameplay. Browser refresh resumes the saved decision without rerolling. The same engine/world versions, seed and commands reproduce the same logical outcomes.
+**한국어(ko-KR)가 초기 게임의 기본 언어이자 필수 지원 언어다.** UI, 생애 기록, 인카운터, 선택지, 상태 설명, 도움말, 오류 및 저장 관련 안내 등 플레이어에게 노출되는 텍스트를 한국어로 완결한다. 영어 지원은 후속 과제이며 초기 구현/출시를 위한 필수 조건이 아니다. 파일명, 식별자, 공식 고유명사와 기술 용어는 필요에 따라 영어를 사용한다. 서술 및 UI 텍스트를 게임 로직과 분리하고 언어 변경은 시뮬레이션 상태, 선택지 ID, 확률 및 난수 결과에 영향을 주지 않아야 한다. 조사와 이름 호칭, 날짜 및 화폐 형식에 맞는 자연스러운 한국어 표현을 제공한다.
 
-## 9. End and replay
+안정적인 의사결정 경계 및 선택 판정 직후 로컬에 저장한다. 이름을 지정한 세이브 슬롯, 내보내기/가져오기, 명시적 삭제를 지원한다. 세이브에는 게임/PRNG 상태, 엔진/세계관 버전, 활성 인카운터, 관련 이력 및 스키마 버전을 포함한다. 가져오기는 활성 세션 변경 전 검증하며 미지원 세이브는 해결 방법을 알리는 메시지로 거부한다. 온라인 계정, 텔레메트리 및 플레이 중 네트워크 의존성은 없다. 브라우저 새로고침 후 저장된 선택을 재추첨하지 않고 재개한다. 동일 엔진/세계관 버전, 시드, 명령은 동일한 논리적 결과를 재현한다.
 
-A life ends at death, with a summary of lifespan, relationships, notable events, work, education, financial stability, and player-relevant milestones. No universal composite score or mandatory wealth target. Allow returning to menu and starting another life. Optional later modes may share seeds or alter origin sampling, but baseline remains disadvantaged birth. No forced continuation after death; no automatic generational succession in baseline.
+## 9. 인생 종료 및 재플레이
 
-## 10. Acceptance scenarios
+인생은 사망 시 종료되며 수명, 인간관계, 주요 사건, 직업, 교육, 경제적 안정, 플레이어에게 중요한 이정표를 결산한다. 보편적인 종합 점수나 필수 재산 목표는 없다. 메뉴로 돌아가 다른 인생을 시작할 수 있다. 추후 모드에서 시드 공유나 출발점 추출 조건을 변경할 수 있으나 기본은 불리한 출생 환경이다. 사망 후 진행을 강제하지 않으며 기본 게임에는 자동 세대 계승이 없다.
 
-These are observable contracts; implement them progressively as features land.
+## 10. 인수 시나리오
 
-| ID | Given / when / then |
+관찰 가능한 계약이며 기능을 구현함에 따라 점진적으로 적용한다.
+
+| ID | 주어진 상황 / 행동 / 기대 결과 |
 | --- | --- |
-| LIFE-01 | Valid seed and world / initialize twice / equivalent start and PRNG state; qualifying family-origin birth is strictly below guideline or explicitly care-origin |
-| LIFE-02 | Child with guardian / attempt an unavailable adult action / reject without advancing time or consuming gameplay RNG |
-| LIFE-03 | Age 17y11m / advance one valid month / age 18 recap once; skills and relationships retained |
-| LIFE-04 | A fatal outcome before age 18 / resolve / terminal state and life summary, no adult recap |
-| LIFE-05 | Same initial circumstances / different childhood activities / different accessible experience and opportunity distributions, not guaranteed jobs |
-| ECO-01 | Cash below payment / attempt payment / explicit insufficient-funds or arrears outcome, no implicit debt |
-| ECO-02 | Identical monetary shock with different liquidity / resolve / distinct feasible responses under identical rules |
-| NPC-01 | Existing NPC leaves and returns / reintroduce / same ID, coherent age and relevant retained facts |
-| EVT-01 | One region-level shock / advance / one occurrence shared by affected households |
-| EVT-02 | Pending decision / save then load / same participants, choice availability and RNG state |
-| EVT-03 | Advance in a batch / encounter requires choice / halt before advancing past the decision |
-| DET-01 | Same versions, seed and legal commands / UI vs CLI / equivalent canonical logical state and domain events |
-| SAVE-01 | Invalid or unsupported save / import / reject without corrupting existing slot |
-| END-01 | Death / attempt ordinary progression / reject; summary remains viewable |
-| UX-01 | Keyboard-only user / play a minimal complete life / no inaccessible required interaction |
+| LIFE-01 | 유효 시드와 세계관 / 두 번 초기화 / 동일한 출발점과 PRNG 상태; 가정 출신은 지침 미만, 아니면 명시적 보호 출신 |
+| LIFE-02 | 보호자가 있는 아동 / 불가능한 성인 행동 시도 / 시간 진행 및 게임 RNG 소비 없이 거부 |
+| LIFE-03 | 17세 11개월 / 유효한 한 달 진행 / 18세 결산 1회, 기술과 관계 보존 |
+| LIFE-04 | 18세 이전 치명적 결과 / 판정 / 종료 상태 및 인생 결산, 성인기 결산 없음 |
+| LIFE-05 | 동일 출발 환경 / 서로 다른 아동기 활동 / 접근 가능한 경험 및 기회 분포가 달라짐, 취업 보장 없음 |
+| ECO-01 | 현금 부족 / 지불 시도 / 명시적 잔액 부족 또는 연체 결과, 암묵적 차입 없음 |
+| ECO-02 | 동일 금전 충격, 다른 유동성 / 판정 / 동일 규칙 아래 가능한 대응이 달라짐 |
+| NPC-01 | 기존 NPC가 떠났다가 복귀 / 재등장 / 동일 ID, 일관된 연령과 이전 사실 보존 |
+| EVT-01 | 지역 단위 충격 / 진행 / 해당 가구가 공유하는 단일 발생 |
+| EVT-02 | 선택 대기 / 저장 후 불러오기 / 동일 참여자, 선택 가능 조건 및 RNG 상태 |
+| EVT-03 | 여러 달 배치 진행 / 선택 필요한 사건 발생 / 해당 선택을 지나치지 않고 정지 |
+| DET-01 | 동일 버전, 시드, 유효 명령 / UI와 CLI 비교 / 동일한 정규화 논리 상태 및 도메인 사건 |
+| SAVE-01 | 잘못되거나 미지원 세이브 / 가져오기 / 기존 슬롯 훼손 없이 거부 |
+| END-01 | 사망 / 일반 진행 시도 / 거부, 결산은 조회 가능 |
+| UX-01 | 키보드만 사용하는 플레이어 / 최소 완결 인생 플레이 / 접근 불가능한 필수 상호작용 없음 |
+| LANG-01 | 기본 한국어 설정 / 최소 완결 인생 플레이 / 누락된 텍스트 키, 미번역 필수 UI, 영문 fallback 없이 한국어 플레이 가능 |
 
-## 11. Deferred or undecided
+## 11. 미확정 사항
 
-Exact age-related activity availability, benefit formulas, occupation list, attribute scales, regional parameters, time anchor, content volume, and probability targets require source checks and playtests. Do not silently convert illustrative values in proposal or benchmark notes into calibrated requirements. Maintain explicit change rationale in PRs.
+연령별 활동의 정확한 자격, 복지 산식, 직업 목록, 능력치 범위, 지역 파라미터, 작중 기준일, 콘텐츠 분량, 확률 목표는 출처 확인과 플레이테스트가 필요하다. 제안서나 벤치마크에 있는 예시 수치를 보정 완료된 요구사항으로 암묵적으로 승격하지 않는다. 변경 근거를 PR에 명시한다.

@@ -1,40 +1,46 @@
-# Agent instructions
+# 개발 에이전트 지침
 
-## Orientation
+## 프로젝트 이해
 
-Leonida Life is an offline text-based life simulator. Read [README.md](README.md), [game specification](docs/SPECIFICATION.md), and the relevant parts of [technical design](docs/TECHNICAL_DESIGN.md) before changing rules or interfaces. [Proposal](docs/PROPOSAL.md) defines product intent; [benchmarks](docs/BENCHMARKS.md) records sources and research limitations. The repository is initially design-only; do not assume a runnable app or invent test commands.
+Leonida Life는 오프라인 텍스트 기반 인생 시뮬레이터다. 게임 규칙이나 인터페이스를 변경하기 전에 [README.md](README.md), [게임 명세](docs/SPECIFICATION.md), [기술설계](docs/TECHNICAL_DESIGN.md)의 관련 부분을 읽는다. [제안서](docs/PROPOSAL.md)는 제품 의도, [벤치마크 조사](docs/BENCHMARKS.md)는 근거 자료와 연구 한계를 정의한다. 초기 저장소는 설계 단계이므로 실행 가능한 앱이나 존재하지 않는 테스트 명령을 가정하지 않는다.
 
-## Workflow
+## 자율 개발 워크플로
 
-- Prioritize actionable open maintainer issues, then the next unfinished vertical slice toward the proposal. If blocked by a genuine product decision, report the blocker; otherwise make reasonable, documented, reversible assumptions and proceed.
-- Use GitHub issues for maintainer requests and feedback. Keep changes in small coherent slices. Open a WIP/draft PR early with scope, rationale, approach and verification checklist; push incremental coherent commits and record material decisions in the PR. Mark ready when validated; merge only when authorized by repository policy and maintainer instructions. Never bypass protection or overwrite unrelated work.
-- Inspect existing code, tests and docs; reuse appropriate contracts rather than building parallel implementations. Keep behavior, specification, and documentation aligned. If a rule changes intentionally, update its contract tests and relevant specification in the same slice.
-- Do not expand scope just to improve unrelated code. Avoid speculative framework work, mass formatting churn, and duplicative documents. Record assumptions, unresolved issues, verification results and known limitations.
+- 실행 가능한 열린 관리자 이슈를 우선 처리하고, 없으면 제안서의 다음 미완료 vertical slice를 진행한다. 실제로 제품 결정이 필요한 경우에는 블로커를 보고하고, 그 외에는 합리적이며 되돌릴 수 있는 가정을 문서화하고 진행한다.
+- 관리자의 지시와 피드백은 GitHub 이슈로 관리한다. 변경은 작고 응집도 높은 슬라이스로 나눈다. 범위, 배경, 접근법 및 검증 체크리스트를 갖춘 WIP/draft PR을 조기에 열고, 진척에 따라 일관된 커밋을 푸시하며 주요 결정을 PR에 남긴다. 검증 후 리뷰 가능 상태로 전환하고 저장소 정책과 관리자 지시에 따라 머지한다. 보호 정책을 우회하거나 무관한 작업을 덮어쓰지 않는다.
+- 기존 코드, 테스트, 문서를 먼저 살펴보고 적절한 계약을 재사용한다. 병렬 구현을 지양하고 런타임 행동과 명세, 문서의 정합성을 유지한다. 규칙을 의도적으로 변경할 경우 계약 테스트와 관련 명세를 같은 슬라이스에서 수정한다.
+- 무관한 코드 개선을 이유로 작업 범위를 확대하지 않는다. 추측성 프레임워크 개발, 대규모 포맷 변경, 중복 문서를 지양한다. 가정, 미해결 사항, 검증 결과, 알려진 한계를 기록한다.
 
-## Engineering principles
+## 엔지니어링 원칙
 
-Prefer the simplest correct implementation with domain/typing/FP techniques serving clarity, correctness and low cognitive load. No paradigm is an end in itself.
+가장 단순하고 올바른 구현을 우선한다. 도메인/타입 주도 개발과 함수형 프로그래밍(FP)은 정확성, 명료성, 낮은 인지부하를 위한 수단이지 그 자체가 목적이 아니다.
 
-- Model domain concepts and contracts before implementing behavior. Use consistent domain vocabulary in code, tests, content and docs. Organize by cohesive domain responsibility, not generic technical buckets; keep module APIs small and dependencies acyclic.
-- Use strict TypeScript; prefer discriminated unions for mutually exclusive states, meaningful units and branded IDs when useful, exhaustive branching, readonly input types and validated boundary constructors. Avoid `any`, unchecked assertions, and excessive type-level abstractions. Runtime data remains untrusted until validated.
-- Pure functions and explicit state transitions are the default for domain/simulation logic. Keep external effects (storage, clock, networking, UI) at the boundary. No hidden mutable global state or direct `Math.random()` in simulation. Same versions, seed and commands must reproduce logical results. Local mutation of owned temporaries, loops, and imperative syntax are acceptable when clear and observationally pure.
-- Keep code in understandable units. Split files/functions when cohesion or cognitive load warrants it, not to satisfy arbitrary line counts. Avoid needless wrappers, point-free cleverness, ubiquitous currying, generic `utils` dumping grounds, premature DRY, and unnecessary dependencies. Topologically order functions (dependencies before callers) where practical. Use 2-space indentation and ordinary ASCII spaces rather than non-breaking whitespace.
-- Prefer meaningful names and comments explaining non-obvious intent, assumptions, and reasoning, not comments narrating every line. Explicitly annotate public contracts where helpful; use inference locally. Separate expected domain failures from invalid commands and programming errors.
+- 행동을 구현하기 전에 도메인 개념과 계약을 모델링한다. 코드, 테스트, 콘텐츠, 문서에서 일관된 도메인 용어를 사용한다. 기술적 분류보다 응집된 도메인 책임을 중심으로 모듈화하며, 공개 API를 작게 유지하고 순환 의존을 방지한다.
+- TypeScript strict를 사용한다. 상호 배타적인 상태는 discriminated union으로, 혼동 가능성이 높은 ID와 단위는 의미 있는 타입이나 branded type으로 표현한다. exhaustive branching, readonly 입력, 검증된 생성 함수를 활용한다. `any`, 검증되지 않은 타입 단언, 과도한 타입 수준 추상화를 지양한다. 외부 런타임 데이터는 검증 전까지 신뢰하지 않는다.
+- 도메인과 시뮬레이션 로직은 순수 함수 및 명시적 상태 전이를 기본으로 한다. 저장, 시스템 시각, 네트워크, UI 등의 부수효과는 경계에서 격리한다. 숨겨진 가변 전역 상태나 시뮬레이션 내부의 직접적인 `Math.random()` 호출을 금지한다. 동일 버전, 시드, 명령은 동일한 논리적 결과를 생성해야 한다. 외부에서 관찰 가능한 부수효과가 없다면 소유한 임시 객체의 지역적 변경, 반복문, 명령형 구문을 허용한다.
+- 이해 가능한 크기의 코드 단위를 유지한다. 임의의 줄 수 제한이 아니라 응집도와 인지부하를 기준으로 함수와 파일을 나눈다. 불필요한 래퍼, 과도한 point-free 스타일과 currying, 비대한 범용 `utils`, 성급한 DRY, 불필요한 의존성을 지양한다. 가능하면 의존 함수가 호출 함수보다 앞에 오도록 위상정렬한다. 들여쓰기는 2 spaces, 공백은 일반 ASCII space를 사용하고 non-breaking space를 피한다.
+- 명료한 이름을 사용하고 주석은 코드의 동작을 반복하기보다는 자명하지 않은 의도와 가정, 근거를 설명한다. 공개 계약은 필요한 경우 명시적으로 타입을 지정하고 지역 구현은 타입 추론을 활용한다. 정상적인 도메인 실패와 잘못된 명령, 프로그래밍 오류를 구분한다.
 
-## Simulation and content
+## 시뮬레이션 및 콘텐츠
 
-- Preserve the default age-zero disadvantaged start, age-appropriate agency, conditional family/care origins, and the adult transition. Poverty is not a personality or ability score. Never invent deterministic demographic penalties or stereotype-based criminality.
-- Separate empirical parameters, probability calculations, random draws, and consequence application. Distinguish occurrence rates, pool weights, and action success probabilities. Record units, periods, source and assumptions for model coefficients. Never treat a cross-sectional distribution as a longitudinal transition without justification.
-- Keep world packs distinct from rules. Canon, inferred, empirical and designed facts must be identifiable. Do not present speculation as official lore or design values as measured statistics. Verify dated chronology, keep persistent NPC identities, and apply shared world shocks once.
-- No runtime LLM, external services, telemetry, or network dependence for play. Do not extract or redistribute copyrighted game assets; author original text and defer public world-pack licensing/distribution decisions to the maintainer.
+- 0세의 불리한 출발, 연령에 맞는 주도권, 가정/보호양육 조건부 생성, 성인기 전환을 보존한다. 빈곤은 성격이나 능력치가 아니다. 인구집단에 대한 결정적 페널티나 고정관념에 기반한 범죄 성향을 만들지 않는다.
+- 실증 파라미터, 확률 계산, 난수 추출, 결과 적용을 분리한다. 발생률, 이벤트 풀의 가중치, 행동 성공 확률을 구분한다. 모델 계수의 단위, 기간, 출처 및 가정을 기록한다. 근거 없이 횡단면 분포를 종단 전이 확률로 해석하지 않는다.
+- 세계관 팩(World Pack)과 규칙을 분리한다. 공식 설정(canon), 추론(inferred), 실증(empirical), 창작 설계(designed)를 식별할 수 있어야 한다. 추측을 공식 설정처럼, 설계값을 실측 통계처럼 제시하지 않는다. 시대적 정합성과 NPC의 지속적인 정체성을 유지하며 공유 충격은 해당 범위에서 한 번 판정한다.
+- 게임 실행은 런타임 LLM, 외부 서비스, 텔레메트리, 네트워크에 의존하지 않는다. 원작 게임 에셋을 추출하거나 재배포하지 않는다. 독자적인 텍스트를 작성하고 세계관 팩의 라이선스와 공개 배포 결정은 관리자에게 맡긴다.
 
-## Tests as executable contracts
+## 언어 및 현지화
 
-- For each meaningful rule or public function, cover observable behavior, boundary cases, failure modes and relevant invariants. Tests should remain valid across refactors preserving the contract. Do not enforce incidental call counts, internal helper shapes or entire narrative snapshots. Avoid redundant tests for trivial implementation details.
-- Use deterministic unit examples and property tests when input combinations matter. Include seed/state replay, invalid commands, references, financial conservation and terminal-state semantics where relevant. Use integration tests for cross-domain interactions and E2E for real user flows.
-- For probabilistic model changes, distinguish a correct sampler from a well-calibrated model; use fixed seed sets and documented tolerances, suitable denominators, and explicit empirical or designed targets. Large Monte Carlo checks are separate from normal PR checks. Never claim validation that was not run.
-- Run the actual repository-defined lint/typecheck/test/build and appropriate model/content validation commands before PR completion. Report commands and outcomes, including skipped checks and why. Add commands to README when implementation establishes them. No blanket coverage target or test-count metric.
+- 문서 및 플레이어 대상 콘텐츠의 기본 언어는 한국어다. UI, 생애 기록, 인카운터, 선택지, 오류 메시지, 도움말을 한국어로 우선 작성한다. 영어는 후속 지원이며 초기 구현에서 영문 번역을 강제하지 않는다.
+- 파일명, 코드 식별자, 안정적인 콘텐츠 ID, 이벤트 키, 타입명, 외부 기술 용어는 명료한 영어를 사용해도 된다. 데이터 출처명과 고유명사는 필요한 경우 원문을 유지한다.
+- 규칙과 표시 텍스트를 분리하며, 언어 선택이 난수나 시뮬레이션 결과에 영향을 주지 않도록 한다. 한국어 조사, 이름, 날짜, 화폐 표현을 고려한다. 번역 인프라를 과도하게 구축하지 말고 한국어의 완결성을 먼저 검증한다. 향후 영어 콘텐츠를 추가할 수 있도록 키와 데이터 계약을 유지한다.
 
-## Documentation
+## 실행 가능한 계약으로서의 테스트
 
-Keep README concise and honest about implementation status. Specification is the normative game behavior; technical design is architecture and contracts; proposal is product intent; benchmarks is evidence and research. Avoid copying the same rule into multiple docs. Use relative links and plain Markdown. English is the initial documentation language, with localization-ready player content. Do not change licensing, release/version policy, visibility, or distribution terms without maintainer direction.
+- 의미 있는 규칙과 공개 함수에 대해 관찰 가능한 행동, 경계조건, 실패 모드, 관련 불변조건을 검증한다. 계약이 유지되는 리팩토링에서 테스트도 유지되어야 한다. 내부 호출 횟수, 헬퍼의 형태, 전체 서술 스냅샷 등 구현 세부사항을 강제하지 않는다. 자명한 구현을 반복 검증하는 불필요한 테스트를 지양한다.
+- 결정적인 유닛테스트 예시와, 입력 조합이 중요한 경우 속성 기반 테스트를 사용한다. 필요한 곳에서 시드/상태 재현, 잘못된 명령, 참조 정합성, 자금 보존, 종료 상태를 검증한다. 도메인 간 상호작용은 통합 테스트, 실제 플레이 흐름은 E2E로 검증한다.
+- 확률 모델을 변경할 때 올바른 샘플러와 잘 보정된 모델을 구분한다. 고정 시드 집합, 문서화된 허용오차, 적절한 분모, 명시적인 실증 또는 설계 목표를 활용한다. 대규모 Monte Carlo 검증은 일반 PR 검증과 분리한다. 실행하지 않은 검증을 수행했다고 주장하지 않는다.
+- PR 완료 전에 저장소에 실제로 정의된 lint, typecheck, test, build 및 해당 모델/콘텐츠 검증 명령을 실행한다. 명령과 결과, 생략된 검증 및 이유를 보고한다. 구현을 통해 명령이 확립되면 README에 추가한다. 획일적인 커버리지나 테스트 개수 목표를 두지 않는다.
+
+## 문서 관리
+
+README는 간결하고 실제 구현 상태를 정확히 표현한다. 명세는 규범적 게임 행동, 기술설계는 아키텍처와 구현 계약, 제안서는 제품 의도, 벤치마크는 근거와 연구를 담당한다. 동일 규칙을 여러 문서에 중복 서술하지 않는다. 상대경로 링크와 일반 Markdown을 사용한다. 관리자 지시 없이 라이선스, 버전/릴리즈 정책, 저장소 공개 여부, 배포 조건을 변경하지 않는다.

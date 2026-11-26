@@ -1,77 +1,79 @@
-# Project proposal
+# 프로젝트 제안서
 
-Status: initial design baseline, 2026-11-26. This is a product proposal, not a claim of implemented functionality. Normative game rules live in [SPECIFICATION.md](SPECIFICATION.md); engineering decisions live in [TECHNICAL_DESIGN.md](TECHNICAL_DESIGN.md).
+상태: 초기 설계 기준선(2026-11-26). 이 문서는 제품 제안서이며 구현 완료를 뜻하지 않는다. 규범적 게임 규칙은 [게임 명세](SPECIFICATION.md), 엔지니어링 결정은 [기술설계](TECHNICAL_DESIGN.md)를 따른다.
 
-## Vision
+## 비전
 
-Leonida Life is a local-first, text-based life simulation in the world of GTA VI. Rather than reenact Jason and Lucia's story, players experience the society around them as an ordinary resident born into economic hardship. The game combines the circumstantial lottery of a statistical life simulator, the choices and dice of a gamebook, and the continuity of a persistent social world.
+Leonida Life는 GTA VI의 세계를 배경으로 하는 로컬 우선 텍스트 기반 인생 시뮬레이션이다. 제이슨과 루시아의 이야기를 재현하는 대신, 플레이어는 경제적 어려움 속에 태어난 평범한 주민으로서 그들이 살아가는 사회를 경험한다. 통계 기반 인생 시뮬레이터의 우연한 출발점, 게임북의 선택과 주사위 판정, 지속적으로 변화하는 사회의 연속성을 결합한다.
 
-The distinctive experience is **a life shaped by circumstances, choice, and chance**. The game should convey why economic resources, education, family, community, and luck matter without requiring a didactic narrative or reducing people to socioeconomic categories.
+핵심 경험은 **환경, 선택, 우연이 함께 만들어 가는 삶**이다. 교훈적인 서사를 강요하거나 인간을 사회경제적 범주로 환원하지 않으면서 경제적 자원, 교육, 가족, 공동체, 운이 삶에서 어떤 역할을 하는지 체험하게 한다.
 
-## Product pillars
+## 핵심 설계 원칙
 
-1. **Circumstance before agency.** Begin at age zero, with a constrained socioeconomic starting population. Growing up is a compressed playable prologue, not a point-buy character creator.
-2. **Agency without guarantees.** Childhood choices have modest, durable effects on skills, habits, and relationships; adulthood expands the decision space. Neither effort nor luck guarantees a desired outcome.
-3. **A living, recognizable world.** Canonical characters and organizations have plausible objectives, histories, and connections; generated NPCs fill gaps. A life with no direct encounter with a named GTA character remains valid.
-4. **Grounded fiction.** Florida public statistics provide empirical anchors where canon is silent. Explicitly distinguish observations, inference, and authored game design.
-5. **Emergent inequality.** Different outcomes arise from interacting rules: liquidity, risk exposure, access to opportunities, education, credit, housing, and safety nets. No artificial wealth-based difficulty scaling.
-6. **Low-friction play.** A readable life log, contextual choices, time compression, keyboard-first interaction, and optional detailed status views. Avoid repetitive chore management.
+1. **주어진 삶에서 시작한다.** 사회경제적으로 불리한 출발 집단에서 0세로 시작한다. 성장 과정은 능력치 포인트를 배분하는 캐릭터 생성기가 아니라 압축된 플레이 가능한 프롤로그다.
+2. **선택의 여지는 있지만 결과는 보장되지 않는다.** 아동기의 선택은 기술, 습관, 관계에 작지만 지속적인 영향을 준다. 성인기에는 선택 영역이 넓어진다. 노력도 운도 원하는 결과를 보장하지 않는다.
+3. **살아 있고 알아볼 수 있는 세계.** 원작 인물과 조직은 개연성 있는 목표, 이력, 관계를 가지며 신규 NPC가 빈틈을 채운다. 원작의 유명 인물을 한 번도 만나지 않는 삶도 온전한 플레이 경험이다.
+4. **현실에 근거한 허구.** 원작에 없는 정보는 플로리다 공개 통계로 보완한다. 관찰된 사실, 추론, 게임을 위한 창작을 명시적으로 구분한다.
+5. **창발적인 불평등.** 유동성, 위험 노출, 기회 접근성, 교육, 신용, 주거, 안전망의 상호작용에서 서로 다른 결과가 발생한다. 재산에 따른 인위적인 난이도 보정은 하지 않는다.
+6. **낮은 플레이 마찰.** 읽기 쉬운 생애 기록, 맥락에 맞는 선택지, 시간 압축, 키보드 중심 조작, 필요에 따른 상세 정보 조회. 반복적인 일상 관리 노가다는 지양한다.
 
-## Audience and value proposition
+## 대상 플레이어와 차별점
 
-Players who enjoy short-form life simulators, emergent storytelling, dice-based fan games, or the social world of GTA VI. The project competes on narrative variability, meaningful choices, and replayability, not audiovisual fidelity. No familiarity with GTA VI should be required to understand ordinary interactions, but knowledgeable players should recognize the setting.
+짧은 인생 시뮬레이터, 창발적 서사, 주사위 기반 팬 게임, GTA VI의 사회적 세계관을 좋아하는 플레이어를 대상으로 한다. 영상이나 음향의 충실도 대신 서사의 다양성, 의미 있는 선택, 재플레이 가치로 차별화한다. 일상적 상호작용을 이해하는 데 원작 지식은 필수가 아니지만 원작을 아는 사람은 세계관을 알아볼 수 있어야 한다.
 
-## Scope
+초기 UI와 모든 주요 플레이 콘텐츠는 한국어를 우선한다. 영어는 후속 지원으로 계획하고, 초기 구현은 번역 가능한 구조만 확보한다.
 
-The baseline is a single-player, offline, birth-to-death simulation. The player can pursue lawful work, education, family, public support, entrepreneurship, and abstract criminal paths. Model households, health, education, work, personal finances, relationships, relocation, and encounter-driven decisions. The world has six named regional anchors plus justified fictional additions, not a spatial recreation of the game map.
+## 범위
 
-Out of scope initially: action gameplay, 3D graphics, real-time movement, multiplayer, accounts, monetization, runtime generative AI, live data feeds, full population agent simulation, generations of playable heirs, exhaustive legal/medical/tax modeling, and detailed reenactment of the GTA VI campaign. Native desktop packaging is optional after the browser version proves useful.
+싱글플레이 오프라인 출생~사망 시뮬레이션을 기본으로 한다. 합법적 노동, 교육, 가족, 공적 지원, 창업, 추상화된 범죄 경로를 선택할 수 있다. 가구, 건강, 교육, 직업, 개인 재정, 인간관계, 이주, 인카운터 기반의 의사 결정을 모델링한다. 원작의 6개 주요 지역과 개연성 있는 추가 지역을 다루되, 원작 맵의 공간적 재현은 목표가 아니다.
 
-## Delivery strategy
+초기 제외 범위: 액션 플레이, 3D 그래픽, 실시간 이동, 멀티플레이, 계정, 수익화, 런타임 생성형 AI, 실시간 데이터 연동, 전 인구의 개별 에이전트 시뮬레이션, 플레이 가능한 후손으로의 세대 계승, 법률/의료/조세의 포괄적 정밀 모델링, GTA VI 캠페인의 상세 재현. 데스크톱 패키징은 브라우저 버전의 유용성이 입증된 이후 선택적으로 진행한다.
 
-Develop in independently reviewable vertical slices. Each slice should improve a playable path or establish a necessary contract; avoid a long infrastructure-only phase.
+## 개발 전략
 
-| Milestone | Demonstrable result |
+독립적으로 리뷰할 수 있는 vertical slice 단위로 개발한다. 각 슬라이스는 플레이 가능한 경로를 개선하거나 이에 필요한 계약을 확립해야 한다. 인프라만 만드는 단계가 장기화되지 않도록 한다.
+
+| 마일스톤 | 시연 가능한 결과 |
 | --- | --- |
-| M0: Walking skeleton | Seeded birth, calendar, one choice, one resolved outcome, save/load, and life summary through a minimal UI and headless CLI |
-| M1: First full life | One region, plausible household, compressed childhood, adulthood, minimal income/expenses, death and summary; repeatable complete runs |
-| M2: Childhood and household | Caregiving, family shocks, school and mentors, skills, schooling/care transitions; 18-year transition produces meaningful options |
-| M3: Socioeconomic paths | Work, training, housing, debt, safety nets, wealth accumulation, multiple lawful paths and abstract crime, shocks with differentiated consequences |
-| M4: Living Leonida | Region mobility, persistent NPCs, recognizable canonical anchors, authored and reusable encounters, timeline constraints |
-| M5: Empirical calibration | Reproducible offline data extraction, calibrated birth distributions and selected longitudinal targets, simulation reports |
-| M6: Release readiness | Accessibility, pacing, content breadth, replay, save migration, packaging if justified, rights review |
+| M0: Walking Skeleton | 시드 기반 출생, 달력, 한 가지 선택과 결과 판정, 저장/불러오기, 최소 UI와 헤드리스 CLI를 통한 생애 결산 |
+| M1: 첫 완결된 인생 | 한 지역, 개연성 있는 가구, 압축된 아동기, 성인기, 최소 수입/지출, 사망과 결산; 반복 가능한 완결 플레이 |
+| M2: 아동기와 가구 | 양육, 가족의 경제적 충격, 학교와 멘토, 기술, 교육/보호 상태 변화; 18세 전환 시 의미 있는 기회 |
+| M3: 사회경제적 경로 | 직업, 훈련, 주거, 부채, 안전망, 자산 축적, 다양한 합법 경로와 추상화된 범죄, 상황별 충격 결과 |
+| M4: 살아 있는 리오나이다 | 지역 이동, 지속적인 NPC, 원작 세계관과의 접점, 창작 및 재사용 가능한 인카운터, 타임라인 제약 |
+| M5: 실증적 보정 | 재현 가능한 오프라인 데이터 추출, 출생 분포 및 일부 종단 지표 보정, 시뮬레이션 보고서 |
+| M6: 출시 준비 | 접근성, 한국어 콘텐츠 완결성, 페이싱, 콘텐츠 폭, 재플레이, 세이브 마이그레이션, 필요시 패키징, 권리 검토 |
 
-Start with synthetic fixture data but verify data availability early for poverty filtering, birth households, foster care, wages, and housing. Add a small real-data slice before the domain becomes difficult to change. Milestones are ordering guidance, not deadlines. Integrate continuously rather than waiting for a milestone to finish all its systems.
+합성 fixture 데이터로 시작하되, 빈곤 조건 필터링, 출생 가구, 위탁보호, 임금, 주거 데이터의 가용성을 조기에 확인한다. 도메인 변경이 어려워지기 전에 소규모 실데이터 슬라이스를 추가한다. 마일스톤은 순서에 관한 지침이지 기한이 아니다. 한 마일스톤의 모든 시스템이 완성될 때까지 기다리지 말고 지속적으로 통합한다.
 
-## Success criteria
+## 성공 기준
 
-- A new player can understand their circumstances and play a complete life without reading external documentation.
-- The player sees a plausible relationship between earlier choices and later opportunities; no single childhood activity is always optimal.
-- Legal careers and ordinary relationships provide satisfying alternatives to crime.
-- The same seed, world/engine versions, and commands reproduce the same logical life.
-- Simulation outputs do not violate domain invariants; empirical anchors have explicit validation targets and limitations.
-- Distinct starts and decision policies produce materially different, interpretable life trajectories without contrived compensatory buffs.
-- A contributor can add an encounter or region without editing unrelated systems.
+- 신규 플레이어가 외부 문서 없이 자신의 상황을 이해하고 한 인생을 끝까지 플레이할 수 있다.
+- 과거 선택과 이후 기회 사이의 개연성 있는 관계를 경험한다. 모든 상황에서 최적인 아동기 활동은 없다.
+- 합법적 직업과 일상적 인간관계가 범죄의 만족스러운 대안이 된다.
+- 동일 시드, 세계관/엔진 버전, 명령이 동일한 논리적 인생을 재현한다.
+- 시뮬레이션 결과가 도메인 불변조건을 위반하지 않으며 실증 기반 모델은 명시적인 검증 목표와 한계를 갖는다.
+- 서로 다른 시작점 및 행동 정책이 인위적인 보정 없이 의미 있고 해석 가능한 삶의 차이를 만든다.
+- 기여자가 무관한 시스템을 수정하지 않고 인카운터나 지역을 추가할 수 있다.
 
-Initial pacing hypothesis: a complete run in roughly 30–60 minutes, with childhood approximately 10–20% of interaction time and about 10–20 meaningful childhood choices. These are playtest hypotheses, not fixed requirements; early death, long lives, and player pacing will vary.
+초기 페이싱 가설: 한 인생에 약 30~60분, 아동기는 상호작용 시간의 약 10~20%, 의미 있는 아동기 선택은 약 10~20회. 확정 요구사항이 아니라 플레이테스트를 위한 가설이다. 조기 사망, 장수, 플레이어의 속도에 따라 달라진다.
 
-## Risks and mitigations
+## 위험 요소와 대응
 
-| Risk | Mitigation |
+| 위험 | 대응 |
 | --- | --- |
-| Endless content and simulation scope | Complete thin lives early; increase depth only when a playable path needs it |
-| Uninteresting poverty grind | Compress routine periods; provide diverse plausible support and opportunity paths without guaranteeing mobility |
-| Arbitrary or stereotyped character models | Use weighted joint distributions, avoid demographic ability modifiers and unsupported causal assumptions, document adjustments |
-| Rare events overwhelm the ordinary life | Preserve meaningful base rates, compress time rather than indiscriminately inflate events |
-| Canon breaks under procedural simulation | Separate fixed past from simulated future; character constraints and dated provenance |
-| World state and tests become brittle | Typed state transitions, coherent module boundaries, deterministic PRNG, contract tests |
-| Data gaps and historical incompatibility | Mark designed fallback parameters, document uncertainty, validate against appropriate cohorts |
-| Third-party IP | Keep engine and world pack separate, use original text, avoid extracted assets, default to private development pending rights review |
+| 콘텐츠와 시뮬레이션 범위의 무한 확장 | 얇지만 완결된 인생을 조기에 구현하고 플레이 경로에 필요한 깊이부터 추가 |
+| 지루한 빈곤 관리 노가다 | 일상 압축, 다양한 개연성 있는 지원 및 기회; 빈곤 탈출 자체는 보장하지 않음 |
+| 자의적이거나 고정관념에 기반한 캐릭터 모델 | 가중 결합분포 사용, 인구집단별 능력 보정 및 근거 없는 인과 가정 지양, 보정 기록 |
+| 희귀 사건이 일상보다 지나치게 많음 | 기본 발생률의 의미를 유지하고 사건 빈도보다 시간 압축으로 해결 |
+| 절차적 시뮬레이션과 원작 설정의 충돌 | 확정된 과거와 분기되는 미래를 분리하고 인물 제약 및 시점별 출처 관리 |
+| 취약한 세계 상태와 테스트 | 타입 기반 상태 전이, 응집된 모듈 경계, 결정적 PRNG, 계약 테스트 |
+| 데이터 공백과 역사적 비정합성 | 설계 기반 대체값 표시, 불확실성 기록, 적절한 코호트로 검증 |
+| 제3자 지식재산권 | 엔진과 세계관 팩 분리, 독자적 텍스트, 추출 에셋 지양, 권리 검토 전 비공개 개발 권장 |
 
-## Open decisions
+## 미확정 사항
 
-- Exact in-universe anchor date and birth year after verification of the campaign chronology.
-- Final attribute set, event density, UI display precision, and balancing tolerances after prototype playtests.
-- Which data vintage and regional mappings best support initial modeling.
-- Whether and under what terms the world pack can be distributed; license for original code is a separate decision.
-- Desktop packaging and supported languages beyond initial English/Korean-ready localization boundaries.
+- 캠페인 연대기 검증 이후 정확한 작중 기준일 및 출생 연도.
+- 프로토타입 플레이테스트 이후 확정할 능력치, 사건 밀도, UI 수치 표시 정밀도, 밸런싱 허용오차.
+- 초기 모델에 적합한 데이터 기준연도와 지역 매핑.
+- 세계관 팩의 배포 가능 여부와 조건. 독자적으로 작성한 엔진 코드의 라이선스는 별도 결정.
+- 데스크톱 패키징 여부 및 후속 영어 지원의 시기와 범위. 초기 지원 언어는 한국어로 확정한다.

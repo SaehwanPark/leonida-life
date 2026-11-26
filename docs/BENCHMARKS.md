@@ -1,109 +1,110 @@
-# Benchmark research and empirical sources
+# 벤치마크 조사 및 실증 데이터 출처
 
-Initial desk research, 2026-11-26. This is a qualitative design and data-source survey, not an instrumented gameplay study or completed data analysis. Source links were selected as starting points; exact versions, licensing, coverage, and measured values must be verified before production use. No benchmark scores or empirical calibration results are claimed.
+초기 문헌 조사(2026-11-26). 정성적인 게임 설계 및 데이터 출처 조사이며, 계측된 플레이 연구나 완료된 데이터 분석이 아니다. 링크는 조사 출발점으로 선정했다. 실제 활용 전 정확한 버전, 라이선스, 범위 및 측정값을 검증해야 한다. 벤치마크 점수나 실증 보정 완료를 주장하지 않는다.
 
-## 1. Reference games
+## 1. 레퍼런스 게임
 
-| Reference | Observed or documented feature | Adopt | Avoid / investigate |
+| 레퍼런스 | 공개 설명 또는 관찰된 특징 | 차용할 부분 | 지양하거나 추가 조사할 부분 |
 | --- | --- | --- | --- |
-| [80억 분의 1 / 1in8b](https://1in8b.life/ko/) | Public-statistics-based random births, life progression and life history; site describes pause/speed controls | Circumstance lottery, readable log, statistically anchored events, compressed time | Broad global averaging for a regional game; choices without meaningful consequences; confirm exact inspiration/version with maintainer if needed |
-| [Heaven's Feel Simulator](https://github.com/minhyungk/Heaven-s-Feel-Simulator) | Fate fan simulator with randomized summons and round-based simulation | Recognizable cast, dice and state-driven encounters, procedural story | Copying its rules/assets; overcentering canonical cast |
-| [Holy Grail War Dice](https://github.com/minhyungk/holygrail-war-dice/blob/main/docs/00-overview.md) | Related but separate TRPG-style project with daily actions, encounters, and autonomous opposing groups | Explicit phase structure, compact actions, decisions with chance | Reusing a combat/time loop unsuitable for a life simulation |
-| [버튜버로 살아가기](https://vtuber-game.bigburryong-portfolio.workers.dev/) | Random birth and VTuber life/career premise; [secondary directory](https://glyphub.com/w/vtuber-life) describes broadcasting and tournaments | Career ecosystems and domain-specific social opportunities | Treating one specialized career as the entire game; detailed interface behavior still requires hands-on review |
-| [BitLife](https://bitlifeapp.com/) | Text-based life simulation | Accessible life progression and readable choices | Excessive random novelty, micromanagement, mandatory numerical optimization (design risks, not measured defects) |
-| [GTA VI official site](https://www.rockstargames.com/VI) | Leonida and the story of Jason and Lucia | Recognizable social geography, characters, satirical tone, ordinary and criminal lives | Campaign duplication, action simulation, using protagonist encounters as population-level rates |
+| [80억 분의 1 / 1in8b](https://1in8b.life/ko/) | 공개 통계 기반 무작위 출생, 생애 진행과 기록; 사이트에서 일시정지/속도 조작 설명 | 출발 환경의 추첨, 읽기 쉬운 기록, 통계적 사건, 시간 압축 | 지역 게임에서 전 세계 평균에 의존, 결과가 없는 선택; 필요시 관리자에게 정확한 참조 버전 확인 |
+| [Heaven's Feel Simulator](https://github.com/minhyungk/Heaven-s-Feel-Simulator) | 무작위 소환과 라운드 단위 진행을 사용하는 Fate 팬 시뮬레이터 | 익숙한 인물, 주사위 및 상태 기반 인카운터, 절차적 서사 | 규칙/에셋 복제, 원작 인물 중심의 강제 진행 |
+| [Holy Grail War Dice](https://github.com/minhyungk/holygrail-war-dice/blob/main/docs/00-overview.md) | 관련된 별도 TRPG형 프로젝트; 일일 행동, 인카운터, 자율적으로 활동하는 상대 세력 | 명시적 단계 구조, 간결한 행동, 확률적 선택 | 인생 시뮬레이션에 맞지 않는 전투/시간 루프 재사용 |
+| [버튜버로 살아가기](https://vtuber-game.bigburryong-portfolio.workers.dev/) | 무작위 출생과 버튜버의 삶/커리어; [보조 디렉터리](https://glyphub.com/w/vtuber-life)에서 방송 및 대회 활동 설명 | 직업 생태계와 도메인별 사회적 기회 | 단일 전문 직업만으로 전체 게임 구성; 구체적 인터페이스는 직접 플레이 필요 |
+| [BitLife](https://bitlifeapp.com/) | 텍스트 기반 인생 시뮬레이션 | 접근하기 쉬운 생애 진행 및 선택지 | 과도한 무작위 기행, 미세 관리, 수치 최적화 강제(실측된 결함이 아닌 설계상 위험) |
+| [GTA VI 공식 사이트](https://www.rockstargames.com/VI) | 리오나이다와 제이슨/루시아의 이야기 | 알아볼 수 있는 사회적 지리, 인물, 풍자적 색채, 일상과 범죄의 공존 | 캠페인 복제, 액션 시뮬레이션, 주인공 사건 빈도를 전체 인구 발생률로 해석 |
 
-The title 80억 분의 1 is used by several similar sites; the linked 1in8b is a plausible reference, not a confirmed exact edition chosen by the maintainer. No source code, proprietary text, assets, or game logic is copied. The benchmark conclusions are design interpretations, not proof that a reference uses any particular implementation. Related references for later hands-on study: RimWorld (emergent narrative), Crusader Kings III (character networks), and traditional dice-based gamebooks (explicit outcome rules).
+80억 분의 1이라는 이름은 여러 유사 사이트에서 사용되며 위의 1in8b는 유력한 참조 후보이지 관리자가 의도한 정확한 버전으로 확정된 것은 아니다. 소스코드, 제3자 텍스트/에셋, 게임 로직을 복제하지 않는다. 벤치마크의 결론은 설계 관점에서의 해석이며 각 레퍼런스의 특정 구현 방식을 입증하지 않는다. 추후 직접 조사할 관련 사례: RimWorld(창발적 서사), Crusader Kings III(인물 관계망), 전통적인 주사위 기반 게임북(명시적 판정 규칙).
 
-## 2. Planned hands-on benchmark protocol
+## 2. 직접 플레이 벤치마크 계획
 
-Use a consistent recording sheet for each accessible reference. Record URL, game version/date, platform, available modes, and session context. Play at least several distinct starts where feasible, including one ordinary or low-risk life rather than only dramatic outcomes. Report small-sample limitations. Capture only permitted original notes; do not import copyrighted content.
+접근 가능한 레퍼런스마다 동일한 기록 양식을 사용한다. URL, 버전/날짜, 플랫폼, 지원 모드, 세션 맥락을 기록한다. 가능하면 서로 다른 여러 시작점을 플레이하며 극적인 결과 외에도 평범하거나 위험 회피적인 삶을 포함한다. 소표본의 한계를 보고하고 허용 범위의 독자적 관찰 기록만 남긴다. 저작권이 있는 콘텐츠를 가져오지 않는다.
 
-| Dimension | Metric or question | Leonida Life target |
+| 차원 | 측정 또는 질문 | Leonida Life 목표 |
 | --- | --- | --- |
-| Onboarding | Time/actions to first understandable decision | Explain origin quickly, no required manual |
-| Pacing | Meaningful choices per minute, idle/repetitive actions, time to adulthood/end | Childhood short but consequential; compress routine time |
-| Choice quality | Feasible alternatives, visible tradeoffs, delayed consequences | Multiple useful paths, no universal winning choice |
-| Continuity | Earlier decisions referenced later, NPC identity retention | Persistent people and causal history |
-| Variation | Distinct starts, event recurrence, path repetition | Contextually varied life histories; not random disconnected anecdotes |
-| Information design | Visible core state, drilldown cost, keyboard navigation | Life log first, details on demand |
-| Failure | Ability to interpret and continue after setbacks | Meaningful failure without guaranteed rescue |
-| Offline/replay | Save/export, refresh behavior, seed support | Reproducibility and local-only runtime |
+| 온보딩 | 첫 이해 가능한 선택까지 시간/조작 수 | 출발 환경을 빠르게 설명, 매뉴얼 필수화 금지 |
+| 페이싱 | 분당 의미 있는 선택, 반복 조작/대기, 성인 및 종료 도달 시간 | 짧지만 의미 있는 아동기, 일상 시간 압축 |
+| 선택 품질 | 실행 가능한 대안, 가시적 트레이드오프, 지연된 결과 | 여러 유효한 경로, 보편적 최적 선택 없음 |
+| 연속성 | 과거 선택의 이후 참조, NPC 정체성 보존 | 지속적인 인물과 인과적 이력 |
+| 다양성 | 시작점, 사건 재발, 경로 반복 | 맥락에 따른 서로 다른 생애, 단절된 무작위 일화 지양 |
+| 정보 설계 | 핵심 상태 표시, 상세 조회 비용, 키보드 조작 | 생애 기록 우선, 필요시 상세 조회 |
+| 실패 | 좌절 후 상황 이해 및 계속 진행 가능성 | 구제 보장 없이도 의미 있는 실패 |
+| 오프라인/재플레이 | 저장/내보내기, 새로고침, 시드 지원 | 재현성 및 로컬 전용 런타임 |
+| 한국어 경험 | 한국어 문장 자연스러움, 가독성, 이름·조사 처리, 미번역 키 | 한국어 기본 플레이의 완결성; 영문 번역은 후속 지원 |
 
-Target numbers (30–60 minute life, 10–20 childhood choices) are preliminary design hypotheses, not benchmark measurements. Revisit with prototype tests.
+한 인생 30~60분, 아동기 선택 10~20회 등의 목표는 초기 설계 가설이지 벤치마크 측정값이 아니다. 프로토타입 테스트 이후 재검토한다.
 
-## 3. Canon and regional mapping
+## 3. 원작 설정과 지역 매핑
 
-Use [Rockstar's official GTA VI site](https://www.rockstargames.com/VI) and dated in-game observations (maintainer-owned copy, original concise notes) as primary evidence. Verify story time separately from release time. Track claims by character/region, source, timestamp or mission context, and whether observed, inferred, or designed. Do not claim exhaustive campaign research yet.
+[Rockstar의 GTA VI 공식 사이트](https://www.rockstargames.com/VI) 및 시점이 기록된 인게임 관찰(관리자가 소유한 게임, 독자적이고 간결한 메모)을 우선 근거로 활용한다. 작중 시점을 발매 시점과 별도로 검증한다. 인물/지역, 출처, 시점 또는 미션 맥락, 관찰/추론/설계 여부를 기록한다. 현재 포괄적인 캠페인 조사를 완료했다고 주장하지 않는다.
 
-| Fictional region | Candidate statistical proxy (not canonical equivalence) | Modeling focus |
+| 가상 지역 | 통계적 대리 지역 후보(공식 대응 관계 아님) | 모델링 초점 |
 | --- | --- | --- |
-| Vice City | Miami-Dade and possibly Broward | Urban labor, housing, transport, tourism, business |
-| Leonida Keys | Monroe | Island geography, tourism, marine industry, housing constraints |
-| Port Gellhorn | Bay and selected Gulf Coast communities | Regional labor and housing; verify fit before choosing weights |
-| Ambrosia | Hendry, Glades and nearby agricultural/industrial areas | Agriculture, manufacturing, seasonal work |
-| Grassrivers | Everglades-adjacent areas; use appropriate inhabited population | Sparse settlements, access and tourism |
-| Mount Kalaga | Rural northern Florida; adjacent-state proxies if justified | Rural access, recreation; Florida topography is not a direct match |
+| Vice City | Miami-Dade 및 필요시 Broward | 도시 노동, 주거, 교통, 관광, 사업 |
+| Leonida Keys | Monroe | 섬 지역 지리, 관광, 해양산업, 주거 제약 |
+| Port Gellhorn | Bay 및 일부 Gulf Coast 공동체 | 지역 노동과 주거; 가중치 선정 전 적합성 검증 |
+| Ambrosia | Hendry, Glades 및 인접 농업/산업 지역 | 농업, 제조업, 계절 노동 |
+| Grassrivers | Everglades 인접 지역; 적절한 실거주 인구 | 희소 거주지, 접근성, 관광 |
+| Mount Kalaga | 플로리다 북부 농촌; 필요시 근거 있는 인접 주 자료 | 농촌 접근성과 레저; 플로리다 지형과 직접 대응하지 않음 |
 
-Use region-specific mixtures instead of pretending a fictional region equals a county. Map PUMAs to counties only with documented crosswalks, population weights and vintage; avoid false precision for sparse cells. A playable map is a compressed depiction of a society. Add plausible institutions without declaring them canonical.
+가상 지역 하나가 현실 카운티 하나와 동일하다고 가정하지 말고 지역별 혼합 분포를 활용한다. PUMA를 카운티에 매핑할 때는 문서화된 crosswalk, 인구 가중치, 기준연도를 사용한다. 희소한 셀에서 거짓 정밀도를 지양한다. 플레이 가능한 지도는 사회의 압축된 묘사다. 개연성 있는 기관을 추가하되 공식 설정이라고 선언하지 않는다.
 
-## 4. Empirical source inventory
+## 4. 실증 데이터 출처 목록
 
-Priority A establishes origin and economic core; B supports longitudinal and sector models; C supports later enrichment. Links are entry points, not claims that all needed variable combinations are available.
+우선순위 A는 출생과 경제 핵심, B는 종단 및 부문별 모델, C는 이후의 확장에 활용한다. 링크는 진입점이며 필요한 모든 변수 조합이 존재한다는 뜻은 아니다.
 
-| Priority / source | Potential use | Important limitations |
+| 우선순위 / 출처 | 활용 가능성 | 주요 한계 |
 | --- | --- | --- |
-| A [Census ACS PUMS](https://www.census.gov/programs-surveys/acs/microdata.html) and [documentation](https://www.census.gov/programs-surveys/acs/microdata/documentation.html) | Weighted joint family/person distributions, income, education, occupation, housing | PUMA geography, survey vs birth population, annual/5-year vintage, replicate weights, income adjustments, no direct lifetime transitions |
-| A [HHS poverty guidelines](https://aspe.hhs.gov/poverty-guidelines/) and [historical references](https://aspe.hhs.gov/topics/poverty-economic-mobility/poverty-guidelines/prior-hhs-poverty-guidelines-federal-register-references) | Strict birth-family FPG filter, historical values, program-rule reference | FPG is not the Census poverty threshold; benefit rules vary; define income/unit explicitly |
-| A [Florida DCF Independent Living](https://www.myflfamilies.com/services/child-family/independent-living) and [ACF child welfare data](https://www.acf.hhs.gov/cb/data-research) | Care settings, transition support, administrative counts | Care status is not orphanhood; children may enter/leave care; eligibility and program years differ; source coverage for infant starts needs investigation |
-| A [BLS QCEW](https://www.bls.gov/cew/data.htm) and [OEWS](https://www.bls.gov/oes/) | Industry employment, occupational pay and employment | Jobs not people, exclusions/suppression, wages not personal income, changing classifications; not job-transition probabilities |
-| A [HUD Fair Market Rents](https://www.huduser.gov/portal/datasets/fmr.html) | Regional benchmark gross rent by bedroom size | FMR is not a full rent distribution; distinguish gross rent and utilities, avoid double counting |
-| B [Florida Health CHARTS](https://www.flhealthcharts.gov/) and [CDC WONDER](https://wonder.cdc.gov/) | Births, age-specific deaths, selected health rates | Denominators, suppression, residence vs occurrence, calendar years; no direct individual prognosis |
-| B [Opportunity Atlas](https://opportunityinsights.org/paper/the-opportunity-atlas/) | Childhood-origin and adult economic outcomes; calibration reference | Historical cohorts and geographic boundaries, association vs causation, cohort/price-year mismatch |
-| B [BLS CPS](https://www.bls.gov/cps/) and [Census SIPP](https://www.census.gov/programs-surveys/sipp.html) | Labor transitions, household resources, program participation | National sample limitations for fine Florida geography; longitudinal weights/attrition; validate access and variable coverage |
-| B [Federal Reserve SCF](https://www.federalreserve.gov/econres/scfindex.htm) | Wealth, liquid assets, debt distribution | National rather than regional sample, survey design and top wealth, household definition; not a direct infant wealth model |
-| B [Florida EDR](https://edr.state.fl.us/) and [Census ACS data](https://data.census.gov/) | County/region aggregates, small-area context and demographics | Cross-sectional distributions, geographic changes and sampling uncertainty |
-| C [BLS CPI](https://www.bls.gov/cpi/) | Historical price levels, real/nominal comparison | Not a direct local cost-of-living index; consistent base year needed |
-| C [Florida FDLE criminal justice data](https://www.fdle.state.fl.us/CJAB) | Reported incidents and broad contextual risk | Reporting and enforcement biases, coverage and definition changes; not demographic criminal propensity or a direct personal victimization rate |
-| C [NOAA NHC data](https://www.nhc.noaa.gov/data/) | Shared regional weather events and seasonality | Storm tracks not direct damage probabilities; model exposure and shared impact separately |
+| A [Census ACS PUMS](https://www.census.gov/programs-surveys/acs/microdata.html), [문서](https://www.census.gov/programs-surveys/acs/microdata/documentation.html) | 가중 가족/개인 결합분포, 소득, 교육, 직업, 주거 | PUMA 지리, 조사 모집단과 출생 모집단의 차이, 1년/5년 기준, 반복 가중치, 소득 조정, 생애 전이 직접 관측 불가 |
+| A [HHS 빈곤지침](https://aspe.hhs.gov/poverty-guidelines/), [과거 지침](https://aspe.hhs.gov/topics/poverty-economic-mobility/poverty-guidelines/prior-hhs-poverty-guidelines-federal-register-references) | 출생 가족 FPG 필터, 역사적 수치, 지원제도 참조 | FPG와 Census 빈곤선은 다름; 지원별 규칙 상이; 소득 및 가족 단위 명시 필요 |
+| A [Florida DCF Independent Living](https://www.myflfamilies.com/services/child-family/independent-living), [ACF 아동복지 데이터](https://www.acf.hhs.gov/cb/data-research) | 보호 환경, 자립 지원, 행정 집계 | 보호 상태와 고아 여부는 다름; 보호 진입/종료 가능; 시기별 자격 상이; 영아 시작점의 자료 범위 추가 조사 |
+| A [BLS QCEW](https://www.bls.gov/cew/data.htm), [OEWS](https://www.bls.gov/oes/) | 산업 고용, 직종별 임금 및 고용 | 일자리 수와 개인 수 차이, 제외/비공개 셀, 분류 변경, 임금과 개인소득 차이, 직업 전이 확률 아님 |
+| A [HUD Fair Market Rents](https://www.huduser.gov/portal/datasets/fmr.html) | 침실 수별 지역 총임대료 기준 | FMR은 임대료 전체 분포가 아님; 공과금 포함 여부 및 이중 계산 주의 |
+| B [Florida Health CHARTS](https://www.flhealthcharts.gov/), [CDC WONDER](https://wonder.cdc.gov/) | 출생, 연령별 사망, 일부 건강 지표 | 분모, 비공개 셀, 거주지/발생지, 기준연도; 개인 예후를 직접 제공하지 않음 |
+| B [Opportunity Atlas](https://opportunityinsights.org/paper/the-opportunity-atlas/) | 성장 환경과 성인기 경제적 결과, 보정 참조 | 역사적 코호트 및 지리 경계, 연관성과 인과성 구분, 코호트/물가 기준연도 불일치 |
+| B [BLS CPS](https://www.bls.gov/cps/), [Census SIPP](https://www.census.gov/programs-surveys/sipp.html) | 노동시장 전이, 가구 자원, 제도 참여 | 플로리다 세부 지역의 표본 제한, 종단 가중치 및 탈락; 접근 및 변수 범위 확인 |
+| B [Federal Reserve SCF](https://www.federalreserve.gov/econres/scfindex.htm) | 자산, 유동성, 부채 분포 | 지역이 아닌 전국 표본, 조사 설계 및 최상위 부유층, 가구 정의; 영아 자산 직접 모델 아님 |
+| B [Florida EDR](https://edr.state.fl.us/), [Census ACS 데이터](https://data.census.gov/) | 카운티/지역 집계, 소지역 맥락 및 인구 특성 | 횡단면 분포, 지리 변경, 표본 불확실성 |
+| C [BLS CPI](https://www.bls.gov/cpi/) | 역사적 물가, 실질/명목 비교 | 지역별 생활비 지수와는 다름; 일관된 기준연도 필요 |
+| C [Florida FDLE 형사사법 데이터](https://www.fdle.state.fl.us/CJAB) | 신고된 사건과 일반적 환경 위험 | 신고 및 집행 편향, 범위/정의 변경; 인구집단별 범죄 성향 또는 직접 개인 피해 확률 아님 |
+| C [NOAA NHC 데이터](https://www.nhc.noaa.gov/data/) | 공유 지역 기상 사건과 계절성 | 폭풍 경로가 곧 피해 확률은 아님; 노출과 공유 영향을 별도 모델링 |
 
-Additional candidates (verify before use): Florida education data, NCES, FloridaCommerce labor market data, national health expenditure surveys, public victimization data, and historical state program rules. Prefer official machine-readable public datasets and documentation. Respect terms of use and redistribution; retain only derived aggregates or synthetic models in game data unless redistribution is explicitly permitted.
+추가 후보(사용 전 검증 필요): 플로리다 교육 자료, NCES, FloridaCommerce 노동시장 자료, 전국 의료비 조사, 공개 피해 조사, 과거 주정부 프로그램 규칙. 공식 기계 판독 가능 데이터와 문서를 우선한다. 이용/재배포 조건을 준수하고 명시적으로 재배포가 허용되지 않는 한 게임에는 파생 집계 또는 합성 모델만 포함한다.
 
-## 5. From empirical data to parameters
+## 5. 실증 데이터에서 파라미터로
 
-1. Specify estimand, population, unit, geography, vintage, and intended use before downloading. Examples: birth-weighted distribution of family circumstances conditional on FPG; regional rent benchmark by housing size; monthly hazard of job loss among employed adults.
-2. Pin raw source and transformations with a manifest. Harmonize nominal dollars, definitions, missingness, weights, and codes. Use survey weights appropriate to the unit; report uncertainty and small-cell limitations. PUMS does not directly provide birth sampling or full family asset histories; combine public births/other data with documented assumptions and validate the resulting distributions.
-3. Estimate parsimonious conditional distributions or rates; preserve important joint dependencies. Do not use independent marginal sampling if it creates implausible combinations. Avoid conditioning on sensitive identity as a substitute for actual mechanisms. Where data are absent, label design assumptions and run sensitivity checks.
-4. Map into fictional regional parameters; store empirical baseline separately from Leonida adjustments. Do not infer actual crime or death risks from action gameplay frequency. Use satirical narrative where possible rather than arbitrarily multiplying harm rates.
-5. Export validated compact artifacts and a report. Historical years may use actual data snapshots; post-anchor futures use scenarios, not known future observations. Separate validation on observed population from calibration of game choices.
+1. 다운로드 전 추정 대상(estimand), 모집단, 단위, 지역, 기준연도, 목적을 정의한다. 예: FPG 조건부 출생 가중 가족 환경 분포, 주거 규모별 지역 임대료 기준, 고용 성인의 월별 실직 위험률.
+2. manifest로 원본 출처와 변환을 고정한다. 명목 달러, 정의, 결측, 가중치, 코드를 정합화한다. 분석 단위에 적합한 조사 가중치를 사용하고 불확실성과 희소 셀의 한계를 보고한다. PUMS는 출생 추출 또는 전체 가족 자산 이력을 직접 제공하지 않으므로 공개 출생/기타 자료와 문서화된 가정을 결합하고 생성 분포를 검증한다.
+3. 간결한 조건부 분포 또는 발생률을 추정하고 중요한 결합 의존성을 보존한다. 비현실적인 조합을 유발하는 독립 주변분포 추출을 지양한다. 실제 메커니즘을 민감한 정체성에 대한 조건화로 대체하지 않는다. 자료가 없다면 설계 가정으로 표시하고 민감도 분석을 수행한다.
+4. 가상 지역 파라미터로 매핑하고 실증 기준과 리오나이다 보정값을 별도로 저장한다. 액션 플레이의 사건 빈도로 실제 범죄/사망 위험을 추론하지 않는다. 임의로 피해율을 증가시키기보다는 가능한 경우 풍자적 서술을 활용한다.
+5. 검증된 경량 산출물과 보고서를 내보낸다. 과거에는 관측된 데이터 스냅샷을 사용하고 기준 시점 이후에는 알려지지 않은 미래의 실제값 대신 시나리오를 사용한다. 관측 모집단 검증과 게임 선택의 보정을 구분한다.
 
-Example provenance record fields: `sourceUrl`, `sourceTable`, `referenceYear`, `retrievedAt`, `geographicProxy`, `weightVariable`, `estimand`, `units`, `transformationVersion`, `classification`, `adjustment`, `limitations`, `licenseOrTerms`. Keep citations at model/parameter level rather than merely listing websites in a README.
+출처 레코드 필드 예시: `sourceUrl`, `sourceTable`, `referenceYear`, `retrievedAt`, `geographicProxy`, `weightVariable`, `estimand`, `units`, `transformationVersion`, `classification`, `adjustment`, `limitations`, `licenseOrTerms`. README에 사이트 목록만 남기지 말고 모델/파라미터 수준에서 근거를 추적한다.
 
-## 6. Simulation laboratory: validation targets
+## 6. 시뮬레이션 실험실의 검증 목표
 
-Use the same production engine with a headless driver and a versioned seed set. Separate initial distribution validation, stochastic primitive checks, longitudinal calibration, and fun/choice evaluation. A small deterministic smoke suite belongs in CI; larger simulations run separately. Report counts, denominators, uncertainty, and failed seeds, not just averages. Validate outputs by origin cohort; compare to whole-population data only for compatible estimands. Do not interpret simulations as predictions of an individual's life or causal estimates of interventions.
+동일한 프로덕션 엔진에 헤드리스 드라이버와 버전이 지정된 시드 집합을 사용한다. 초기 분포 검증, 확률 기본 함수 검사, 종단 보정, 재미/선택 평가를 구분한다. 작은 결정적 smoke suite는 CI에 두고 대규모 시뮬레이션은 별도로 실행한다. 평균만이 아니라 건수, 분모, 불확실성, 실패 시드를 보고한다. 출신 코호트별 결과를 검증하며 호환되는 추정 대상에 한해서만 전체 인구 자료와 비교한다. 게임 시뮬레이션을 개인의 실제 삶에 대한 예측이나 개입의 인과 추정으로 해석하지 않는다.
 
-| Target | Measurement | Reference/criterion |
+| 검증 목표 | 측정 | 참조 또는 기준 |
 | --- | --- | --- |
-| Origin eligibility | Fraction of invalid family starts, care-origin consistency | Exactly zero invalid starts; compare weighted distribution against eligible population |
-| Joint realism | Conditional family composition, age, income, housing/education | Weighted source estimates and uncertainty; held-out compatible aggregates where available |
-| Samplers | Empirical frequency under fixed inputs and seeds | Mathematical expectation, predeclared tolerance based on Monte Carlo error |
-| Mortality and health | Age-specific risk and survival; account for early deaths | Appropriate historical cohorts and data, explicit fictional adjustments |
-| Employment | Employment status, earnings, job transitions and duration | OEWS/QCEW for levels, appropriate longitudinal source for transitions |
-| Mobility | Income/wealth/poverty by age and parental-origin cohort; time to stability | Cohort-compatible Opportunity Atlas/SIPP or labeled designed targets |
-| Inequality mechanism | Same shock, different cash/support; outcomes and recovery | Accounting/eligibility invariants and matched-start policy comparisons |
-| NPC continuity | Repeated identity, chronology, plausible canon access | No invariant violations, inspect traces; occurrence thresholds set after playtest |
-| Encounter quality | Repetition, coverage, decision density, unresolved queue/deadlocks | Design targets and human review, not population statistics |
-| Policy comparison | Outcomes under random, cautious, education, income, family-focused policies | Same seeds/starts and player-visible inputs; look for dominated or exploitative policies |
-| Runtime | Per-life duration, UI latency, memory, throughput | Measure baseline before setting budget |
+| 출발 자격 | 부적격 가정 시작 비율, 보호 출신 정합성 | 부적격 시작 0건, 적격 모집단과 가중 분포 비교 |
+| 결합분포 현실성 | 조건부 가족 구성, 연령, 소득, 주거/교육 | 가중 출처 추정값 및 불확실성; 가능하면 호환되는 검증용 별도 집계 |
+| 샘플러 | 고정 입력/시드의 경험적 빈도 | 수학적 기대값 및 Monte Carlo 오차에 근거한 사전 허용오차 |
+| 사망 및 건강 | 연령별 위험과 생존, 조기 사망 포함 | 적합한 역사적 코호트와 데이터, 명시적 허구 보정 |
+| 고용 | 고용 상태, 소득, 직업 전이 및 기간 | 수준은 OEWS/QCEW, 전이는 적절한 종단 출처 |
+| 사회경제적 이동 | 연령 및 부모 출신 계층별 소득/자산/빈곤, 안정까지 시간 | 코호트가 호환되는 Opportunity Atlas/SIPP 또는 명시적 설계 목표 |
+| 불평등 메커니즘 | 동일 충격, 다른 현금/지원; 결과와 회복 | 회계/자격 불변조건 및 동일 시작점 정책 비교 |
+| NPC 연속성 | 동일 정체성, 연대기, 개연성 있는 원작 인물 접근 | 불변조건 위반 없음, 실행 추적 확인; 발생 기준은 플레이테스트 이후 설정 |
+| 인카운터 품질 | 반복, 커버리지, 선택 밀도, 미해결 대기열/교착 | 설계 목표와 인간 검수; 인구통계 자체는 아님 |
+| 정책 비교 | 무작위, 신중, 교육, 소득, 가족 중심 정책의 결과 | 동일 시드/출발점과 플레이어 가시 정보; 열등하거나 악용 가능한 정책 탐색 |
+| 런타임 | 인생당 소요시간, UI 지연, 메모리, 처리량 | 예산 설정 전 기준 성능 측정 |
 
-For statistical gates choose tolerance and sample size before running; report uncertainty and multiple-comparison considerations where relevant. Fixed seeds improve reproducibility but are not an independent holdout. Use additional seed sets for evaluation; avoid repeatedly tuning to one sample. A statistically plausible model can still be boring; human playtests remain necessary.
+통계 검증의 허용오차와 표본 크기는 실행 전에 선택하고 해당되는 경우 불확실성과 다중비교 문제를 보고한다. 고정 시드는 재현성을 높이지만 독립된 holdout은 아니다. 추가 평가 시드 집합을 활용하고 하나의 표본에 반복적으로 튜닝하지 않는다. 통계적으로 개연성 있는 모델도 지루할 수 있으므로 인간 플레이테스트가 필수다.
 
-## 7. Immediate research backlog
+## 7. 초기 연구 백로그
 
-- Resolve exact reference game/version, review interfaces hands-on, and record findings without reproducing proprietary assets.
-- Verify in-universe GTA VI chronology, named character relationships and region evidence; create a minimal dated source register.
-- Obtain historical Florida birth and family data, define eligible family units and conditional sampling with HHS guideline vintage; quantify data gaps in care-origin representation.
-- Build a minimal reproducible real-data slice for one region's birth conditions and wages/rents. Test its schema and compare with synthetic fixtures.
-- Choose baseline time window, future scenario rules, validation targets and plausible fictional adjustments before claiming realism.
-- Verify public-data terms and separate engine license from third-party setting rights before any public release.
+- 정확한 레퍼런스 게임/버전을 확인하고 인터페이스를 직접 플레이하여 제3자 에셋 복제 없이 관찰 결과를 기록한다.
+- GTA VI 작중 연대기, 이름 있는 인물의 관계, 지역 근거를 확인하고 최소한의 시점별 출처 목록을 만든다.
+- 과거 플로리다 출생 및 가족 자료를 확보하고, 적격 가족 단위와 해당 연도 HHS 지침을 이용한 조건부 추출을 정의한다. 보호 출신 대표성의 데이터 공백을 정량화한다.
+- 한 지역의 출생 조건과 임금/임대료에 대한 재현 가능한 최소 실데이터 슬라이스를 구축한다. 스키마를 검증하고 합성 fixture와 비교한다.
+- 현실성을 주장하기 전에 기준 시간 범위, 미래 시나리오 규칙, 검증 목표 및 개연성 있는 허구 보정값을 선택한다.
+- 공개 데이터의 이용 조건을 검증하고 공개 릴리즈 전 엔진 라이선스와 제3자 세계관의 권리를 분리한다.

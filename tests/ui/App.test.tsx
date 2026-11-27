@@ -119,4 +119,24 @@ describe("App UI integration (DET-01, SAVE-01, UX-01)", () => {
       expect(screen.getByRole("alert")).toHaveTextContent(/저장 중 오류/);
     });
   });
+
+  it("D2: filters milestone events cleanly in life log without mutating underlying state", () => {
+    const store = new MemorySaveStore();
+    render(<App saveStore={store} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "12개월 진행" }));
+    const selectEl = screen.getByLabelText("생활 방침");
+    fireEvent.change(selectEl, { target: { value: "frugal" } });
+
+    const allCount = screen.getByRole("region", { name: "생애 기록" }).querySelectorAll("li").length;
+    fireEvent.click(screen.getByRole("button", { name: "주요 사건만" }));
+    const milestoneCount = screen.getByRole("region", { name: "생애 기록" }).querySelectorAll("li").length;
+    expect(milestoneCount).toBeLessThan(allCount);
+    expect(milestoneCount).toBeGreaterThanOrEqual(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "전체 기록" }));
+    expect(screen.getByRole("region", { name: "생애 기록" }).querySelectorAll("li")).toHaveLength(
+      allCount
+    );
+  });
 });

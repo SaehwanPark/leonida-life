@@ -52,6 +52,16 @@ export const RegionRouteSchema = z.object({
   classification: EvidenceClassificationSchema
 });
 
+export const EducationStageSchema = z.enum([
+  "none",
+  "preschool",
+  "elementary",
+  "middle",
+  "high",
+  "graduated",
+  "left-early"
+]);
+
 export const OrganizationDefinitionSchema = z
   .object({
     id: z.string().min(1),
@@ -225,8 +235,13 @@ export const EncounterOutcomeDefinitionSchema = z.object({
       addRecord: z.boolean()
     })
     .optional(),
-  setEducationStage: z
-    .enum(["none", "preschool", "elementary", "middle", "high", "graduated", "left-early"])
+  setEducationStage: EducationStageSchema.optional(),
+  scheduleFollowup: z
+    .object({
+      encounterId: z.string().min(1),
+      delayMonths: z.number().int().min(1).max(120),
+      expiresAfterMonths: z.number().int().min(1).max(120).optional()
+    })
     .optional(),
   relationshipEffect: z
     .object({
@@ -269,6 +284,8 @@ export const EncounterDefinitionSchema = z
     minAgeMonths: z.number().int().min(0),
     maxAgeMonthsInclusive: z.number().int().min(0),
     monthlyProbability: z.number().gt(0).lte(1),
+    weight: z.number().positive().optional(),
+    cooldownMonths: z.number().int().min(1).max(240).optional(),
     repeat: z.enum(["once-per-character", "repeatable"]),
     requiredSkill: z
       .object({
@@ -279,6 +296,8 @@ export const EncounterDefinitionSchema = z
     requiredMentor: z.boolean().optional(),
     requiredLivingRelationshipKind: RelationshipKindSchema.optional(),
     requiresUnemployed: z.boolean().optional(),
+    requiresEmployment: z.boolean().optional(),
+    requiresEducationStages: z.array(EducationStageSchema).min(1).optional(),
     requiresLegalRecord: z.boolean().optional(),
     requiresHealthStrained: z.boolean().optional(),
     narrativeKey: z.string().min(1),

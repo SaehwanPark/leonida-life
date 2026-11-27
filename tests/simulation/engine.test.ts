@@ -3,7 +3,14 @@ import { describe, expect, it } from "vitest";
 import { loadDefaultWorld, validateWorldAndCatalog } from "../../src/content/worldLoader.js";
 import { asCents, asChoiceId, asEncounterId, asEncounterInstanceId, asRegionId } from "../../src/domain/types.js";
 import { exportSaveJson, importSaveJson } from "../../src/persistence/saveEnvelope.js";
-import { initialize, step, type GameState } from "../../src/simulation/engine.js";
+import {
+  initialize,
+  selectFairWeightedEncounter,
+  step,
+  type GameState
+} from "../../src/simulation/engine.js";
+import { validateGameState } from "../../src/simulation/invariants.js";
+import { createRngStreams } from "../../src/simulation/prng.js";
 import { runHeadlessLife } from "../../tools/simulate.js";
 import worldPackJson from "../../world/leonida/world-pack.json" with { type: "json" };
 import koCatalogJson from "../../world/leonida/ko-KR.json" with { type: "json" };
@@ -216,9 +223,37 @@ describe("Simulation engine contracts (M1)", () => {
     expect(afterPlayer?.arrearsCents).toBeGreaterThan(0);
     expect(adv.transition.events.some((e) => e.kind === "arrears-incurred")).toBe(true);
 
+    // Clear any ambient encounter from that month before testing arrears payment rejection
+    let stateForPay = adv.transition.state;
+    if (stateForPay.phase.kind === "awaiting-choice") {
+      const ch =
+        stateForPay.phase.encounter.availableChoiceIds[
+          stateForPay.phase.encounter.availableChoiceIds.length - 1
+        ];
+      if (ch !== undefined) {
+        const chosen = step(
+          stateForPay,
+          { kind: "choose", encounterId: stateForPay.phase.encounter.encounterId, choiceId: ch },
+          world
+        );
+        if (chosen.kind === "accepted") {
+          stateForPay = {
+            ...chosen.transition.state,
+            characters: {
+              ...chosen.transition.state.characters,
+              [player.id]: {
+                ...(chosen.transition.state.characters[player.id] ?? player),
+                cashCents: asCents(0)
+              }
+            }
+          };
+        }
+      }
+    }
+
     // Trying to pay arrears with 0 cash rejects cleanly without RNG consumption
     const payRejected = step(
-      adv.transition.state,
+      stateForPay,
       { kind: "perform-action", action: "pay-arrears" },
       world
     );
@@ -536,5 +571,178 @@ describe("Simulation engine contracts (M1)", () => {
       ),
       { numRuns: 15 }
     );
+  });
+
+  it("D1: eliminates alphabetical ID preemption bias via order-invariant weighted encounter selection", () => {
+    const baseEnc = world.pack.encounters[0];
+    if (baseEnc === undefined) {
+      return;
+    }
+    const alpha = { ...baseEnc, id: "aaa.alpha-event", monthlyProbability: 0.5, weight: 1.0 };
+    const omega = { ...baseEnc, id: "zzz.omega-event", monthlyProbability: 0.5, weight: 1.0 };
+
+    let alphaCount = 0;
+    let omegaCount = 0;
+    for (let i = 0; i < 400; i += 1) {
+      const rng = createRngStreams(`fair-enc-${String(i)}`);
+      const pick = selectFairWeightedEncounter([alpha, omega], "port-gellhorn", rng.encounter);
+      if (pick.selected?.id === alpha.id) {
+        alphaCount += 1;
+      } else if (pick.selected?.id === omega.id) {
+        omegaCount += 1;
+      }
+    }
+    expect(alphaCount + omegaCount).toBeGreaterThan(110);
+    const total = alphaCount + omegaCount;
+    expect(alphaCount / total).toBeGreaterThan(0.38);
+    expect(omegaCount / total).toBeGreaterThan(0.38);
+  });
+
+  it("D1: enforces repeatable cooldowns, scheduled follow-ups across save/restore, expiration, and all-6-region encounters", () => {
+    for (const region of world.pack.regions) {
+      const dedicated = world.pack.encounters.filter((e) => e.regionIds?.includes(region.id));
+      expect(dedicated.length, `Missing regional encounter for ${region.id}`).toBeGreaterThanOrEqual(1);
+    }
+
+    const baseState = advanceToAgeMonths(initialize("d1-followup-seed", world), 220);
+    const cleared =
+      baseState.phase.kind === "awaiting-choice"
+        ? step(
+            baseState,
+            {
+              kind: "choose",
+              encounterId: baseState.phase.encounter.encounterId,
+              choiceId: baseState.phase.encounter.availableChoiceIds[0] ?? asChoiceId("skip")
+            },
+            world
+          )
+        : { kind: "accepted" as const, transition: { state: baseState } };
+    if (cleared.kind !== "accepted") {
+      return;
+    }
+    const advState = cleared.transition.state;
+    const player = advState.characters[advState.playerId];
+    if (player === undefined) {
+      return;
+    }
+    const clinicEnc = world.encountersById.get("pg.adult.clinic-care");
+    if (clinicEnc === undefined) {
+      return;
+    }
+    const withClinic: GameState = {
+      ...advState,
+      characters: {
+        ...advState.characters,
+        [player.id]: {
+          ...player,
+          cashCents: asCents(200000),
+          health: {
+            condition: "acute-illness",
+            functionalCapacity: 0.65,
+            recoveryMonthsRemaining: 3,
+            monthlyMedicalCostCents: asCents(85000)
+          }
+        }
+      },
+      phase: {
+        kind: "awaiting-choice",
+        encounter: {
+          instanceId: asEncounterInstanceId("enc-clinic-test"),
+          encounterId: asEncounterId("pg.adult.clinic-care"),
+          presentedMonth: advState.currentMonth,
+          narrativeKey: clinicEnc.narrativeKey,
+          participantIds: [player.id],
+          availableChoiceIds: [asChoiceId("treat-at-clinic"), asChoiceId("push-through")],
+          unavailableChoices: []
+        }
+      },
+      encounterCooldownUntilMonth: {
+        "pg.adult.clinic-care": (advState.currentMonth + 6) as typeof advState.currentMonth
+      }
+    };
+
+    const resolved = step(
+      withClinic,
+      {
+        kind: "choose",
+        encounterId: asEncounterId("pg.adult.clinic-care"),
+        choiceId: asChoiceId("treat-at-clinic")
+      },
+      world
+    );
+    expect(resolved.kind).toBe("accepted");
+    if (resolved.kind !== "accepted") {
+      return;
+    }
+    expect(resolved.transition.state.scheduledEncounters.length).toBe(1);
+    expect(resolved.transition.state.scheduledEncounters[0]?.encounterId).toBe(
+      "pg.adult.clinic-followup"
+    );
+
+    // Scheduled follow-up & cooldown survive save/restore round-trip cleanly
+    const json = exportSaveJson(resolved.transition.state, "d1-slot", "2026-11-27T00:00:00.000Z");
+    const restored = importSaveJson(json, world);
+    expect(restored.kind).toBe("ok");
+    if (restored.kind !== "ok") {
+      return;
+    }
+    expect(restored.state.scheduledEncounters).toEqual(resolved.transition.state.scheduledEncounters);
+    expect(restored.state.encounterCooldownUntilMonth).toEqual(
+      resolved.transition.state.encounterCooldownUntilMonth
+    );
+
+    // Advance 3 months and verify scheduled follow-up encounter presents deterministically
+    let cur = restored.state;
+    let sawFollowup = false;
+    for (let m = 0; m < 4; m += 1) {
+      if (cur.phase.kind === "awaiting-choice") {
+        if (cur.phase.encounter.encounterId === "pg.adult.clinic-followup") {
+          sawFollowup = true;
+          break;
+        }
+        const c = cur.phase.encounter.availableChoiceIds[0];
+        if (c !== undefined) {
+          const rc = step(
+            cur,
+            { kind: "choose", encounterId: cur.phase.encounter.encounterId, choiceId: c },
+            world
+          );
+          if (rc.kind === "accepted") {
+            cur = rc.transition.state;
+          }
+        }
+      } else {
+        const ra = step(cur, { kind: "advance", maxMonths: 1 }, world);
+        if (ra.kind === "accepted") {
+          cur = ra.transition.state;
+          if (
+            cur.phase.kind === "awaiting-choice" &&
+            cur.phase.encounter.encounterId === "pg.adult.clinic-followup"
+          ) {
+            sawFollowup = true;
+            break;
+          }
+        }
+      }
+    }
+    expect(sawFollowup).toBe(true);
+
+    // Past-expiry scheduled encounter prunes cleanly on advance without triggering
+    const expiredState: GameState = {
+      ...resolved.transition.state,
+      scheduledEncounters: [
+        {
+          encounterId: asEncounterId("pg.adult.clinic-followup"),
+          triggerMonth: advState.currentMonth,
+          expiresMonth: advState.currentMonth
+        }
+      ]
+    };
+    const afterExpiry = step(expiredState, { kind: "advance", maxMonths: 1 }, world);
+    expect(afterExpiry.kind).toBe("accepted");
+    if (afterExpiry.kind === "accepted") {
+      expect(afterExpiry.transition.state.scheduledEncounters).toHaveLength(0);
+      expect(validateGameState(afterExpiry.transition.state, world)).toEqual([]);
+    }
   });
 });

@@ -1558,6 +1558,7 @@
       "minAgeMonths": 228,
       "maxAgeMonthsInclusive": 540,
       "monthlyProbability": 0.09,
+      "cooldownMonths": 12,
       "repeat": "repeatable",
       "requiredLivingRelationshipKind": "sibling",
       "narrativeKey": "encounter.pg.adult.sibling-shortfall.body",
@@ -1700,6 +1701,7 @@
       "minAgeMonths": 216,
       "maxAgeMonthsInclusive": 960,
       "monthlyProbability": 0.45,
+      "cooldownMonths": 6,
       "repeat": "repeatable",
       "requiresHealthStrained": true,
       "narrativeKey": "encounter.pg.adult.clinic-care.body",
@@ -1719,6 +1721,11 @@
               "cashScope": "personal",
               "healthEffect": {
                 "condition": "healthy"
+              },
+              "scheduleFollowup": {
+                "encounterId": "pg.adult.clinic-followup",
+                "delayMonths": 3,
+                "expiresAfterMonths": 12
               }
             }
           ]
@@ -1735,6 +1742,243 @@
               "healthEffect": {
                 "recoveryMonthsDelta": 1
               }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pg.adult.clinic-followup",
+      "scope": "personal",
+      "minAgeMonths": 216,
+      "maxAgeMonthsInclusive": 960,
+      "monthlyProbability": 0.005,
+      "weight": 0.02,
+      "cooldownMonths": 24,
+      "repeat": "repeatable",
+      "narrativeKey": "encounter.pg.adult.clinic-followup.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "keep-checkup",
+          "labelKey": "encounter.pg.adult.clinic-followup.choice.keep-checkup",
+          "minCashCents": 6000,
+          "cashScope": "personal",
+          "outcomes": [
+            {
+              "id": "preventive-cleared",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.clinic-followup.outcome.preventive-cleared",
+              "cashDeltaCents": -6000,
+              "cashScope": "personal",
+              "attributeDelta": { "selfRegulation": 0.03 }
+            }
+          ]
+        },
+        {
+          "id": "skip-checkup",
+          "labelKey": "encounter.pg.adult.clinic-followup.choice.skip-checkup",
+          "outcomes": [
+            {
+              "id": "saved-fee",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.clinic-followup.outcome.saved-fee",
+              "cashDeltaCents": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "keys.adult.marina-season",
+      "scope": "regional",
+      "regionIds": ["leonida-keys"],
+      "minAgeMonths": 216,
+      "maxAgeMonthsInclusive": 660,
+      "monthlyProbability": 0.16,
+      "weight": 0.16,
+      "cooldownMonths": 12,
+      "repeat": "repeatable",
+      "narrativeKey": "encounter.keys.adult.marina-season.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "overtime-charter-hull",
+          "labelKey": "encounter.keys.adult.marina-season.choice.overtime-charter-hull",
+          "outcomes": [
+            {
+              "id": "marina-bonus",
+              "weight": 0.8,
+              "outcomeKey": "encounter.keys.adult.marina-season.outcome.marina-bonus",
+              "cashDeltaCents": 48000,
+              "cashScope": "personal",
+              "skillDelta": { "skillId": "mechanics", "amount": 0.04 }
+            },
+            {
+              "id": "sun-fatigue",
+              "weight": 0.2,
+              "outcomeKey": "encounter.keys.adult.marina-season.outcome.sun-fatigue",
+              "cashDeltaCents": 22000,
+              "cashScope": "personal",
+              "healthEffect": { "condition": "chronic-strain" }
+            }
+          ]
+        },
+        {
+          "id": "regular-dock-shift",
+          "labelKey": "encounter.keys.adult.marina-season.choice.regular-dock-shift",
+          "outcomes": [
+            {
+              "id": "steady-marina-week",
+              "weight": 1.0,
+              "outcomeKey": "encounter.keys.adult.marina-season.outcome.steady-marina-week",
+              "cashDeltaCents": 18000,
+              "cashScope": "personal",
+              "attributeDelta": { "practical": 0.03 }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gr.adult.wetland-guiding",
+      "scope": "regional",
+      "regionIds": ["grassrivers"],
+      "minAgeMonths": 216,
+      "maxAgeMonthsInclusive": 660,
+      "monthlyProbability": 0.16,
+      "weight": 0.16,
+      "cooldownMonths": 12,
+      "repeat": "repeatable",
+      "narrativeKey": "encounter.gr.adult.wetland-guiding.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "weekend-boat-runs",
+          "labelKey": "encounter.gr.adult.wetland-guiding.choice.weekend-boat-runs",
+          "outcomes": [
+            {
+              "id": "tour-tips",
+              "weight": 1.0,
+              "outcomeKey": "encounter.gr.adult.wetland-guiding.outcome.tour-tips",
+              "cashDeltaCents": 34000,
+              "cashScope": "personal",
+              "skillDelta": { "skillId": "retail", "amount": 0.04 }
+            }
+          ]
+        },
+        {
+          "id": "ecological-maintenance",
+          "labelKey": "encounter.gr.adult.wetland-guiding.choice.ecological-maintenance",
+          "outcomes": [
+            {
+              "id": "canal-skills",
+              "weight": 1.0,
+              "outcomeKey": "encounter.gr.adult.wetland-guiding.outcome.canal-skills",
+              "cashDeltaCents": 20000,
+              "cashScope": "personal",
+              "skillDelta": { "skillId": "mechanics", "amount": 0.03 }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mk.adult.timber-and-trail",
+      "scope": "regional",
+      "regionIds": ["mount-kalaga"],
+      "minAgeMonths": 216,
+      "maxAgeMonthsInclusive": 660,
+      "monthlyProbability": 0.16,
+      "weight": 0.16,
+      "cooldownMonths": 12,
+      "repeat": "repeatable",
+      "narrativeKey": "encounter.mk.adult.timber-and-trail.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "clear-storm-timber",
+          "labelKey": "encounter.mk.adult.timber-and-trail.choice.clear-storm-timber",
+          "outcomes": [
+            {
+              "id": "timber-contract-paid",
+              "weight": 0.85,
+              "outcomeKey": "encounter.mk.adult.timber-and-trail.outcome.timber-contract-paid",
+              "cashDeltaCents": 38000,
+              "cashScope": "personal",
+              "skillDelta": { "skillId": "mechanics", "amount": 0.04 }
+            },
+            {
+              "id": "sprained-back",
+              "weight": 0.15,
+              "outcomeKey": "encounter.mk.adult.timber-and-trail.outcome.sprained-back",
+              "cashDeltaCents": 15000,
+              "cashScope": "personal",
+              "healthEffect": { "condition": "chronic-strain" }
+            }
+          ]
+        },
+        {
+          "id": "cabin-hospitality",
+          "labelKey": "encounter.mk.adult.timber-and-trail.choice.cabin-hospitality",
+          "outcomes": [
+            {
+              "id": "quiet-lodge-shift",
+              "weight": 1.0,
+              "outcomeKey": "encounter.mk.adult.timber-and-trail.outcome.quiet-lodge-shift",
+              "cashDeltaCents": 21000,
+              "cashScope": "personal",
+              "skillDelta": { "skillId": "retail", "amount": 0.03 }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "common.adult.union-shift-vote",
+      "scope": "regional",
+      "regionIds": ["port-gellhorn", "vice-city", "ambrosia"],
+      "minAgeMonths": 216,
+      "maxAgeMonthsInclusive": 740,
+      "monthlyProbability": 0.12,
+      "weight": 0.14,
+      "cooldownMonths": 18,
+      "repeat": "repeatable",
+      "requiresEmployment": true,
+      "narrativeKey": "encounter.common.adult.union-shift-vote.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "support-safe-roster",
+          "labelKey": "encounter.common.adult.union-shift-vote.choice.support-safe-roster",
+          "outcomes": [
+            {
+              "id": "predictable-schedule",
+              "weight": 1.0,
+              "outcomeKey": "encounter.common.adult.union-shift-vote.outcome.predictable-schedule",
+              "cashDeltaCents": 0,
+              "attributeDelta": { "selfRegulation": 0.04 }
+            }
+          ]
+        },
+        {
+          "id": "take-extra-overtime",
+          "labelKey": "encounter.common.adult.union-shift-vote.choice.take-extra-overtime",
+          "outcomes": [
+            {
+              "id": "overtime-payout",
+              "weight": 0.8,
+              "outcomeKey": "encounter.common.adult.union-shift-vote.outcome.overtime-payout",
+              "cashDeltaCents": 45000,
+              "cashScope": "personal"
+            },
+            {
+              "id": "overwork-strain",
+              "weight": 0.2,
+              "outcomeKey": "encounter.common.adult.union-shift-vote.outcome.overwork-strain",
+              "cashDeltaCents": 25000,
+              "cashScope": "personal",
+              "healthEffect": { "condition": "chronic-strain" }
             }
           ]
         }

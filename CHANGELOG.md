@@ -2,6 +2,13 @@
 
 완료된 제품 변경을 최신 버전부터 기록한다. 버전 증가 및 기록 기준은 [버전 관리 정책](docs/VERSIONING.md)을 따른다.
 
+## 0.9.0 - 2026-11-27
+
+### 추가
+- 인카운터 ID 사전순 선점 편향을 제거하기 위해 순서 무관 발생 확률(`1 - ∏(1 - p_i)`)과 상대 가중치(`selectFairWeightedEncounter`) 2단계 선택 모델 도입 (Audit D 1차 슬라이스, #18)
+- 반복 인카운터 재발 쿨다운(`cooldownMonths`, `encounterCooldownUntilMonth`), 결과 기반 후속 인카운터 예약 및 만료(`scheduleFollowup`, `scheduledEncounters`), 고용/학력 조건부 맥락 필터링 추가 및 세이브 복원·불변조건 검증 연동 (#18)
+- `leonida-keys`, `grassrivers`, `mount-kalaga` 전용 지역 인카운터, 직장 교대 투표(`common.adult.union-shift-vote`), 외래 추적 검진(`pg.adult.clinic-followup`) 등 리오나이다 6개 전 지역 경험과 한국어 카탈로그(33개 인카운터) 확장 (#18)
+
 ## 0.8.1 - 2026-11-27
 
 ### 추가

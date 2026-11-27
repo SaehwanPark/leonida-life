@@ -9,6 +9,7 @@ import {
 import { exportSaveJson, importSaveJson } from "../../src/persistence/saveEnvelope.js";
 import { initialize, step, type GameState } from "../../src/simulation/engine.js";
 import { validateGameState } from "../../src/simulation/invariants.js";
+import { terminateCharacterEmployment } from "../../src/simulation/transitions.js";
 import koCatalogJson from "../../world/leonida/ko-KR.json" with { type: "json" };
 import worldPackJson from "../../world/leonida/world-pack.json" with { type: "json" };
 
@@ -68,15 +69,21 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
       return;
     }
 
+    const termRes = terminateCharacterEmployment(
+      player,
+      adult.organizations,
+      adult.currentMonth,
+      { kind: "unemployed" }
+    );
     const brokeAdult: GameState = {
       ...adult,
+      organizations: termRes.organizations,
       characters: {
         ...adult.characters,
         [player.id]: {
-          ...player,
+          ...termRes.character,
           cashCents: asCents(0),
-          savingsAssetsCents: asCents(0),
-          employment: { kind: "unemployed" }
+          savingsAssetsCents: asCents(0)
         }
       }
     };

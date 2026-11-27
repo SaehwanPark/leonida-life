@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { createSessionController, type SessionController } from "../application/session.js";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AUTOSAVE_SLOT_NAME,
+  createSessionController,
+  type SessionController
+} from "../application/session.js";
 import { loadDefaultWorld } from "../content/worldLoader.js";
 import { asCents, asRegionId, deriveAgeMonths, deriveAgeYears } from "../domain/types.js";
 import type { CareerFocus, SavingsFocus } from "../domain/events.js";
@@ -51,11 +55,16 @@ export function App({ saveStore }: AppProps) {
   const [importText, setImportText] = useState("");
   const [exportedText, setExportedText] = useState("");
   const [showHelp, setShowHelp] = useState(false);
+  const loadSeqRef = useRef(0);
 
   const refreshSlots = useCallback(async () => {
-    const slots = await controller.listSaves();
-    setSavedSlots(slots);
-  }, [controller]);
+    try {
+      const slots = await controller.listSaves();
+      setSavedSlots(slots);
+    } catch {
+      setErrorMessage(formatText(catalog, "error.loadFailed"));
+    }
+  }, [catalog, controller]);
 
   useEffect(() => {
     void refreshSlots();
@@ -68,11 +77,19 @@ export function App({ saveStore }: AppProps) {
         setErrorMessage(formatCommandError(catalog, result.reason));
         return;
       }
+      const nextState = result.transition.state;
       setErrorMessage(null);
-      setGameState(result.transition.state);
+      setGameState(nextState);
       setSelectedChoiceIdx(0);
+      // Autosave at stable decision boundaries & immediately after choices
+      void controller
+        .saveAutosave(nextState)
+        .then(() => refreshSlots())
+        .catch(() => {
+          setErrorMessage(formatText(catalog, "error.saveFailed"));
+        });
     },
-    [catalog, controller, gameState]
+    [catalog, controller, gameState, refreshSlots]
   );
 
   const handleStartNewLife = useCallback(() => {
@@ -81,6 +98,7 @@ export function App({ saveStore }: AppProps) {
       setErrorMessage(formatText(catalog, "error.invalidSeed"));
       return;
     }
+    loadSeqRef.current += 1;
     setErrorMessage(null);
     setGameState(controller.startNewLife(trimmed));
     setSelectedChoiceIdx(0);
@@ -89,6 +107,7 @@ export function App({ saveStore }: AppProps) {
 
   const handleRandomSeed = useCallback(() => {
     const randomSeed = `leonida-${String(Math.floor(Math.random() * 1_000_000))}`;
+    loadSeqRef.current += 1;
     setSeedInput(randomSeed);
     setErrorMessage(null);
     setGameState(controller.startNewLife(randomSeed));
@@ -171,13 +190,21 @@ export function App({ saveStore }: AppProps) {
     player !== undefined ? deriveAgeYears(player.birthMonth, gameState.currentMonth) : 0;
 
   const handleSaveSlot = async () => {
-    const slotName = slotNameInput.trim() || "slot-1";
-    await controller.saveToSlot(slotName, gameState);
-    await refreshSlots();
+    const slotName = slotNameInput.trim();
+    if (slotName.length === 0 || slotName === AUTOSAVE_SLOT_NAME) {
+      setErrorMessage(formatText(catalog, "error.emptySlotName"));
+      return;
+    }
+    try {
+      await controller.saveToSlot(slotName, gameState);
+      setErrorMessage(null);
+      await refreshSlots();
+    } catch {
+      setErrorMessage(formatText(catalog, "error.saveFailed"));
+    }
   };
 
-  const handleLoadSlot = async (slotName: string) => {
-    const res = await controller.loadFromSlot(slotName);
+  const applyImportedSaveResult = (res: Awaited<ReturnType<SessionController["loadFromSlot"]>>) => {
     if (res === undefined) {
       return;
     }
@@ -199,9 +226,39 @@ export function App({ saveStore }: AppProps) {
     setSelectedChoiceIdx(0);
   };
 
+  const handleLoadSlot = async (slotName: string) => {
+    const reqSeq = ++loadSeqRef.current;
+    try {
+      const res = await controller.loadFromSlot(slotName);
+      if (reqSeq !== loadSeqRef.current) {
+        return;
+      }
+      applyImportedSaveResult(res);
+    } catch {
+      setErrorMessage(formatText(catalog, "error.loadFailed"));
+    }
+  };
+
+  const handleResumeAutosave = async () => {
+    const reqSeq = ++loadSeqRef.current;
+    try {
+      const res = await controller.loadAutosave();
+      if (reqSeq !== loadSeqRef.current) {
+        return;
+      }
+      applyImportedSaveResult(res);
+    } catch {
+      setErrorMessage(formatText(catalog, "error.loadFailed"));
+    }
+  };
+
   const handleDeleteSlot = async (slotName: string) => {
-    await controller.deleteSlot(slotName);
-    await refreshSlots();
+    try {
+      await controller.deleteSlot(slotName);
+      await refreshSlots();
+    } catch {
+      setErrorMessage(formatText(catalog, "error.saveFailed"));
+    }
   };
 
   const handleExport = () => {
@@ -210,24 +267,13 @@ export function App({ saveStore }: AppProps) {
   };
 
   const handleImport = () => {
+    loadSeqRef.current += 1;
     const res = controller.importJson(importText);
-    if (res.kind === "error") {
-      setErrorMessage(
-        formatText(
-          catalog,
-          res.reason === "unsupported-version"
-            ? "error.unsupportedSaveVersion"
-            : res.reason === "world-pack-mismatch"
-              ? "error.worldPackMismatch"
-              : "error.invalidSaveFile"
-        )
-      );
-      return;
-    }
-    setErrorMessage(null);
-    setGameState(res.state);
-    setSelectedChoiceIdx(0);
+    applyImportedSaveResult(res);
   };
+
+  const autosaveSlot = savedSlots.find((s) => s.slotName === AUTOSAVE_SLOT_NAME);
+  const namedSlots = savedSlots.filter((s) => s.slotName !== AUTOSAVE_SLOT_NAME);
 
   const currentRegionDef =
     player !== undefined ? controller.world.regionsById.get(player.regionId) : undefined;
@@ -867,11 +913,30 @@ export function App({ saveStore }: AppProps) {
           </button>
         </div>
 
-        {savedSlots.length === 0 ? (
+        {autosaveSlot !== undefined && (
+          <div className={styles.slotItem}>
+            <span>
+              {`${formatText(catalog, "ui.autosaveTitle")} — ${autosaveSlot.playerName} (${String(
+                autosaveSlot.ageYears
+              )}세, 시드: ${autosaveSlot.seed})`}
+            </span>
+            <button
+              type="button"
+              className={styles.button}
+              onClick={() => {
+                void handleResumeAutosave();
+              }}
+            >
+              {formatText(catalog, "ui.resumeAutosave")}
+            </button>
+          </div>
+        )}
+
+        {namedSlots.length === 0 ? (
           <p className={styles.hint}>{formatText(catalog, "ui.noSavedSlots")}</p>
         ) : (
           <ul className={styles.slotList}>
-            {savedSlots.map((slot) => (
+            {namedSlots.map((slot) => (
               <li key={slot.slotName} className={styles.slotItem}>
                 <span>
                   {`${slot.slotName} — ${slot.playerName} (${String(slot.ageYears)}세, 시드: ${slot.seed})`}

@@ -21,12 +21,14 @@ import type {
 } from "../domain/character.js";
 import type { DomainEvent, LifeSummary } from "../domain/events.js";
 import type { Organization, RegionState, SharedShockRecord } from "../domain/world.js";
-import type { GamePhase, GameState } from "../simulation/engine.js";
+import { ENGINE_VERSION, type GamePhase, type GameState } from "../simulation/engine.js";
+import { validateGameState } from "../simulation/invariants.js";
 import {
   RNG_ALGORITHM_VERSION,
   deserializeRngStreams,
   serializeRngStreams
 } from "../simulation/prng.js";
+import { ensureNpcIndependentHousehold } from "../simulation/transitions.js";
 
 export const SAVE_SCHEMA_VERSION = 5 as const;
 
@@ -525,7 +527,14 @@ export type SaveSlotRecord = Readonly<{
 }>;
 
 export type ImportSaveResult =
-  | Readonly<{ kind: "ok"; state: GameState; slotName: string; savedAtIso: string }>
+  | Readonly<{
+      kind: "ok";
+      state: GameState;
+      slotName: string;
+      savedAtIso: string;
+      migratedFromSchemaVersion?: number;
+      crossEngineVersion: boolean;
+    }>
   | Readonly<{
       kind: "error";
       reason: "invalid-format" | "unsupported-version" | "world-pack-mismatch";
@@ -931,6 +940,87 @@ export function exportSaveJson(
   return JSON.stringify(envelope, null, 2);
 }
 
+function migrateLegacyEnvelopeState(
+  state: GameState,
+  schemaVersion: number,
+  world: LoadedWorld
+): GameState {
+  if (schemaVersion >= SAVE_SCHEMA_VERSION) {
+    return state;
+  }
+
+  let nextWorldRegions = { ...state.worldRegions };
+  if (schemaVersion < 5) {
+    for (const reg of world.pack.regions) {
+      if (!(reg.id in nextWorldRegions)) {
+        nextWorldRegions = {
+          ...nextWorldRegions,
+          [reg.id]: {
+            regionId: asRegionId(reg.id),
+            backgroundPopulation: reg.backgroundPopulation,
+            economyDemandIndex: 1.0
+          }
+        };
+      }
+    }
+  }
+
+  let nextOrganizations = { ...state.organizations };
+  if (schemaVersion < 5) {
+    for (const orgDef of world.pack.organizations) {
+      if (!(orgDef.id in nextOrganizations)) {
+        nextOrganizations = {
+          ...nextOrganizations,
+          [orgDef.id]: {
+            id: orgDef.id,
+            nameKey: orgDef.nameKey,
+            regionId: asRegionId(orgDef.regionId),
+            origin: orgDef.origin,
+            resolution: "active",
+            status: "operating",
+            capacity: orgDef.capacity,
+            knownMemberIds: [],
+            anonymousMemberCount: orgDef.initialAnonymousCount,
+            classification: orgDef.classification
+          }
+        };
+      }
+    }
+  }
+
+  // Pre-v5 authored/mentor NPCs may have pointed to hh-origin without being in memberIds
+  let nextHouseholds = { ...state.households };
+  const nextCharacters = { ...state.characters };
+  for (const [id, char] of Object.entries(nextCharacters)) {
+    if (id === state.playerId) {
+      continue;
+    }
+    const hh = nextHouseholds[char.householdId];
+    if (hh === undefined || !hh.memberIds.includes(char.id) || hh.regionId !== char.regionId) {
+      const regDef = world.regionsById.get(char.regionId);
+      const npcHh = ensureNpcIndependentHousehold(
+        nextHouseholds,
+        char.id,
+        char.regionId,
+        asCents(regDef?.adultMonthlyEssentialCostCents ?? 135000)
+      );
+      nextHouseholds = { ...npcHh.households };
+      nextCharacters[id] = {
+        ...char,
+        householdId: npcHh.householdId
+      };
+    }
+  }
+
+  return {
+    ...state,
+    characters: nextCharacters,
+    households: nextHouseholds,
+    worldRegions: nextWorldRegions,
+    organizations: nextOrganizations
+  };
+}
+
 export function restoreGameStateFromEnvelope(
   rawEnvelope: unknown,
   world: LoadedWorld
@@ -952,8 +1042,18 @@ export function restoreGameStateFromEnvelope(
   }
 
   const rawState = env.state;
-  if (!(rawState.playerId in rawState.characters)) {
+  if (
+    env.seed !== rawState.seed ||
+    env.engineVersion !== rawState.engineVersion ||
+    !(rawState.playerId in rawState.characters)
+  ) {
     return { kind: "error", reason: "invalid-format" };
+  }
+
+  for (const trigId of rawState.triggeredEncounterIds) {
+    if (!world.encountersById.has(trigId)) {
+      return { kind: "error", reason: "invalid-format" };
+    }
   }
 
   let rng;
@@ -963,226 +1063,254 @@ export function restoreGameStateFromEnvelope(
     return { kind: "error", reason: "invalid-format" };
   }
 
-  const characters: Record<string, Character> = {};
-  for (const [id, char] of Object.entries(rawState.characters)) {
-    if (!(char.householdId in rawState.households) || !world.regionsById.has(char.regionId)) {
-      return { kind: "error", reason: "invalid-format" };
-    }
-    characters[id] = {
-      id: asCharacterId(char.id),
-      name: char.name,
-      birthMonth: asMonthIndex(char.birthMonth),
-      origin: char.origin,
-      resolution: char.resolution,
-      lastUpdatedMonth: asMonthIndex(char.lastUpdatedMonth),
-      survival:
-        char.survival.kind === "alive"
-          ? { kind: "alive" }
-          : {
-              kind: "deceased",
-              deathMonth: asMonthIndex(char.survival.deathMonth),
-              causeKey: char.survival.causeKey
-            },
-      regionId: asRegionId(char.regionId),
-      householdId: asHouseholdId(char.householdId),
-      birthContext: toBirthContext(char.birthContext),
-      carePlacement: toCarePlacement(char.carePlacement),
-      educationStage: char.educationStage,
-      housingTier: char.housingTier,
-      employment: toEmploymentStatus(char.employment),
-      cashCents: asCents(char.cashCents),
-      savingsAssetsCents: asCents(char.savingsAssetsCents),
-      arrearsCents: asCents(char.arrearsCents),
-      debts: char.debts.map(toDebtContract),
-      credentials: char.credentials,
-      training:
-        char.training !== null
-          ? {
-              programId: char.training.programId,
-              remainingMonths: char.training.remainingMonths,
-              monthlyTuitionCents: asCents(char.training.monthlyTuitionCents),
-              missedPaymentMonths: char.training.missedPaymentMonths
-            }
-          : null,
-      business:
-        char.business !== null
-          ? {
-              id: char.business.id,
-              nameKey: char.business.nameKey,
-              cashCents: asCents(char.business.cashCents),
-              monthlyBaseRevenueCents: asCents(char.business.monthlyBaseRevenueCents),
-              monthlyOperatingCostCents: asCents(char.business.monthlyOperatingCostCents),
-              active: char.business.active
-            }
-          : null,
-      benefits: char.benefits,
-      legalRecordCount: char.legalRecordCount,
-      incarceratedMonthsRemaining: char.incarceratedMonthsRemaining,
-      attributes: char.attributes,
-      skills: char.skills,
-      guardianIds: char.guardianIds.map(asCharacterId)
-    };
-  }
-
-  const households: Record<string, Household> = {};
-  for (const [id, hh] of Object.entries(rawState.households)) {
-    if (!world.regionsById.has(hh.regionId)) {
-      return { kind: "error", reason: "invalid-format" };
-    }
-    households[id] = {
-      id: asHouseholdId(hh.id),
-      regionId: asRegionId(hh.regionId),
-      housingTypeKey: hh.housingTypeKey,
-      memberIds: hh.memberIds.map(asCharacterId),
-      guardianIds: hh.guardianIds.map(asCharacterId),
-      cashCents: asCents(hh.cashCents),
-      arrearsCents: asCents(hh.arrearsCents),
-      monthlyIncomeCents: asCents(hh.monthlyIncomeCents),
-      monthlyEssentialCostCents: asCents(hh.monthlyEssentialCostCents)
-    };
-  }
-
-  const worldRegions: Record<string, RegionState> = {};
-  for (const [id, reg] of Object.entries(rawState.worldRegions)) {
-    worldRegions[id] = {
-      regionId: asRegionId(reg.regionId),
-      backgroundPopulation: reg.backgroundPopulation,
-      economyDemandIndex: reg.economyDemandIndex
-    };
-  }
-
-  const organizations: Record<string, Organization> = {};
-  for (const [id, org] of Object.entries(rawState.organizations)) {
-    organizations[id] = {
-      id: org.id,
-      nameKey: org.nameKey,
-      regionId: asRegionId(org.regionId),
-      origin: org.origin,
-      resolution: org.resolution,
-      status: org.status,
-      capacity: org.capacity,
-      knownMemberIds: org.knownMemberIds.map(asCharacterId),
-      anonymousMemberCount: org.anonymousMemberCount,
-      classification: org.classification
-    };
-  }
-
-  const appliedShocks: SharedShockRecord[] = rawState.appliedShocks.map((s) => ({
-    shockId: s.shockId,
-    kind: s.kind,
-    regionId: asRegionId(s.regionId),
-    month: asMonthIndex(s.month),
-    householdCostDeltaCents: asCents(s.householdCostDeltaCents)
-  }));
-
-  const relationships: Relationship[] = rawState.relationships.map((r) => ({
-    id: r.id,
-    fromId: asCharacterId(r.fromId),
-    toId: asCharacterId(r.toId),
-    kind: r.kind,
-    closeness: r.closeness,
-    trust: r.trust,
-    lastInteractionMonth: asMonthIndex(r.lastInteractionMonth)
-  }));
-
-  let phase: GamePhase;
-  if (rawState.phase.kind === "advancing") {
-    phase = { kind: "advancing" };
-  } else if (rawState.phase.kind === "awaiting-choice") {
-    const enc = rawState.phase.encounter;
-    const def = world.encountersById.get(enc.encounterId);
-    if (def === undefined) {
-      return { kind: "error", reason: "invalid-format" };
-    }
-    for (const choiceId of enc.availableChoiceIds) {
-      if (!def.choices.some((c) => c.id === choiceId)) {
+  try {
+    const characters: Record<string, Character> = {};
+    for (const [id, char] of Object.entries(rawState.characters)) {
+      if (!(char.householdId in rawState.households) || !world.regionsById.has(char.regionId)) {
         return { kind: "error", reason: "invalid-format" };
       }
-    }
-    phase = {
-      kind: "awaiting-choice",
-      encounter: {
-        instanceId: asEncounterInstanceId(enc.instanceId),
-        encounterId: asEncounterId(enc.encounterId),
-        presentedMonth: asMonthIndex(enc.presentedMonth),
-        narrativeKey: enc.narrativeKey,
-        participantIds: enc.participantIds.map(asCharacterId),
-        availableChoiceIds: enc.availableChoiceIds.map(asChoiceId),
-        unavailableChoices: enc.unavailableChoices.map((u) => ({
-          choiceId: asChoiceId(u.choiceId),
-          reasonKey: u.reasonKey
-        }))
+      if (char.training !== null && !world.trainingProgramsById.has(char.training.programId)) {
+        return { kind: "error", reason: "invalid-format" };
       }
-    };
-  } else {
-    const s = rawState.phase.summary;
-    const summary: LifeSummary = {
-      playerName: s.playerName,
-      birthMonth: asMonthIndex(s.birthMonth),
-      deathMonth: asMonthIndex(s.deathMonth),
-      ageYearsAtDeath: s.ageYearsAtDeath,
-      ageMonthsAtDeath: s.ageMonthsAtDeath,
-      causeKey: s.causeKey,
+      characters[id] = {
+        id: asCharacterId(char.id),
+        name: char.name,
+        birthMonth: asMonthIndex(char.birthMonth),
+        origin: char.origin,
+        resolution: char.resolution,
+        lastUpdatedMonth: asMonthIndex(char.lastUpdatedMonth),
+        survival:
+          char.survival.kind === "alive"
+            ? { kind: "alive" }
+            : {
+                kind: "deceased",
+                deathMonth: asMonthIndex(char.survival.deathMonth),
+                causeKey: char.survival.causeKey
+              },
+        regionId: asRegionId(char.regionId),
+        householdId: asHouseholdId(char.householdId),
+        birthContext: toBirthContext(char.birthContext),
+        carePlacement: toCarePlacement(char.carePlacement),
+        educationStage: char.educationStage,
+        housingTier: char.housingTier,
+        employment: toEmploymentStatus(char.employment),
+        cashCents: asCents(char.cashCents),
+        savingsAssetsCents: asCents(char.savingsAssetsCents),
+        arrearsCents: asCents(char.arrearsCents),
+        debts: char.debts.map(toDebtContract),
+        credentials: char.credentials,
+        training:
+          char.training !== null
+            ? {
+                programId: char.training.programId,
+                remainingMonths: char.training.remainingMonths,
+                monthlyTuitionCents: asCents(char.training.monthlyTuitionCents),
+                missedPaymentMonths: char.training.missedPaymentMonths
+              }
+            : null,
+        business:
+          char.business !== null
+            ? {
+                id: char.business.id,
+                nameKey: char.business.nameKey,
+                cashCents: asCents(char.business.cashCents),
+                monthlyBaseRevenueCents: asCents(char.business.monthlyBaseRevenueCents),
+                monthlyOperatingCostCents: asCents(char.business.monthlyOperatingCostCents),
+                active: char.business.active
+              }
+            : null,
+        benefits: char.benefits,
+        legalRecordCount: char.legalRecordCount,
+        incarceratedMonthsRemaining: char.incarceratedMonthsRemaining,
+        attributes: char.attributes,
+        skills: char.skills,
+        guardianIds: char.guardianIds.map(asCharacterId)
+      };
+    }
+
+    const households: Record<string, Household> = {};
+    for (const [id, hh] of Object.entries(rawState.households)) {
+      if (!world.regionsById.has(hh.regionId)) {
+        return { kind: "error", reason: "invalid-format" };
+      }
+      households[id] = {
+        id: asHouseholdId(hh.id),
+        regionId: asRegionId(hh.regionId),
+        housingTypeKey: hh.housingTypeKey,
+        memberIds: hh.memberIds.map(asCharacterId),
+        guardianIds: hh.guardianIds.map(asCharacterId),
+        cashCents: asCents(hh.cashCents),
+        arrearsCents: asCents(hh.arrearsCents),
+        monthlyIncomeCents: asCents(hh.monthlyIncomeCents),
+        monthlyEssentialCostCents: asCents(hh.monthlyEssentialCostCents)
+      };
+    }
+
+    const worldRegions: Record<string, RegionState> = {};
+    for (const [id, reg] of Object.entries(rawState.worldRegions)) {
+      if (!world.regionsById.has(reg.regionId)) {
+        return { kind: "error", reason: "invalid-format" };
+      }
+      worldRegions[id] = {
+        regionId: asRegionId(reg.regionId),
+        backgroundPopulation: reg.backgroundPopulation,
+        economyDemandIndex: reg.economyDemandIndex
+      };
+    }
+
+    const organizations: Record<string, Organization> = {};
+    for (const [id, org] of Object.entries(rawState.organizations)) {
+      if (!world.regionsById.has(org.regionId)) {
+        return { kind: "error", reason: "invalid-format" };
+      }
+      organizations[id] = {
+        id: org.id,
+        nameKey: org.nameKey,
+        regionId: asRegionId(org.regionId),
+        origin: org.origin,
+        resolution: org.resolution,
+        status: org.status,
+        capacity: org.capacity,
+        knownMemberIds: org.knownMemberIds.map(asCharacterId),
+        anonymousMemberCount: org.anonymousMemberCount,
+        classification: org.classification
+      };
+    }
+
+    const appliedShocks: SharedShockRecord[] = rawState.appliedShocks.map((s) => ({
+      shockId: s.shockId,
+      kind: s.kind,
       regionId: asRegionId(s.regionId),
-      birthContext: toBirthContext(s.birthContext),
-      reachedAdulthood: s.reachedAdulthood,
-      finalEducationStage: s.finalEducationStage,
-      finalHousingTier: s.finalHousingTier,
-      finalEmployment: toEmploymentStatus(s.finalEmployment),
-      finalCashCents: asCents(s.finalCashCents),
-      finalSavingsAssetsCents: asCents(s.finalSavingsAssetsCents),
-      finalDebtRemainingCents: asCents(s.finalDebtRemainingCents),
-      finalHouseholdCashCents: asCents(s.finalHouseholdCashCents),
-      finalArrearsCents: asCents(s.finalArrearsCents),
-      credentialsCount: s.credentialsCount,
-      legalRecordCount: s.legalRecordCount,
-      relationshipCount: s.relationshipCount,
-      resolvedEncounterCount: s.resolvedEncounterCount,
-      notableChoices: s.notableChoices.map((c) => ({
+      month: asMonthIndex(s.month),
+      householdCostDeltaCents: asCents(s.householdCostDeltaCents)
+    }));
+
+    const relationships: Relationship[] = rawState.relationships.map((r) => ({
+      id: r.id,
+      fromId: asCharacterId(r.fromId),
+      toId: asCharacterId(r.toId),
+      kind: r.kind,
+      closeness: r.closeness,
+      trust: r.trust,
+      lastInteractionMonth: asMonthIndex(r.lastInteractionMonth)
+    }));
+
+    let phase: GamePhase;
+    if (rawState.phase.kind === "advancing") {
+      phase = { kind: "advancing" };
+    } else if (rawState.phase.kind === "awaiting-choice") {
+      const enc = rawState.phase.encounter;
+      const def = world.encountersById.get(enc.encounterId);
+      if (def === undefined) {
+        return { kind: "error", reason: "invalid-format" };
+      }
+      for (const choiceId of enc.availableChoiceIds) {
+        if (!def.choices.some((c) => c.id === choiceId)) {
+          return { kind: "error", reason: "invalid-format" };
+        }
+      }
+      for (const locked of enc.unavailableChoices) {
+        if (!def.choices.some((c) => c.id === locked.choiceId)) {
+          return { kind: "error", reason: "invalid-format" };
+        }
+      }
+      phase = {
+        kind: "awaiting-choice",
+        encounter: {
+          instanceId: asEncounterInstanceId(enc.instanceId),
+          encounterId: asEncounterId(enc.encounterId),
+          presentedMonth: asMonthIndex(enc.presentedMonth),
+          narrativeKey: enc.narrativeKey,
+          participantIds: enc.participantIds.map(asCharacterId),
+          availableChoiceIds: enc.availableChoiceIds.map(asChoiceId),
+          unavailableChoices: enc.unavailableChoices.map((u) => ({
+            choiceId: asChoiceId(u.choiceId),
+            reasonKey: u.reasonKey
+          }))
+        }
+      };
+    } else {
+      const s = rawState.phase.summary;
+      const summary: LifeSummary = {
+        playerName: s.playerName,
+        birthMonth: asMonthIndex(s.birthMonth),
+        deathMonth: asMonthIndex(s.deathMonth),
+        ageYearsAtDeath: s.ageYearsAtDeath,
+        ageMonthsAtDeath: s.ageMonthsAtDeath,
+        causeKey: s.causeKey,
+        regionId: asRegionId(s.regionId),
+        birthContext: toBirthContext(s.birthContext),
+        reachedAdulthood: s.reachedAdulthood,
+        finalEducationStage: s.finalEducationStage,
+        finalHousingTier: s.finalHousingTier,
+        finalEmployment: toEmploymentStatus(s.finalEmployment),
+        finalCashCents: asCents(s.finalCashCents),
+        finalSavingsAssetsCents: asCents(s.finalSavingsAssetsCents),
+        finalDebtRemainingCents: asCents(s.finalDebtRemainingCents),
+        finalHouseholdCashCents: asCents(s.finalHouseholdCashCents),
+        finalArrearsCents: asCents(s.finalArrearsCents),
+        credentialsCount: s.credentialsCount,
+        legalRecordCount: s.legalRecordCount,
+        relationshipCount: s.relationshipCount,
+        resolvedEncounterCount: s.resolvedEncounterCount,
+        notableChoices: s.notableChoices.map((c) => ({
+          month: asMonthIndex(c.month),
+          encounterId: asEncounterId(c.encounterId),
+          choiceId: asChoiceId(c.choiceId),
+          outcomeKey: c.outcomeKey
+        }))
+      };
+      phase = { kind: "ended", summary };
+    }
+
+    const baseState: GameState = {
+      engineVersion: rawState.engineVersion,
+      worldPackVersion: rawState.worldPackVersion,
+      seed: rawState.seed,
+      currentMonth: asMonthIndex(rawState.currentMonth),
+      phase,
+      policy: rawState.policy,
+      playerId: asCharacterId(rawState.playerId),
+      characters,
+      households,
+      worldRegions,
+      organizations,
+      appliedShocks,
+      relationships,
+      adulthoodSummaryEmitted: rawState.adulthoodSummaryEmitted,
+      lastJobSearchMonth:
+        rawState.lastJobSearchMonth !== null ? asMonthIndex(rawState.lastJobSearchMonth) : null,
+      triggeredEncounterIds: rawState.triggeredEncounterIds,
+      nextEncounterSeq: rawState.nextEncounterSeq,
+      notableChoices: rawState.notableChoices.map((c) => ({
         month: asMonthIndex(c.month),
         encounterId: asEncounterId(c.encounterId),
         choiceId: asChoiceId(c.choiceId),
         outcomeKey: c.outcomeKey
-      }))
+      })),
+      lifeLog: rawState.lifeLog.map(toDomainEvent),
+      rng
     };
-    phase = { kind: "ended", summary };
+
+    const migratedState = migrateLegacyEnvelopeState(baseState, env.schemaVersion, world);
+    const violations = validateGameState(migratedState, world);
+    if (violations.length > 0) {
+      return { kind: "error", reason: "invalid-format" };
+    }
+
+    return {
+      kind: "ok",
+      state: migratedState,
+      slotName: env.slotName,
+      savedAtIso: env.savedAtIso,
+      ...(env.schemaVersion < SAVE_SCHEMA_VERSION
+        ? { migratedFromSchemaVersion: env.schemaVersion }
+        : {}),
+      crossEngineVersion: migratedState.engineVersion !== ENGINE_VERSION
+    };
+  } catch {
+    return { kind: "error", reason: "invalid-format" };
   }
-
-  const state: GameState = {
-    engineVersion: rawState.engineVersion,
-    worldPackVersion: rawState.worldPackVersion,
-    seed: rawState.seed,
-    currentMonth: asMonthIndex(rawState.currentMonth),
-    phase,
-    policy: rawState.policy,
-    playerId: asCharacterId(rawState.playerId),
-    characters,
-    households,
-    worldRegions,
-    organizations,
-    appliedShocks,
-    relationships,
-    adulthoodSummaryEmitted: rawState.adulthoodSummaryEmitted,
-    lastJobSearchMonth:
-      rawState.lastJobSearchMonth !== null ? asMonthIndex(rawState.lastJobSearchMonth) : null,
-    triggeredEncounterIds: rawState.triggeredEncounterIds,
-    nextEncounterSeq: rawState.nextEncounterSeq,
-    notableChoices: rawState.notableChoices.map((c) => ({
-      month: asMonthIndex(c.month),
-      encounterId: asEncounterId(c.encounterId),
-      choiceId: asChoiceId(c.choiceId),
-      outcomeKey: c.outcomeKey
-    })),
-    lifeLog: rawState.lifeLog.map(toDomainEvent),
-    rng
-  };
-
-  return {
-    kind: "ok",
-    state,
-    slotName: env.slotName,
-    savedAtIso: env.savedAtIso
-  };
 }
 
 export function importSaveJson(rawJson: string, world: LoadedWorld): ImportSaveResult {

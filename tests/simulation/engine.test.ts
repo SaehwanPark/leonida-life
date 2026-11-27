@@ -506,7 +506,7 @@ describe("Simulation engine contracts (M1)", () => {
     expect(vcNpc?.resolution).not.toBe("dormant");
   });
 
-  it("END-01 & DET-01: terminal state blocks advance and matches headless CLI deterministically", () => {
+  it("END-01: terminal state blocks advance and headless CLI runs deterministically", () => {
     fc.assert(
       fc.property(
         fc.string({ minLength: 1, maxLength: 20 }).filter((s) => s.trim().length > 0),

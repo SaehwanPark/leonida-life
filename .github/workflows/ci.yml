@@ -60,9 +60,26 @@ jobs:
       - run: npm test
       - run: npm run calibrate -- --count 60 --check
       - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+
+  research:
+    needs: classify
+    if: needs.classify.outputs.run_product == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          working-directory: research
+
+      - name: Run Python research tests
+        working-directory: research
+        run: uv sync --frozen && uv run pytest
 
   ci-status:
-    needs: [classify, product]
+    needs: [classify, product, research]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -71,7 +88,9 @@ jobs:
           if [ "${{ needs.classify.result }}" != "success" ]; then
             exit 1
           fi
-          if [ "${{ needs.classify.outputs.run_product }}" = "true" ] && [ "${{ needs.product.result }}" != "success" ]; then
-            exit 1
+          if [ "${{ needs.classify.outputs.run_product }}" = "true" ]; then
+            if [ "${{ needs.product.result }}" != "success" ] || [ "${{ needs.research.result }}" != "success" ]; then
+              exit 1
+            fi
           fi
           echo "CI gate passed (run_product=${{ needs.classify.outputs.run_product }})"

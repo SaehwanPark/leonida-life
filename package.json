@@ -1,0 +1,44 @@
+{
+  "name": "leonida-life",
+  "version": "0.0.1",
+  "private": true,
+  "description": "GTA VI의 리오나이다를 배경으로, 통계 기반 인생 시뮬레이터와 주사위 판정형 게임북에서 영감을 받은 텍스트 기반 인생 시뮬레이션 게임.",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SaehwanPark/leonida-life.git"
+  },
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "validate:world": "tsx tools/validate-world.ts",
+    "simulate": "tsx tools/simulate.ts"
+  },
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.22.0",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.3.0",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.3.4",
+    "eslint": "^9.22.0",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "fast-check": "^3.23.2",
+    "globals": "^16.0.0",
+    "jsdom": "^26.0.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.26.1",
+    "vite": "^6.2.1",
+    "vitest": "^3.0.8"
+  }
+}

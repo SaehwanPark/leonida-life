@@ -290,7 +290,12 @@ const DomainEventSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("household-shock"),
     month: z.number().int().nonnegative(),
-    shockType: z.enum(["guardian-job-loss", "guardian-rehired", "rent-increase"]),
+    shockType: z.enum([
+      "guardian-job-loss",
+      "guardian-rehired",
+      "rent-increase",
+      "guardian-died"
+    ]),
     incomeDeltaCents: z.number().int(),
     costDeltaCents: z.number().int()
   }),
@@ -420,6 +425,13 @@ const DomainEventSchema = z.discriminatedUnion("kind", [
     kind: z.literal("died"),
     month: z.number().int().nonnegative(),
     ageMonths: z.number().int().nonnegative(),
+    causeKey: z.string().min(1)
+  }),
+  z.object({
+    kind: z.literal("npc-died"),
+    month: z.number().int().nonnegative(),
+    characterId: z.string().min(1),
+    name: z.string().min(1),
     causeKey: z.string().min(1)
   })
 ]);
@@ -811,6 +823,14 @@ function toDomainEvent(raw: z.infer<typeof DomainEventSchema>): DomainEvent {
         kind: "died",
         month: asMonthIndex(raw.month),
         ageMonths: raw.ageMonths,
+        causeKey: raw.causeKey
+      };
+    case "npc-died":
+      return {
+        kind: "npc-died",
+        month: asMonthIndex(raw.month),
+        characterId: asCharacterId(raw.characterId),
+        name: raw.name,
         causeKey: raw.causeKey
       };
   }

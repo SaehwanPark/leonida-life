@@ -1,8 +1,16 @@
 import type { LoadedWorld } from "../content/worldLoader.js";
 import type { Character } from "../domain/character.js";
-import type { Organization, RegionState } from "../domain/world.js";
-import { deriveAgeYears, type MonthIndex } from "../domain/types.js";
+import type { Organization, RegionState, SharedShockRecord } from "../domain/world.js";
+import { asCents, deriveAgeMonths, deriveAgeYears, type MonthIndex } from "../domain/types.js";
+import { deriveEducationStageForAge } from "./development.js";
+import {
+  DEFAULT_RETIREMENT_PENSION_CENTS,
+  applyBudgetSettlement,
+  calculateCountableMonthlyIncomeCents
+} from "./economy.js";
 import { annualToMonthlyProbability, sampleBernoulli, type Pcg32State } from "./prng.js";
+
+const NPC_RETIREMENT_AGE_YEARS = 65;
 
 export function getTotalOccupiedSlots(org: Organization): number {
   return org.knownMemberIds.length + org.anonymousMemberCount;
@@ -23,7 +31,9 @@ export function getRegionPopulationTotal(regionState: RegionState): number {
 export function instantiateAnonymousEmployee(
   org: Organization,
   employeeId: Character["id"]
-): Readonly<{ ok: true; organization: Organization } | { ok: false; reason: "no-anonymous-slot" | "already-known" }> {
+): Readonly<
+  { ok: true; organization: Organization } | { ok: false; reason: "no-anonymous-slot" | "already-known" }
+> {
   if (org.knownMemberIds.includes(employeeId)) {
     return { ok: false, reason: "already-known" };
   }
@@ -83,6 +93,30 @@ export function releaseEmployeeFromOrganization(
   };
 }
 
+function releaseNpcOrgSlot(
+  character: Character,
+  organizations: Readonly<Record<string, Organization>>
+): Readonly<Record<string, Organization>> {
+  if (
+    character.employment.kind !== "employed" ||
+    character.employment.employerOrgId === undefined
+  ) {
+    return organizations;
+  }
+  const org = organizations[character.employment.employerOrgId];
+  if (org === undefined) {
+    return organizations;
+  }
+  const released = releaseEmployeeFromOrganization(org, character.id);
+  if (released === org) {
+    return organizations;
+  }
+  return {
+    ...organizations,
+    [org.id]: released
+  };
+}
+
 export function setNpcDormant(npc: Character, currentMonth: MonthIndex): Character {
   if (npc.survival.kind === "deceased") {
     return {
@@ -98,70 +132,215 @@ export function setNpcDormant(npc: Character, currentMonth: MonthIndex): Charact
   };
 }
 
+export type NpcMonthlyStepResult = Readonly<{
+  character: Character;
+  nextRng: Pcg32State;
+  organizations: Readonly<Record<string, Organization>>;
+  diedThisMonth: boolean;
+  retiredThisMonth: boolean;
+  causeKey: string | null;
+}>;
+
 /**
- * NPC-01: Reactivates a dormant NPC at targetMonth, preserving ID, origin, and
- * established facts, advancing age consistently, and never resurrecting deceased NPCs.
+ * Shared single-month transition for both active NPCs and dormant NPC catch-up:
+ * advances age/education stage, handles retirement at 65, applies independent
+ * living costs + regional shared shocks, and evaluates regional mortality.
  */
-export function reactivateNpc(
+export function stepNpcSingleMonth(
   npc: Character,
-  targetMonth: MonthIndex,
+  monthIdx: MonthIndex,
   world: LoadedWorld,
-  rng: Pcg32State
-): Readonly<{ character: Character; nextRng: Pcg32State }> {
+  rng: Pcg32State,
+  organizations: Readonly<Record<string, Organization>> = {},
+  sharedShockCostDeltaCents: number = 0,
+  settleIndependentFinances: boolean = true
+): NpcMonthlyStepResult {
   if (npc.survival.kind === "deceased") {
     return {
       character: { ...npc, resolution: "archived" },
-      nextRng: rng
-    };
-  }
-  if ((npc.lastUpdatedMonth as number) >= (targetMonth as number)) {
-    return {
-      character: { ...npc, resolution: "active" },
-      nextRng: rng
+      nextRng: rng,
+      organizations,
+      diedThisMonth: false,
+      retiredThisMonth: false,
+      causeKey: null
     };
   }
 
-  let currentRng = rng;
-  const region = world.regionsById.get(npc.regionId);
-  const startRaw = npc.lastUpdatedMonth as number;
-  const endRaw = targetMonth as number;
+  let nextOrgs = organizations;
+  let updatedNpc = npc;
+  const ageMonths = deriveAgeMonths(npc.birthMonth, monthIdx);
+  const ageYears = deriveAgeYears(npc.birthMonth, monthIdx);
+  const nextEducation = deriveEducationStageForAge(npc.educationStage, ageMonths);
+  let retiredThisMonth = false;
 
-  for (let m = startRaw + 1; m <= endRaw; m += 1) {
-    const monthIdx = m as MonthIndex;
-    const ageYears = deriveAgeYears(npc.birthMonth, monthIdx);
-    const band =
-      region?.annualMortalityByAgeBand.find(
-        (b) => ageYears >= b.minAgeYears && ageYears <= b.maxAgeYearsInclusive
-      ) ?? region?.annualMortalityByAgeBand[region.annualMortalityByAgeBand.length - 1];
-    if (band !== undefined) {
-      const monthlyProb = annualToMonthlyProbability(band.annualProbability);
-      const roll = sampleBernoulli(currentRng, monthlyProb);
-      currentRng = roll.next;
-      if (roll.value) {
-        return {
-          character: {
-            ...npc,
-            resolution: "archived",
-            lastUpdatedMonth: monthIdx,
-            survival: {
-              kind: "deceased",
-              deathMonth: monthIdx,
-              causeKey: band.causeKey
-            }
-          },
-          nextRng: currentRng
-        };
+  if (ageYears >= NPC_RETIREMENT_AGE_YEARS && updatedNpc.employment.kind === "employed") {
+    nextOrgs = releaseNpcOrgSlot(updatedNpc, nextOrgs);
+    updatedNpc = {
+      ...updatedNpc,
+      employment: {
+        kind: "retired",
+        retiredMonth: monthIdx,
+        monthlyPensionCents: asCents(DEFAULT_RETIREMENT_PENSION_CENTS)
       }
+    };
+    retiredThisMonth = true;
+  }
+
+  const region = world.regionsById.get(updatedNpc.regionId);
+  if (settleIndependentFinances && ageMonths >= 216) {
+    const baseCost = region?.adultMonthlyEssentialCostCents ?? 135000;
+    const totalCost = Math.max(0, baseCost + sharedShockCostDeltaCents);
+    const income = calculateCountableMonthlyIncomeCents(updatedNpc);
+    const settled = applyBudgetSettlement(
+      updatedNpc.cashCents,
+      income,
+      asCents(totalCost),
+      updatedNpc.arrearsCents
+    );
+    updatedNpc = {
+      ...updatedNpc,
+      cashCents: settled.nextCashCents,
+      arrearsCents: settled.nextArrearsCents
+    };
+  }
+
+  let nextRng = rng;
+  const band =
+    region?.annualMortalityByAgeBand.find(
+      (b) => ageYears >= b.minAgeYears && ageYears <= b.maxAgeYearsInclusive
+    ) ?? region?.annualMortalityByAgeBand[region.annualMortalityByAgeBand.length - 1];
+
+  if (band !== undefined) {
+    const monthlyProb = annualToMonthlyProbability(band.annualProbability);
+    const roll = sampleBernoulli(nextRng, monthlyProb);
+    nextRng = roll.next;
+    if (roll.value) {
+      nextOrgs = releaseNpcOrgSlot(updatedNpc, nextOrgs);
+      return {
+        character: {
+          ...updatedNpc,
+          educationStage: nextEducation,
+          resolution: "archived",
+          incarceratedMonthsRemaining: 0,
+          lastUpdatedMonth: monthIdx,
+          survival: {
+            kind: "deceased",
+            deathMonth: monthIdx,
+            causeKey: band.causeKey
+          }
+        },
+        nextRng,
+        organizations: nextOrgs,
+        diedThisMonth: true,
+        retiredThisMonth,
+        causeKey: band.causeKey
+      };
     }
   }
 
   return {
     character: {
-      ...npc,
+      ...updatedNpc,
+      educationStage: nextEducation,
+      lastUpdatedMonth: monthIdx
+    },
+    nextRng,
+    organizations: nextOrgs,
+    diedThisMonth: false,
+    retiredThisMonth,
+    causeKey: null
+  };
+}
+
+/**
+ * NPC-01: Reactivates a dormant NPC at targetMonth using the same monthly
+ * survival/retirement/shock rules as active NPCs, advancing from
+ * lastUpdatedMonth + 1 to avoid duplicate shocks and never resurrecting deceased NPCs.
+ */
+export function reactivateNpc(
+  npc: Character,
+  targetMonth: MonthIndex,
+  world: LoadedWorld,
+  rng: Pcg32State,
+  appliedShocks: readonly SharedShockRecord[] = [],
+  organizations: Readonly<Record<string, Organization>> = {}
+): Readonly<{
+  character: Character;
+  nextRng: Pcg32State;
+  organizations: Readonly<Record<string, Organization>>;
+  shocksAppliedCount: number;
+}> {
+  if (npc.survival.kind === "deceased") {
+    return {
+      character: { ...npc, resolution: "archived" },
+      nextRng: rng,
+      organizations,
+      shocksAppliedCount: 0
+    };
+  }
+  const startRaw = npc.lastUpdatedMonth as number;
+  const endRaw = targetMonth as number;
+  if (startRaw >= endRaw) {
+    return {
+      character: { ...npc, resolution: "active" },
+      nextRng: rng,
+      organizations,
+      shocksAppliedCount: 0
+    };
+  }
+
+  const shockCostByMonth = new Map<number, number>();
+  for (const shock of appliedShocks) {
+    const mRaw = shock.month as number;
+    if (shock.regionId === npc.regionId && mRaw > startRaw && mRaw <= endRaw) {
+      shockCostByMonth.set(
+        mRaw,
+        (shockCostByMonth.get(mRaw) ?? 0) + (shock.householdCostDeltaCents as number)
+      );
+    }
+  }
+
+  let currentNpc = npc;
+  let currentRng = rng;
+  let currentOrgs = organizations;
+  let shocksAppliedCount = 0;
+
+  for (let m = startRaw + 1; m <= endRaw; m += 1) {
+    const shockDelta = shockCostByMonth.get(m) ?? 0;
+    if (shockDelta !== 0) {
+      shocksAppliedCount += 1;
+    }
+    const stepRes = stepNpcSingleMonth(
+      currentNpc,
+      m as MonthIndex,
+      world,
+      currentRng,
+      currentOrgs,
+      shockDelta,
+      true
+    );
+    currentNpc = stepRes.character;
+    currentRng = stepRes.nextRng;
+    currentOrgs = stepRes.organizations;
+    if (stepRes.diedThisMonth) {
+      return {
+        character: currentNpc,
+        nextRng: currentRng,
+        organizations: currentOrgs,
+        shocksAppliedCount
+      };
+    }
+  }
+
+  return {
+    character: {
+      ...currentNpc,
       resolution: "active",
       lastUpdatedMonth: targetMonth
     },
-    nextRng: currentRng
+    nextRng: currentRng,
+    organizations: currentOrgs,
+    shocksAppliedCount
   };
 }
 

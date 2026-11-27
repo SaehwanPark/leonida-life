@@ -2,17 +2,21 @@ import type { LoadedWorld } from "../content/worldLoader.js";
 import type {
   BirthContext,
   CarePlacement,
+  CareType,
   Character,
   CharacterAttributes,
   EmploymentStatus,
   Household,
-  HousingTier
+  HousingTier,
+  Relationship
 } from "../domain/character.js";
 import type { DomainEvent } from "../domain/events.js";
 import {
   asCents,
+  asCharacterId,
   asHouseholdId,
   deriveAgeYears,
+  toMonthIndex,
   type Cents,
   type CharacterId,
   type HouseholdId,
@@ -215,6 +219,151 @@ export function ensureNpcIndependentHousehold(
     households: {
       ...households,
       [householdId]: household
+    }
+  };
+}
+
+/**
+ * Transitions a minor (and optional co-resident minor dependents) into an out-of-home care
+ * household with a living caregiver while preserving original BirthContext facts.
+ */
+export function transitionMinorToCareHousehold(params: Readonly<{
+  characters: Readonly<Record<string, Character>>;
+  households: Readonly<Record<string, Household>>;
+  relationships: readonly Relationship[];
+  player: Character;
+  fromHousehold: Household;
+  coResidentMinorIds?: readonly CharacterId[];
+  careType: CareType;
+  housingTypeKey: string;
+  monthlySupportCents: number;
+  caregiverName: string;
+  caregiverBirthYear: number;
+  caregiverBirthMonth: number;
+  month: MonthIndex;
+  hhIdPrefix: string;
+  caregiverIdPrefix: string;
+}>): Readonly<{
+  characters: Readonly<Record<string, Character>>;
+  households: Readonly<Record<string, Household>>;
+  relationships: readonly Relationship[];
+  carePlacement: CarePlacement;
+  careHouseholdId: HouseholdId;
+  careGuardianId: CharacterId;
+  event: DomainEvent;
+}> {
+  const {
+    player,
+    fromHousehold,
+    careType,
+    housingTypeKey,
+    monthlySupportCents,
+    caregiverName,
+    caregiverBirthYear,
+    caregiverBirthMonth,
+    month
+  } = params;
+
+  const careHhId = allocateUniqueId(params.hhIdPrefix, params.households, asHouseholdId);
+  const careGuardianId = allocateUniqueId(params.caregiverIdPrefix, params.characters, asCharacterId);
+  const carePlacement: CarePlacement = {
+    kind: "out-of-home-care",
+    careType,
+    enteredMonth: month
+  };
+
+  const nextCharacters: Record<string, Character> = { ...params.characters };
+  nextCharacters[careGuardianId] = createNpcCharacter({
+    id: careGuardianId,
+    name: caregiverName,
+    birthMonth: toMonthIndex(caregiverBirthYear, caregiverBirthMonth),
+    origin: "procedural",
+    resolution: "active",
+    lastUpdatedMonth: month,
+    regionId: player.regionId,
+    householdId: careHhId,
+    carePlacement: { kind: "family" },
+    attributes: {
+      problemSolving: 0.45,
+      practical: 0.5,
+      social: 0.48,
+      selfRegulation: 0.52,
+      physical: 0.48,
+      creativity: 0.42
+    }
+  });
+
+  const minorIdsToMove = [player.id, ...(params.coResidentMinorIds ?? [])];
+  const memberIds: CharacterId[] = [...minorIdsToMove, careGuardianId];
+
+  const careHousehold: Household = {
+    id: careHhId,
+    regionId: player.regionId,
+    housingTypeKey,
+    memberIds,
+    guardianIds: [careGuardianId],
+    cashCents: asCents(25000),
+    arrearsCents: asCents(0),
+    monthlyIncomeCents: asCents(monthlySupportCents),
+    monthlyEssentialCostCents: fromHousehold.monthlyEssentialCostCents
+  };
+
+  let nextHouseholds = moveCharacterToHousehold(
+    params.households,
+    player.id,
+    fromHousehold.id,
+    careHousehold
+  );
+  for (const minorId of params.coResidentMinorIds ?? []) {
+    const existingMinor = nextCharacters[minorId];
+    if (existingMinor !== undefined) {
+      nextHouseholds = moveCharacterToHousehold(
+        nextHouseholds,
+        minorId,
+        existingMinor.householdId,
+        careHousehold
+      );
+      nextCharacters[minorId] = {
+        ...existingMinor,
+        householdId: careHhId,
+        carePlacement,
+        guardianIds: [careGuardianId]
+      };
+    }
+  }
+
+  nextCharacters[player.id] = {
+    ...player,
+    householdId: careHhId,
+    carePlacement,
+    guardianIds: [careGuardianId]
+  };
+
+  const nextRelationships: Relationship[] = [
+    ...params.relationships,
+    {
+      id: `rel-player-${careGuardianId}`,
+      fromId: player.id,
+      toId: careGuardianId,
+      kind: "guardian",
+      closeness: 0.62,
+      trust: 0.68,
+      lastInteractionMonth: month
+    }
+  ];
+
+  return {
+    characters: nextCharacters,
+    households: nextHouseholds,
+    relationships: nextRelationships,
+    carePlacement,
+    careHouseholdId: careHhId,
+    careGuardianId,
+    event: {
+      kind: "care-placement-changed",
+      month,
+      carePlacement,
+      newHouseholdId: careHhId
     }
   };
 }

@@ -15,6 +15,37 @@ import type {
 } from "../domain/character.js";
 import { asCents, type Cents } from "../domain/types.js";
 
+export const DEFAULT_RETIREMENT_PENSION_CENTS = 115000;
+
+export function applyBudgetSettlement(
+  startingCash: Cents,
+  monthlyIncome: Cents,
+  monthlyCost: Cents,
+  existingArrears: Cents
+): Readonly<{
+  nextCashCents: Cents;
+  nextArrearsCents: Cents;
+  newShortfallCents: Cents;
+}> {
+  const available = (startingCash as number) + (monthlyIncome as number);
+  const cost: number = monthlyCost;
+  if (available >= cost) {
+    const surplus = available - cost;
+    const paidArrears = Math.min(surplus, existingArrears);
+    return {
+      nextCashCents: asCents(surplus - paidArrears),
+      nextArrearsCents: asCents((existingArrears as number) - paidArrears),
+      newShortfallCents: asCents(0)
+    };
+  }
+  const shortfall = cost - available;
+  return {
+    nextCashCents: asCents(0),
+    nextArrearsCents: asCents((existingArrears as number) + shortfall),
+    newShortfallCents: asCents(shortfall)
+  };
+}
+
 export function isEligibleFamilyBirth(
   annualHouseholdIncomeCents: number,
   familySize: number,

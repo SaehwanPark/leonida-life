@@ -58,7 +58,7 @@ export type DomainEvent =
   | Readonly<{
       kind: "household-shock";
       month: MonthIndex;
-      shockType: "guardian-job-loss" | "guardian-rehired" | "rent-increase";
+      shockType: "guardian-job-loss" | "guardian-rehired" | "rent-increase" | "guardian-died";
       incomeDeltaCents: Cents;
       costDeltaCents: Cents;
     }>
@@ -188,6 +188,13 @@ export type DomainEvent =
       kind: "died";
       month: MonthIndex;
       ageMonths: number;
+      causeKey: string;
+    }>
+  | Readonly<{
+      kind: "npc-died";
+      month: MonthIndex;
+      characterId: CharacterId;
+      name: string;
       causeKey: string;
     }>;
 

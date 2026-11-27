@@ -492,3 +492,66 @@ export function closeOrganizationAndPropagate(
     affectedMemberIds
   };
 }
+
+/**
+ * Updates non-player operating staffing and closed organization recovery
+ * in response to regional economic demand without breaking slot capacity invariants.
+ */
+export function stepNonPlayerOrganizationLifecycle(
+  org: Organization,
+  regionalDemandIndex: number,
+  rngState: Pcg32State
+): Readonly<{
+  organization: Organization;
+  reopenedThisMonth: boolean;
+  nextRng: Pcg32State;
+}> {
+  if (org.status === "closed") {
+    if (regionalDemandIndex < 0.96) {
+      return { organization: org, reopenedThisMonth: false, nextRng: rngState };
+    }
+    const reopenRoll = sampleBernoulli(rngState, 0.015);
+    if (!reopenRoll.value) {
+      return { organization: org, reopenedThisMonth: false, nextRng: reopenRoll.next };
+    }
+    const starterStaff = Math.max(0, Math.min(org.capacity, Math.floor(org.capacity * 0.4)));
+    return {
+      organization: {
+        ...org,
+        status: "operating",
+        resolution: "active",
+        anonymousMemberCount: starterStaff
+      },
+      reopenedThisMonth: true,
+      nextRng: reopenRoll.next
+    };
+  }
+
+  const maxAnonymous = Math.max(0, org.capacity - org.knownMemberIds.length);
+  const targetUtilization = Math.max(0.45, Math.min(0.92, 0.65 + (regionalDemandIndex - 1.0) * 0.6));
+  const targetAnonymous = Math.max(
+    0,
+    Math.min(maxAnonymous, Math.floor(org.capacity * targetUtilization) - org.knownMemberIds.length)
+  );
+  if (org.anonymousMemberCount < targetAnonymous) {
+    const hireRoll = sampleBernoulli(rngState, 0.15);
+    return {
+      organization: hireRoll.value
+        ? { ...org, anonymousMemberCount: Math.min(maxAnonymous, org.anonymousMemberCount + 1) }
+        : org,
+      reopenedThisMonth: false,
+      nextRng: hireRoll.next
+    };
+  }
+  if (org.anonymousMemberCount > targetAnonymous) {
+    const layOffRoll = sampleBernoulli(rngState, 0.15);
+    return {
+      organization: layOffRoll.value
+        ? { ...org, anonymousMemberCount: Math.max(0, org.anonymousMemberCount - 1) }
+        : org,
+      reopenedThisMonth: false,
+      nextRng: layOffRoll.next
+    };
+  }
+  return { organization: org, reopenedThisMonth: false, nextRng: rngState };
+}

@@ -7,9 +7,17 @@ import {
   asEncounterInstanceId
 } from "../../src/domain/types.js";
 import { exportSaveJson, importSaveJson } from "../../src/persistence/saveEnvelope.js";
-import { calculateMonthlyTimeBudget } from "../../src/simulation/economy.js";
+import {
+  calculateCoResidentSupportCents,
+  calculateDynamicOccupationWageCents,
+  calculateMonthlyTimeBudget,
+  calculateNetWorthCents,
+  selectEligibleOccupations
+} from "../../src/simulation/economy.js";
 import { initialize, step, type GameState } from "../../src/simulation/engine.js";
 import { validateGameState } from "../../src/simulation/invariants.js";
+import { stepNonPlayerOrganizationLifecycle } from "../../src/simulation/population.js";
+import { createRngStreams } from "../../src/simulation/prng.js";
 import { terminateCharacterEmployment } from "../../src/simulation/transitions.js";
 import koCatalogJson from "../../world/leonida/ko-KR.json" with { type: "json" };
 import worldPackJson from "../../world/leonida/world-pack.json" with { type: "json" };
@@ -649,6 +657,7 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
         ...start.characters,
         [p.id]: {
           ...termed.character,
+          educationStage: "graduated",
           cashCents: asCents(800000),
           arrearsCents: asCents(0),
           training: null,
@@ -728,5 +737,271 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
       );
     }
     expect(validateGameState(trainLong, world)).toEqual([]);
+  });
+
+  it("C2: high school hardship risks left-early dropout, blocks diploma jobs, and recovers via prog.ged", () => {
+    const start = advanceToAgeMonths(initialize("c2-edu-ged", world), 196);
+    const p = start.characters[start.playerId];
+    const hh = p !== undefined ? start.households[p.householdId] : undefined;
+    if (p === undefined || hh === undefined) {
+      return;
+    }
+
+    const distressed: GameState = {
+      ...start,
+      households: {
+        ...start.households,
+        [hh.id]: {
+          ...hh,
+          arrearsCents: asCents(550000),
+          cashCents: asCents(0)
+        }
+      },
+      characters: {
+        ...start.characters,
+        [p.id]: {
+          ...p,
+          educationStage: "high",
+          health: {
+            condition: "acute-illness",
+            functionalCapacity: 0.6,
+            recoveryMonthsRemaining: 3,
+            monthlyMedicalCostCents: asCents(85000)
+          }
+        }
+      }
+    };
+
+    // Sweep multiple seeds during ages 16-17 to observe deterministic dropout & event emission
+    let observedLeftEarly = false;
+    for (let i = 0; i < 40 && !observedLeftEarly; i += 1) {
+      let s: GameState = {
+        ...distressed,
+        rng: createRngStreams(`c2-drop-${String(i)}`)
+      };
+      for (let m = 0; m < 12 && !observedLeftEarly; m += 1) {
+        if (s.phase.kind === "awaiting-choice") {
+          const c = s.phase.encounter.availableChoiceIds[0];
+          if (c !== undefined) {
+            const rc = step(s, { kind: "choose", encounterId: s.phase.encounter.encounterId, choiceId: c }, world);
+            if (rc.kind === "accepted") {
+              s = rc.transition.state;
+            }
+          }
+        } else {
+          const r = step(s, { kind: "advance", maxMonths: 1 }, world);
+          if (r.kind === "accepted") {
+            s = r.transition.state;
+            if (
+              s.characters[p.id]?.educationStage === "left-early" &&
+              r.transition.events.some((e) => e.kind === "education-changed" && e.stage === "left-early")
+            ) {
+              observedLeftEarly = true;
+            }
+          }
+        }
+      }
+    }
+    expect(observedLeftEarly).toBe(true);
+
+    // Adult left-early cannot access high-school-requiring jobs until completing prog.ged
+    const adult = makeHealthyAdult("c2-ged-recovery", 225);
+    const ap = adult.characters[adult.playerId];
+    if (ap === undefined) {
+      return;
+    }
+    const termed = terminateCharacterEmployment(ap, adult.organizations, adult.currentMonth, {
+      kind: "unemployed"
+    });
+    const leftEarlyPlayer = {
+      ...termed.character,
+      educationStage: "left-early" as const,
+      credentials: ["cred.office-admin"],
+      skills: { retail: 0.2, literacy: 0.2 }
+    };
+    const jobsBeforeGed = selectEligibleOccupations(world.pack.occupations, leftEarlyPlayer);
+    expect(jobsBeforeGed.some((o) => o.id === "port-account-clerk")).toBe(false);
+
+    const adultPrep: GameState = {
+      ...adult,
+      organizations: termed.organizations,
+      characters: {
+        ...adult.characters,
+        [ap.id]: {
+          ...leftEarlyPlayer,
+          employment: { kind: "unemployed" },
+          cashCents: asCents(800000),
+          arrearsCents: asCents(0),
+          training: null,
+          credentials: []
+        }
+      },
+      policy: {
+        savingsFocus: "balanced",
+        activityFocus: "balanced",
+        careerFocus: "prioritize-training"
+      }
+    };
+
+    let cur = adultPrep;
+    const targetMonth = (adultPrep.currentMonth as number) + 8;
+    let gedCompleted = false;
+    let guard = 0;
+    while ((cur.currentMonth as number) < targetMonth && cur.phase.kind !== "ended" && guard < 80) {
+      guard += 1;
+      if (cur.phase.kind === "awaiting-choice") {
+        const c = cur.phase.encounter.availableChoiceIds[0];
+        if (c !== undefined) {
+          const rc = step(cur, { kind: "choose", encounterId: cur.phase.encounter.encounterId, choiceId: c }, world);
+          if (rc.kind === "accepted") {
+            cur = rc.transition.state;
+          }
+        }
+      } else {
+        const r = step(cur, { kind: "advance", maxMonths: 1 }, world);
+        if (r.kind === "accepted") {
+          cur = r.transition.state;
+          if (
+            r.transition.events.some(
+              (e) =>
+                e.kind === "education-changed" &&
+                e.stage === "graduated" &&
+                e.reason === "ged-completed"
+            )
+          ) {
+            gedCompleted = true;
+          }
+        }
+      }
+    }
+    expect(gedCompleted).toBe(true);
+    expect(cur.characters[ap.id]?.educationStage).toBe("graduated");
+    expect(cur.characters[ap.id]?.credentials).toContain("cred.ged");
+    expect(validateGameState(cur, world)).toEqual([]);
+  });
+
+  it("C2: sustained rent arrears triggers involuntary eviction and netWorth tracks debt/housing explicitly", () => {
+    const start = makeHealthyAdult("c2-eviction", 220);
+    const p = start.characters[start.playerId];
+    const reg = world.regionsById.get(p?.regionId ?? "port-gellhorn");
+    if (p === undefined || reg === undefined) {
+      return;
+    }
+
+    const termed = terminateCharacterEmployment(p, start.organizations, start.currentMonth, {
+      kind: "unemployed"
+    });
+    const indebtedState: GameState = {
+      ...start,
+      organizations: termed.organizations,
+      characters: {
+        ...start.characters,
+        [p.id]: {
+          ...termed.character,
+          housingTier: "studio-rental",
+          cashCents: asCents(0),
+          savingsAssetsCents: asCents(0),
+          arrearsCents: asCents(reg.adultMonthlyEssentialCostCents * 4)
+        }
+      },
+      policy: {
+        savingsFocus: "balanced",
+        activityFocus: "balanced",
+        careerFocus: "steady"
+      }
+    };
+
+    const res = step(indebtedState, { kind: "advance", maxMonths: 1 }, world);
+    expect(res.kind).toBe("accepted");
+    if (res.kind !== "accepted") {
+      return;
+    }
+    const afterPlayer = res.transition.state.characters[p.id];
+    expect(afterPlayer?.housingTier).toBe("shared-room");
+    expect(
+      res.transition.events.some(
+        (e) => e.kind === "housing-changed" && e.tier === "shared-room" && e.reason === "eviction"
+      )
+    ).toBe(true);
+    expect((calculateNetWorthCents(afterPlayer ?? p) as number)).toBeLessThan(0);
+    expect(validateGameState(res.transition.state, world)).toEqual([]);
+  });
+
+  it("C2: all 6 regions have employers/occupations, regional demand shifts wages & non-player orgs, and co-residents share living costs", () => {
+    const state = makeHealthyAdult("c2-regional-org", 230);
+    for (const region of world.pack.regions) {
+      const orgsInRegion = Object.values(state.organizations).filter(
+        (o) => o.regionId === region.id && o.status === "operating"
+      );
+      expect(orgsInRegion.length, `Missing operating org in ${region.id}`).toBeGreaterThanOrEqual(1);
+    }
+
+    const p = state.characters[state.playerId];
+    const hh = p !== undefined ? state.households[p.householdId] : undefined;
+    if (p === undefined || hh === undefined) {
+      return;
+    }
+    const boomWage = calculateDynamicOccupationWageCents(200000, 1.2, p);
+    const bustWage = calculateDynamicOccupationWageCents(200000, 0.8, p);
+    expect(boomWage).toBeGreaterThan(bustWage);
+
+    const closedOrg = {
+      id: "org-test-reopen",
+      nameKey: "employer.gr.airboat",
+      regionId: p.regionId,
+      origin: "authored" as const,
+      resolution: "archived" as const,
+      status: "closed" as const,
+      capacity: 15,
+      knownMemberIds: [],
+      anonymousMemberCount: 0,
+      classification: "designed" as const
+    };
+    let rng = createRngStreams("c2-reopen").npc;
+    let reopened = false;
+    for (let m = 0; m < 180; m += 1) {
+      const stepOrg = stepNonPlayerOrganizationLifecycle(closedOrg, 1.15, rng);
+      rng = stepOrg.nextRng;
+      if (stepOrg.reopenedThisMonth) {
+        reopened = true;
+        expect(stepOrg.organization.status).toBe("operating");
+        expect(stepOrg.organization.anonymousMemberCount).toBeGreaterThan(0);
+        break;
+      }
+    }
+    expect(reopened).toBe(true);
+
+    // Co-resident employed adult partner reduces household monthly living cost
+    const partnerEntry = Object.values(state.characters).find((c) => c.id !== p.id);
+    if (partnerEntry !== undefined) {
+      const sharedHh = {
+        ...hh,
+        memberIds: [p.id, partnerEntry.id],
+        guardianIds: []
+      };
+      const charsWithEmployedPartner = {
+        ...state.characters,
+        [partnerEntry.id]: {
+          ...partnerEntry,
+          householdId: hh.id,
+          survival: { kind: "alive" as const },
+          incarceratedMonthsRemaining: 0,
+          employment: {
+            kind: "employed" as const,
+            occupationId: "local-laborer",
+            employerNameKey: "employer.pg.local-labor",
+            monthlyWageCents: asCents(180000),
+            startedMonth: state.currentMonth
+          }
+        }
+      };
+      const relief = calculateCoResidentSupportCents(
+        p,
+        sharedHh,
+        charsWithEmployedPartner,
+        140000
+      );
+      expect((relief as number)).toBeGreaterThan(0);
+    }
   });
 });

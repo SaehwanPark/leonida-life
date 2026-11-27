@@ -388,8 +388,17 @@ export function selectEligibleOccupations(
   occupations: readonly OccupationDefinition[],
   player: Character
 ): readonly OccupationDefinition[] {
+  const hasHighSchoolDiploma =
+    player.educationStage === "graduated" || player.credentials.includes("cred.ged");
+
   return occupations
     .filter((occ) => {
+      if (occ.regionIds !== undefined && !occ.regionIds.includes(player.regionId)) {
+        return false;
+      }
+      if (occ.requiresHighSchool === true && !hasHighSchoolDiploma) {
+        return false;
+      }
       if (occ.barredByLegalRecord === true && player.legalRecordCount > 0) {
         return false;
       }
@@ -408,6 +417,81 @@ export function selectEligibleOccupations(
       return true;
     })
     .sort((a, b) => b.monthlyWageCents - a.monthlyWageCents || a.id.localeCompare(b.id));
+}
+
+export const OWNED_HOME_EQUITY_CENTS = 1200000;
+
+/**
+ * Computes explicit net worth separating liquid cash, savings assets, owned-home equity,
+ * and active business balance from accumulated arrears and outstanding debt principal.
+ */
+export function calculateNetWorthCents(player: Character): Cents {
+  const homeEquity = player.housingTier === "owned-home" ? OWNED_HOME_EQUITY_CENTS : 0;
+  const businessCash =
+    player.business !== null && player.business.active
+      ? (player.business.cashCents as number)
+      : 0;
+  const debtTotal = sumOutstandingDebtCents(player.debts) as number;
+  return asCents(
+    (player.cashCents as number) +
+      (player.savingsAssetsCents as number) +
+      homeEquity +
+      businessCash -
+      (player.arrearsCents as number) -
+      debtTotal
+  );
+}
+
+/**
+ * Scales occupation monthly wages with regional demand conditions and credential attainment.
+ */
+export function calculateDynamicOccupationWageCents(
+  baseWageCents: number,
+  regionalDemandIndex: number,
+  player: Character
+): Cents {
+  const demandMultiplier = 0.88 + 0.12 * Math.max(0.6, Math.min(1.4, regionalDemandIndex));
+  const educationBonus = player.educationStage === "left-early" && !player.credentials.includes("cred.ged")
+    ? 0.94
+    : 1.0;
+  const scaled = Math.round((baseWageCents * demandMultiplier * educationBonus) / 100) * 100;
+  return asCents(Math.max(50000, scaled));
+}
+
+/**
+ * Computes monthly living cost relief from employed non-guardian adult household members
+ * (e.g., partner, spouse, or adult sibling sharing rent/utilities).
+ */
+export function calculateCoResidentSupportCents(
+  player: Character,
+  household: Household,
+  characters: Readonly<Record<string, Character>>,
+  baseLivingCostCents: number
+): Cents {
+  let employedCoResidentWageSum = 0;
+  for (const memberId of household.memberIds) {
+    if (memberId === player.id || household.guardianIds.includes(memberId)) {
+      continue;
+    }
+    const member = characters[memberId];
+    if (
+      member === undefined ||
+      member.survival.kind !== "alive" ||
+      member.incarceratedMonthsRemaining > 0 ||
+      member.employment.kind !== "employed"
+    ) {
+      continue;
+    }
+    employedCoResidentWageSum += member.employment.monthlyWageCents as number;
+  }
+  if (employedCoResidentWageSum <= 0) {
+    return asCents(0);
+  }
+  const support = Math.min(
+    Math.round(baseLivingCostCents * 0.4),
+    Math.round(employedCoResidentWageSum * 0.3)
+  );
+  return asCents(Math.max(0, support));
 }
 
 export const MONTHLY_ACTIVE_TIME_HOURS = 240;

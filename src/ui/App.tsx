@@ -21,7 +21,7 @@ import {
   formatUsdCents
 } from "../presentation/formatters.js";
 import type { ChildhoodActivityFocus } from "../simulation/development.js";
-import { calculateMonthlyTimeBudget } from "../simulation/economy.js";
+import { calculateMonthlyTimeBudget, calculateNetWorthCents } from "../simulation/economy.js";
 import type { Command, GameState } from "../simulation/engine.js";
 import { getRegionPopulationTotal, getTotalOccupiedSlots } from "../simulation/population.js";
 import styles from "./App.module.css";
@@ -473,6 +473,12 @@ export function App({ saveStore }: AppProps) {
               </div>
             </div>
             <div className={styles.detailBox}>
+              <div className={styles.statusLabel}>{formatText(catalog, "ui.netWorthLabel")}</div>
+              <div className={styles.statusValue}>
+                {formatUsdCents(calculateNetWorthCents(player))}
+              </div>
+            </div>
+            <div className={styles.detailBox}>
               <div className={styles.statusLabel}>{formatText(catalog, "ui.housingLabel")}</div>
               <div className={styles.statusValue}>
                 {formatText(catalog, household.housingTypeKey)}
@@ -533,6 +539,12 @@ export function App({ saveStore }: AppProps) {
                     0
                   ) as typeof player.cashCents
                 )}
+              </div>
+            </div>
+            <div className={styles.detailBox}>
+              <div className={styles.statusLabel}>{formatText(catalog, "ui.netWorthLabel")}</div>
+              <div className={styles.statusValue}>
+                {formatUsdCents(calculateNetWorthCents(player))}
               </div>
             </div>
             <div className={styles.detailBox}>

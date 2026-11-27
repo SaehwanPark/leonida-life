@@ -87,6 +87,18 @@ export type DomainEvent =
       affectedPlayer: boolean;
     }>
   | Readonly<{
+      kind: "organization-reopened";
+      month: MonthIndex;
+      organizationId: string;
+      nameKey: string;
+    }>
+  | Readonly<{
+      kind: "education-changed";
+      month: MonthIndex;
+      stage: EducationStage;
+      reason: "household-hardship" | "health-strain" | "ged-completed";
+    }>
+  | Readonly<{
       kind: "care-placement-changed";
       month: MonthIndex;
       carePlacement: CarePlacement;
@@ -141,6 +153,7 @@ export type DomainEvent =
       kind: "housing-changed";
       month: MonthIndex;
       tier: HousingTier;
+      reason?: "voluntary" | "eviction";
     }>
   | Readonly<{
       kind: "benefits-updated";

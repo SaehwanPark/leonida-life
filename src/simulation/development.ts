@@ -1,5 +1,10 @@
-import type { CharacterAttributes, EducationStage } from "../domain/character.js";
+import type {
+  CharacterAttributes,
+  EducationStage,
+  HealthConditionKind
+} from "../domain/character.js";
 import { clampUnit } from "../domain/types.js";
+import { sampleBernoulli, type Pcg32State } from "./prng.js";
 
 const ADULTHOOD_MONTHS = 216;
 
@@ -26,6 +31,50 @@ export function deriveEducationStageForAge(
     return "preschool";
   }
   return "none";
+}
+
+/**
+ * Models monthly high-school retention risk during ages 16-17 under severe
+ * household arrears or sustained illness strain while keeping age-chronological baseline.
+ */
+export function evaluateYouthHighSchoolRetention(
+  currentStage: EducationStage,
+  ageMonths: number,
+  householdArrearsCents: number,
+  healthCondition: HealthConditionKind,
+  rngState: Pcg32State
+): Readonly<{
+  nextStage: EducationStage;
+  reason: "household-hardship" | "health-strain" | null;
+  nextRng: Pcg32State;
+}> {
+  const chronological = deriveEducationStageForAge(currentStage, ageMonths);
+  if (chronological !== "high" || ageMonths < 192 || ageMonths >= ADULTHOOD_MONTHS) {
+    return { nextStage: chronological, reason: null, nextRng: rngState };
+  }
+
+  let dropoutProb = 0;
+  let triggerReason: "household-hardship" | "health-strain" = "household-hardship";
+  if (householdArrearsCents >= 300000 && healthCondition !== "healthy") {
+    dropoutProb = 0.02;
+    triggerReason = "health-strain";
+  } else if (householdArrearsCents >= 500000) {
+    dropoutProb = 0.012;
+    triggerReason = "household-hardship";
+  } else if (healthCondition === "acute-illness") {
+    dropoutProb = 0.008;
+    triggerReason = "health-strain";
+  }
+
+  if (dropoutProb <= 0) {
+    return { nextStage: chronological, reason: null, nextRng: rngState };
+  }
+
+  const roll = sampleBernoulli(rngState, dropoutProb);
+  if (roll.value) {
+    return { nextStage: "left-early", reason: triggerReason, nextRng: roll.next };
+  }
+  return { nextStage: chronological, reason: null, nextRng: roll.next };
 }
 
 export type ChildhoodActivityFocus =

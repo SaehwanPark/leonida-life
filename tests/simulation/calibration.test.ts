@@ -14,7 +14,7 @@ describe("Empirical calibration & cohort verification (M5 / A4)", () => {
     expect(report.validation.passed).toBe(true);
     expect(report.validation.implementationChecks.length).toBeGreaterThanOrEqual(6);
     expect(report.validation.eligibilityChecks.length).toBe(2);
-    expect(report.validation.gameModelChecks.length).toBe(3);
+    expect(report.validation.gameModelChecks.length).toBe(4);
 
     const baseline = report.policies[0];
     expect(baseline?.ineligibleFamilyStarts).toBe(0);
@@ -30,6 +30,6 @@ describe("Empirical calibration & cohort verification (M5 / A4)", () => {
     }
 
     expect(baseline?.outliers.earliestDeathSeed.length).toBeGreaterThan(0);
-    expect(report.pairedSingleFactorExperiments).toHaveLength(3);
+    expect(report.pairedSingleFactorExperiments).toHaveLength(4);
   }, 20_000);
 });

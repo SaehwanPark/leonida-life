@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leonida Life | 목표 경험 시연</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #15181d;
+      --surface: #20262b;
+      --text: #f1f1eb;
+      --muted: #a9b4bb;
+      --accent: #80c9b4;
+      --border: #414b53;
+      font: 16px/1.65 system-ui, "Malgun Gothic", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    main { max-width: 850px; margin: 0 auto; padding: 24px; }
+    header, section, footer { margin-bottom: 20px; }
+    h1, h2, h3, p { margin: 0 0 10px; }
+    h1 { font-size: 1.8rem; }
+    h2 { font-size: 1.35rem; }
+    .eyebrow { color: var(--accent); font-size: .82rem; font-weight: 700; letter-spacing: .04em; }
+    .muted, small { color: var(--muted); }
+    .notice { border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
+    .log { padding-left: 0; list-style: none; }
+    .log li { padding: 8px 0 12px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+    .log time { display: block; font-size: .85rem; color: var(--muted); }
+    button, label.option {
+      font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 6px; padding: 10px 14px; min-height: 44px; text-align: left;
+    }
+    button { cursor: pointer; }
+    button.primary { background: var(--accent); color: #152921; font-weight: 700; border-color: var(--accent); }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    nav, .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    fieldset { border: 0; padding: 0; margin: 12px 0; min-width: 0; }
+    legend { font-weight: 700; margin-bottom: 8px; }
+    label.option { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; cursor: pointer; }
+    label.option:has(input:checked) { border-color: var(--accent); background: #30443e; }
+    input { accent-color: var(--accent); }
+    #confirm { width: 100%; }
+    #preview { min-height: 1.65em; }
+    [hidden] { display: none !important; }
+    @media (max-width: 480px) {
+      main { padding: 16px; }
+      .panel { padding: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">LEONIDA LIFE / EXPERIENCE PROTOTYPE</p>
+      <p class="muted notice">디자인 시연용 고정 예시. 실제 게임, 확률 모델, 저장 기능이 아닙니다.</p>
+      <h1>알렉스 모건</h1>
+      <p id="status" class="muted" aria-live="polite"></p>
+      <nav aria-label="상세 조회">
+        <button id="person" type="button">인물 조회</button>
+        <button id="organization" type="button">조직 조회</button>
+        <button id="restart" type="button">시연 처음부터</button>
+      </nav>
+    </header>
+    <section id="detail" class="panel" aria-labelledby="detail-title" hidden>
+      <h2 id="detail-title" tabindex="-1"></h2>
+      <p id="detail-copy"></p>
+      <button id="close-detail" type="button">생애 기록으로 돌아가기</button>
+    </section>
+    <section aria-labelledby="log-title">
+      <h2 id="log-title">생애 기록</h2>
+      <ol id="log" class="log"></ol>
+    </section>
+    <section class="panel" aria-labelledby="scene-title">
+      <p id="scene-date" class="eyebrow"></p>
+      <h2 id="scene-title" tabindex="-1"></h2>
+      <p id="scene-copy"></p>
+      <form id="decision">
+        <fieldset id="options" hidden>
+          <legend>무엇을 할까요?</legend>
+          <div id="choices"></div>
+        </fieldset>
+        <p id="preview" class="muted" aria-live="polite"></p>
+        <button id="confirm" class="primary" type="submit"></button>
+      </form>
+    </section>
+    <footer class="muted">
+      <small>Tab / Shift+Tab 이동 · 선택지의 방향키 조작 · Enter 또는 Space로 버튼 실행 · Esc 상세 닫기</small>
+    </footer>
+  </main>
+  <script>
+    "use strict";
+
+    // 예시 서사는 UI 흐름만 보여 주기 위해 고정되어 있다.
+    // 실제 게임의 규칙, 시드, 난수, 저장과 별개이며 런타임에서 재사용하지 않는다.
+    const scenes = [
+      {
+        date: "0세 · 출생", title: "당신의 삶이 시작됩니다.",
+        status: "0세 · 포트 겔혼 · 가구: 경제적으로 어려움",
+        copy: "어머니는 식당에서 일하며 두 자녀를 부양하고 있습니다. 연간 가족 소득은 $14,800(가상의 값)입니다.",
+        action: "삶을 시작한다",
+        next: "포트 겔혼에서 태어났다. 어머니와 형이 가족이다."
+      },
+      {
+        date: "8세 · 봄", title: "방과 후의 시간",
+        status: "8세 · 포트 겔혼 · 초등학생",
+        copy: "친구들은 학교 운동장에서 함께 놀자고 한다. 도서관에서 빌린 책도 마저 읽고 싶다.",
+        choices: [
+          ["친구들과 운동장에서 논다.", "친구들과 함께하는 경험을 쌓는다.", "친구들과 어울리는 시간이 늘었다."],
+          ["도서관에 들러 책을 읽는다.", "관심 있는 책을 읽고 새로운 것을 배운다.", "도서관에 자주 들르며 독서에 흥미를 붙였다."],
+          ["집에 돌아가 가족과 시간을 보낸다.", "가족과 함께 시간을 보낸다.", "형과 함께하는 시간이 늘었다."]
+        ]
+      },
+      {
+        date: "18세 · 성인", title: "당신은 이제 성인입니다.",
+        status: "18세 · 포트 겔혼 · 고등학교 졸업 · 현금 $640",
+        copy: "14세부터 지인 미겔에게 정비를 배웠고 고등학교를 졸업했다. 현재 가족과 함께 살고 있다.",
+        choices: [
+          ["지인의 정비소에 취업한다.", "현재 가능한 직업 제안을 선택한다.", "미겔의 정비소에서 일하기 시작했다."],
+          ["교육·훈련을 먼저 살펴본다.", "교육에 필요한 시간과 비용을 확인한다.", "교육 비용과 지원 조건을 조사한 뒤 정비소에 취업했다."],
+          ["현재 생활을 유지하며 진로를 탐색한다.", "당장의 선택을 미루고 다음 기회를 살핀다.", "진로를 탐색한 뒤 지인의 정비소에 취업했다."]
+        ]
+      },
+      {
+        date: "19세 · 5월", title: "멀리서 온 제안",
+        status: "19세 · 포트 겔혼 · 자동차 정비공 · 현금 $1,840",
+        copy: "어머니가 허리를 다쳐 일을 쉬게 되었다. 브라이언 헤더가 리오나이다 키스에서 선박 정비 일을 제안한다. 현재 월급 $2,850, 제안 월급 $3,600.",
+        choices: [
+          ["제안을 받아들인다.", "이주 비용과 가족 상황을 고려해야 한다.", "제안을 받아들여 다른 지역에서 일하기 위한 준비를 시작했다."],
+          ["구체적인 근무 조건을 물어본다.", "아직 모르는 업무와 주거 조건을 확인한다.", "조건을 확인한 뒤 현재 직장에 남기로 했다."],
+          ["어머니와 상의한다.", "가족의 상황과 의견을 듣는다.", "어머니와 상의한 뒤 당분간 지역에 남기로 했다."],
+          ["현재 직장에 남는다.", "지금의 고용 관계를 유지한다.", "현재 직장에 남기로 했다."]
+        ]
+      },
+      {
+        date: "25~27세 · 일상 요약", title: "시간이 흐릅니다.",
+        status: "27세 · 자동차 정비 관련 경력",
+        copy: "일과 생활을 이어갔다. 동료들과의 관계가 깊어졌고 저축도 조금씩 늘었다. 특별한 선택이 필요하지 않은 기간은 요약한다.",
+        action: "인생 결산 보기",
+        next: "일상을 이어가며 직업 경험과 인간관계를 쌓았다."
+      },
+      {
+        date: "78세 · 생애 결산", title: "알렉스 모건의 삶",
+        status: "78세에 생을 마쳤습니다.",
+        copy: "가족, 친구, 일, 배움이 삶에 남았다. 이 결산은 고정된 시연 예시이며 선택에 따른 실제 수명이나 재산을 계산하지 않는다.",
+        action: "시연 다시 시작"
+      }
+    ];
+
+    const byId = id => document.getElementById(id);
+    let index = 0;
+    let previousFocus = null;
+
+    function appendEntry(date, copy) {
+      const li = document.createElement("li");
+      const time = document.createElement("time");
+      time.textContent = date;
+      const text = document.createElement("span");
+      text.textContent = copy;
+      li.append(time, text);
+      byId("log").append(li);
+    }
+
+    function selectedChoice() {
+      const input = byId("choices").querySelector("input:checked");
+      return input ? Number(input.value) : null;
+    }
+
+    function updatePreview() {
+      const scene = scenes[index];
+      const selection = selectedChoice();
+      byId("preview").textContent = scene.choices && selection !== null
+        ? scene.choices[selection][1]
+        : "";
+      byId("confirm").disabled = Boolean(scene.choices && selection === null);
+    }
+
+    function closeDetail(restoreFocus = true) {
+      byId("detail").hidden = true;
+      if (restoreFocus && previousFocus) previousFocus.focus();
+      previousFocus = null;
+    }
+
+    function renderScene() {
+      const scene = scenes[index];
+      byId("status").textContent = scene.status;
+      byId("scene-date").textContent = scene.date;
+      byId("scene-title").textContent = scene.title;
+      byId("scene-copy").textContent = scene.copy;
+      byId("choices").replaceChildren();
+      byId("options").hidden = !scene.choices;
+      for (const [i, choice] of (scene.choices || []).entries()) {
+        const label = document.createElement("label");
+        label.className = "option";
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        radio.name = "choice";
+        radio.value = String(i);
+        const text = document.createElement("span");
+        text.textContent = choice[0];
+        label.append(radio, text);
+        byId("choices").append(label);
+      }
+      byId("confirm").textContent = scene.action || "선택 확정";
+      byId("person").disabled = index < 2;
+      byId("organization").disabled = index < 3;
+      updatePreview();
+      byId("scene-title").focus();
+    }
+
+    function restart() {
+      index = 0;
+      closeDetail(false);
+      byId("log").replaceChildren();
+      renderScene();
+    }
+
+    function submitDecision(event) {
+      event.preventDefault();
+      const scene = scenes[index];
+      const selection = selectedChoice();
+      if (scene.choices && selection === null) return;
+      if (index === scenes.length - 1) {
+        restart();
+        return;
+      }
+      appendEntry(scene.date, scene.choices ? scene.choices[selection][2] : scene.next);
+      index += 1;
+      closeDetail(false);
+      renderScene();
+    }
+
+    function openDetail(kind) {
+      if (byId("detail").hidden) previousFocus = document.activeElement;
+      byId("detail-title").textContent = kind === "person" ? "미겔 로드리게스" : "로드리게스 자동차 정비소";
+      byId("detail-copy").textContent = kind === "person"
+        ? "오랜 지인. 14세부터 정비를 배웠다. 최근 정비소를 운영하고 있다."
+        : "포트 겔혼의 작은 정비소. 대표에게 최근 손님이 줄었다는 이야기를 들었다. 정확한 재무 상태는 알 수 없다.";
+      byId("detail").hidden = false;
+      byId("detail-title").focus();
+    }
+
+    byId("decision").addEventListener("submit", submitDecision);
+    byId("choices").addEventListener("change", updatePreview);
+    byId("person").addEventListener("click", () => openDetail("person"));
+    byId("organization").addEventListener("click", () => openDetail("organization"));
+    byId("close-detail").addEventListener("click", () => closeDetail());
+    byId("restart").addEventListener("click", restart);
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !byId("detail").hidden) closeDetail();
+    });
+    restart();
+  </script>
+</body>
+</html>

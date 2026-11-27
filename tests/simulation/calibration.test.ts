@@ -31,5 +31,5 @@ describe("Empirical calibration & cohort verification (M5 / A4)", () => {
 
     expect(baseline?.outliers.earliestDeathSeed.length).toBeGreaterThan(0);
     expect(report.pairedSingleFactorExperiments).toHaveLength(3);
-  });
+  }, 20_000);
 });

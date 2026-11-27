@@ -1647,12 +1647,12 @@ function handleChoose(
 
   if (outcome.carePlacementChange !== undefined) {
     const careHhId = allocateUniqueId(
-      `hh-care-${String(state.currentMonth)}`,
+      `hh-care-${String(state.currentMonth)}-${String(state.lifeLog.length)}`,
       nextHouseholds,
       asHouseholdId
     );
     const careGuardianId = allocateUniqueId(
-      `char-caregiver-${String(state.currentMonth)}`,
+      `char-caregiver-${String(state.currentMonth)}-${String(state.lifeLog.length)}`,
       nextCharacters,
       asCharacterId
     );
@@ -1911,7 +1911,7 @@ function handleMoveRegion(
   }
 
   const newHouseholdId = allocateUniqueId(
-    `hh-move-${toRegionId}-${String(state.currentMonth)}`,
+    `hh-move-${toRegionId}-${String(state.currentMonth)}-${String(state.lifeLog.length)}`,
     state.households,
     asHouseholdId
   );
@@ -2189,7 +2189,7 @@ function handlePerformAction(
       // Leaving a shared origin/care household forms an independent single-person adult household
       if (currentHousehold.memberIds.length > 1 || currentHousehold.guardianIds.length > 0) {
         nextHouseholdId = allocateUniqueId(
-          `hh-ind-${String(state.currentMonth)}`,
+          `hh-ind-${String(state.currentMonth)}-${String(state.lifeLog.length)}`,
           state.households,
           asHouseholdId
         );

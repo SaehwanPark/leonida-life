@@ -49,6 +49,10 @@ const BirthContextSchema = z.discriminatedUnion("kind", [
     stratumId: z.string().min(1),
     careType: z.enum(["foster", "kinship", "residential"]),
     orphanStatus: z.enum(["not-orphan", "single-parent-deceased", "both-parents-deceased"])
+  }),
+  z.object({
+    kind: z.literal("general-population"),
+    originRegionId: z.string().min(1)
   })
 ]);
 
@@ -481,6 +485,7 @@ export const SaveEnvelopeSchema = z.object({
     appliedShocks: z.array(SharedShockRecordSchema).default([]),
     relationships: z.array(RelationshipSchema).default([]),
     adulthoodSummaryEmitted: z.boolean().default(false),
+    lastJobSearchMonth: z.number().int().nonnegative().nullable().default(null),
     triggeredEncounterIds: z.array(z.string().min(1)),
     nextEncounterSeq: z.number().int().positive(),
     notableChoices: z.array(NotableChoiceSchema),
@@ -525,11 +530,17 @@ function toBirthContext(raw: z.infer<typeof BirthContextSchema>): BirthContext {
       annualHouseholdIncomeCents: asCents(raw.annualHouseholdIncomeCents)
     };
   }
+  if (raw.kind === "out-of-home-care") {
+    return {
+      kind: "out-of-home-care",
+      stratumId: raw.stratumId,
+      careType: raw.careType,
+      orphanStatus: raw.orphanStatus
+    };
+  }
   return {
-    kind: "out-of-home-care",
-    stratumId: raw.stratumId,
-    careType: raw.careType,
-    orphanStatus: raw.orphanStatus
+    kind: "general-population",
+    originRegionId: asRegionId(raw.originRegionId)
   };
 }
 
@@ -861,6 +872,7 @@ export function createSaveEnvelope(
       appliedShocks: state.appliedShocks.map((s) => ({ ...s })),
       relationships: state.relationships.map((r) => ({ ...r })),
       adulthoodSummaryEmitted: state.adulthoodSummaryEmitted,
+      lastJobSearchMonth: state.lastJobSearchMonth,
       triggeredEncounterIds: [...state.triggeredEncounterIds],
       nextEncounterSeq: state.nextEncounterSeq,
       notableChoices: state.notableChoices.map((c) => ({ ...c })),
@@ -1118,6 +1130,8 @@ export function restoreGameStateFromEnvelope(
     appliedShocks,
     relationships,
     adulthoodSummaryEmitted: rawState.adulthoodSummaryEmitted,
+    lastJobSearchMonth:
+      rawState.lastJobSearchMonth !== null ? asMonthIndex(rawState.lastJobSearchMonth) : null,
     triggeredEncounterIds: rawState.triggeredEncounterIds,
     nextEncounterSeq: rawState.nextEncounterSeq,
     notableChoices: rawState.notableChoices.map((c) => ({

@@ -1,0 +1,417 @@
+import type { LoadedWorld } from "../content/worldLoader.js";
+import type {
+  BirthContext,
+  CarePlacement,
+  Character,
+  CharacterAttributes,
+  EmploymentStatus,
+  Household,
+  HousingTier
+} from "../domain/character.js";
+import type { DomainEvent } from "../domain/events.js";
+import {
+  asCents,
+  asHouseholdId,
+  deriveAgeYears,
+  type Cents,
+  type CharacterId,
+  type HouseholdId,
+  type MonthIndex,
+  type Origin,
+  type RegionId,
+  type Resolution
+} from "../domain/types.js";
+import type { Organization } from "../domain/world.js";
+import {
+  hireEmployeeIntoOrganization,
+  releaseEmployeeFromOrganization
+} from "./population.js";
+
+export const RETIREMENT_AGE_YEARS = 65;
+
+export type EmploymentTarget = Readonly<{
+  occupationId: string;
+  employerNameKey: string;
+  employerOrgId?: string;
+  monthlyWageCents: number;
+}>;
+
+export type EmploymentFailureReason =
+  | "not-alive"
+  | "incarcerated"
+  | "underage"
+  | "retired"
+  | "barred-by-legal-record"
+  | "missing-organization"
+  | "organization-closed"
+  | "region-mismatch"
+  | "no-vacant-slot";
+
+/**
+ * Generates a deterministic collision-free ID by appending an incremental suffix
+ * when the preferred prefix already exists in the map.
+ */
+export function allocateUniqueId<T extends string>(
+  prefix: string,
+  existing: Readonly<Record<string, unknown>>,
+  wrap: (raw: string) => T
+): T {
+  if (!(prefix in existing)) {
+    return wrap(prefix);
+  }
+  let suffix = 2;
+  while (`${prefix}-${String(suffix)}` in existing) {
+    suffix += 1;
+  }
+  return wrap(`${prefix}-${String(suffix)}`);
+}
+
+/**
+ * Removes a character from their previous household (pruning the household if empty)
+ * and places them into the target household, keeping bidirectional membership consistent.
+ */
+export function moveCharacterToHousehold(
+  households: Readonly<Record<string, Household>>,
+  characterId: CharacterId,
+  fromHouseholdId: HouseholdId,
+  nextHousehold: Household
+): Readonly<Record<string, Household>> {
+  let nextHouseholds: Record<string, Household> = { ...households };
+
+  if (fromHouseholdId !== nextHousehold.id) {
+    const oldHousehold = nextHouseholds[fromHouseholdId];
+    if (oldHousehold !== undefined) {
+      const remainingMembers = oldHousehold.memberIds.filter((id) => id !== characterId);
+      const remainingGuardians = oldHousehold.guardianIds.filter((id) => id !== characterId);
+      if (remainingMembers.length === 0) {
+        nextHouseholds = Object.fromEntries(
+          Object.entries(nextHouseholds).filter(([id]) => id !== fromHouseholdId)
+        );
+      } else {
+        nextHouseholds[fromHouseholdId] = {
+          ...oldHousehold,
+          memberIds: remainingMembers,
+          guardianIds: remainingGuardians
+        };
+      }
+    }
+  }
+
+  const targetMembers = nextHousehold.memberIds.includes(characterId)
+    ? nextHousehold.memberIds
+    : [...nextHousehold.memberIds, characterId];
+
+  nextHouseholds[nextHousehold.id] = {
+    ...nextHousehold,
+    memberIds: targetMembers
+  };
+
+  return nextHouseholds;
+}
+
+/**
+ * Creates a single-person independent adult household for housing upgrades or migration.
+ */
+export function buildIndependentAdultHousehold(
+  householdId: HouseholdId,
+  playerId: CharacterId,
+  regionId: RegionId,
+  housingTier: HousingTier,
+  monthlyEssentialCostCents: Cents
+): Household {
+  return {
+    id: householdId,
+    regionId,
+    housingTypeKey: `housingTier.${housingTier}`,
+    memberIds: [playerId],
+    guardianIds: [],
+    cashCents: asCents(0),
+    arrearsCents: asCents(0),
+    monthlyIncomeCents: asCents(0),
+    monthlyEssentialCostCents
+  };
+}
+
+/**
+ * Constructs an independent NPC character without inheriting player birth context or state.
+ */
+export function createNpcCharacter(params: Readonly<{
+  id: CharacterId;
+  name: string;
+  birthMonth: MonthIndex;
+  origin: Origin;
+  resolution: Resolution;
+  lastUpdatedMonth: MonthIndex;
+  regionId: RegionId;
+  householdId: HouseholdId;
+  birthContext?: BirthContext;
+  carePlacement?: CarePlacement;
+  housingTier?: HousingTier;
+  attributes: CharacterAttributes;
+  skills?: Readonly<Record<string, number>>;
+  guardianIds?: readonly CharacterId[];
+}>): Character {
+  return {
+    id: params.id,
+    name: params.name,
+    birthMonth: params.birthMonth,
+    origin: params.origin,
+    resolution: params.resolution,
+    lastUpdatedMonth: params.lastUpdatedMonth,
+    survival: { kind: "alive" },
+    regionId: params.regionId,
+    householdId: params.householdId,
+    birthContext: params.birthContext ?? {
+      kind: "general-population",
+      originRegionId: params.regionId
+    },
+    carePlacement: params.carePlacement ?? { kind: "family" },
+    educationStage: "graduated",
+    housingTier: params.housingTier ?? "studio-rental",
+    employment: { kind: "unemployed" },
+    cashCents: asCents(0),
+    savingsAssetsCents: asCents(0),
+    arrearsCents: asCents(0),
+    debts: [],
+    credentials: [],
+    training: null,
+    business: null,
+    benefits: {
+      foodAssistanceActive: false,
+      healthSubsidyActive: false,
+      independentLivingSupportActive: false
+    },
+    legalRecordCount: 0,
+    incarceratedMonthsRemaining: 0,
+    attributes: params.attributes,
+    skills: params.skills ?? {},
+    guardianIds: params.guardianIds ?? []
+  };
+}
+
+/**
+ * Ensures an independent NPC has a valid single-member household in their region.
+ */
+export function ensureNpcIndependentHousehold(
+  households: Readonly<Record<string, Household>>,
+  npcId: CharacterId,
+  regionId: RegionId,
+  monthlyEssentialCostCents: Cents
+): Readonly<{ householdId: HouseholdId; households: Readonly<Record<string, Household>> }> {
+  const householdId = allocateUniqueId(`hh-npc-${npcId}`, households, asHouseholdId);
+  const household: Household = {
+    id: householdId,
+    regionId,
+    housingTypeKey: "housing.rental.small",
+    memberIds: [npcId],
+    guardianIds: [],
+    cashCents: asCents(0),
+    arrearsCents: asCents(0),
+    monthlyIncomeCents: asCents(0),
+    monthlyEssentialCostCents
+  };
+  return {
+    householdId,
+    households: {
+      ...households,
+      [householdId]: household
+    }
+  };
+}
+
+/**
+ * Releases any organization employee slot held by a character without changing employment status
+ * (used e.g. upon death where finalEmployment is preserved for LifeSummary).
+ */
+export function releaseCharacterOrganizationMembership(
+  character: Character,
+  organizations: Readonly<Record<string, Organization>>
+): Readonly<Record<string, Organization>> {
+  let nextOrgs = organizations;
+  if (
+    character.employment.kind === "employed" &&
+    character.employment.employerOrgId !== undefined
+  ) {
+    const org = nextOrgs[character.employment.employerOrgId];
+    if (org !== undefined) {
+      const updatedOrg = releaseEmployeeFromOrganization(org, character.id);
+      if (updatedOrg !== org) {
+        nextOrgs = {
+          ...nextOrgs,
+          [org.id]: updatedOrg
+        };
+      }
+    }
+  }
+  return nextOrgs;
+}
+
+/**
+ * Unified domain transition for ending active employment (unemployment, incarceration,
+ * region migration, or retirement), cleaning up organization slot membership.
+ */
+export function terminateCharacterEmployment(
+  character: Character,
+  organizations: Readonly<Record<string, Organization>>,
+  month: MonthIndex,
+  nextStatus:
+    | Readonly<{ kind: "unemployed" }>
+    | Readonly<{ kind: "retired"; retiredMonth: MonthIndex; monthlyPensionCents: Cents }>
+): Readonly<{
+  character: Character;
+  organizations: Readonly<Record<string, Organization>>;
+  event: DomainEvent | null;
+}> {
+  const nextOrganizations = releaseCharacterOrganizationMembership(character, organizations);
+  if (character.employment.kind === nextStatus.kind) {
+    return { character, organizations: nextOrganizations, event: null };
+  }
+  const updatedCharacter: Character = {
+    ...character,
+    employment: nextStatus
+  };
+  return {
+    character: updatedCharacter,
+    organizations: nextOrganizations,
+    event: {
+      kind: "employment-changed",
+      month,
+      status: nextStatus
+    }
+  };
+}
+
+/**
+ * Validates whether a character can accept an employment target in their current state.
+ */
+export function checkEmploymentEligibility(
+  character: Character,
+  target: EmploymentTarget,
+  month: MonthIndex,
+  world: LoadedWorld,
+  organizations: Readonly<Record<string, Organization>>
+): Readonly<{ ok: true } | { ok: false; reason: EmploymentFailureReason }> {
+  if (character.survival.kind !== "alive") {
+    return { ok: false, reason: "not-alive" };
+  }
+  if (character.incarceratedMonthsRemaining > 0) {
+    return { ok: false, reason: "incarcerated" };
+  }
+  const ageYears = deriveAgeYears(character.birthMonth, month);
+  if (ageYears < 18) {
+    return { ok: false, reason: "underage" };
+  }
+  if (ageYears >= RETIREMENT_AGE_YEARS || character.employment.kind === "retired") {
+    return { ok: false, reason: "retired" };
+  }
+  const occDef = world.occupationsById.get(target.occupationId);
+  if (occDef?.barredByLegalRecord === true && character.legalRecordCount > 0) {
+    return { ok: false, reason: "barred-by-legal-record" };
+  }
+
+  if (target.employerOrgId !== undefined) {
+    const org = organizations[target.employerOrgId];
+    if (org === undefined) {
+      return { ok: false, reason: "missing-organization" };
+    }
+    if (org.status !== "operating") {
+      return { ok: false, reason: "organization-closed" };
+    }
+    if (org.regionId !== character.regionId) {
+      return { ok: false, reason: "region-mismatch" };
+    }
+    const alreadyMemberOfTarget =
+      character.employment.kind === "employed" &&
+      character.employment.employerOrgId === org.id &&
+      org.knownMemberIds.includes(character.id);
+    if (!alreadyMemberOfTarget && org.knownMemberIds.length + org.anonymousMemberCount >= org.capacity) {
+      return { ok: false, reason: "no-vacant-slot" };
+    }
+  }
+
+  return { ok: true };
+}
+
+/**
+ * Unified domain transition for starting or switching employment.
+ * Validates eligibility/region/status/capacity and releases any prior organization slot.
+ */
+export function assignCharacterEmployment(
+  character: Character,
+  target: EmploymentTarget,
+  month: MonthIndex,
+  world: LoadedWorld,
+  organizations: Readonly<Record<string, Organization>>
+): Readonly<
+  | {
+      ok: true;
+      character: Character;
+      organizations: Readonly<Record<string, Organization>>;
+      event: DomainEvent;
+    }
+  | {
+      ok: false;
+      reason: EmploymentFailureReason;
+    }
+> {
+  const eligibility = checkEmploymentEligibility(character, target, month, world, organizations);
+  if (!eligibility.ok) {
+    return eligibility;
+  }
+
+  let nextOrganizations = organizations;
+  const previousOrgId =
+    character.employment.kind === "employed" ? character.employment.employerOrgId : undefined;
+  const keepingSameOrgSlot =
+    previousOrgId !== undefined &&
+    previousOrgId === target.employerOrgId &&
+    nextOrganizations[previousOrgId]?.knownMemberIds.includes(character.id) === true;
+
+  if (previousOrgId !== undefined && !keepingSameOrgSlot) {
+    nextOrganizations = releaseCharacterOrganizationMembership(character, nextOrganizations);
+  }
+
+  if (target.employerOrgId !== undefined && !keepingSameOrgSlot) {
+    const targetOrg = nextOrganizations[target.employerOrgId];
+    if (targetOrg === undefined) {
+      return { ok: false, reason: "missing-organization" };
+    }
+    const hireResult = hireEmployeeIntoOrganization(targetOrg, character.id);
+    if (!hireResult.ok) {
+      return {
+        ok: false,
+        reason:
+          hireResult.reason === "organization-closed"
+            ? "organization-closed"
+            : "no-vacant-slot"
+      };
+    }
+    nextOrganizations = {
+      ...nextOrganizations,
+      [targetOrg.id]: hireResult.organization
+    };
+  }
+
+  const nextStatus: EmploymentStatus = {
+    kind: "employed",
+    occupationId: target.occupationId,
+    employerNameKey: target.employerNameKey,
+    ...(target.employerOrgId !== undefined ? { employerOrgId: target.employerOrgId } : {}),
+    monthlyWageCents: asCents(target.monthlyWageCents),
+    startedMonth: month
+  };
+
+  return {
+    ok: true,
+    character: {
+      ...character,
+      employment: nextStatus
+    },
+    organizations: nextOrganizations,
+    event: {
+      kind: "employment-changed",
+      month,
+      status: nextStatus
+    }
+  };
+}

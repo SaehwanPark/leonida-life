@@ -116,6 +116,7 @@ export const REQUIRED_UI_KEYS = [
   "skill.caregiving",
   "encounter.choiceLocked.cash",
   "encounter.choiceLocked.skill",
+  "encounter.choiceLocked.unavailable",
   "ui.tab.log",
   "ui.tab.character",
   "ui.tab.household",
@@ -184,7 +185,10 @@ export const REQUIRED_UI_KEYS = [
   "error.commandRejected.alreadyEmployed",
   "error.commandRejected.loanLimitReached",
   "error.commandRejected.maxHousingReached",
-  "error.commandRejected.invalidRoute"
+  "error.commandRejected.invalidRoute",
+  "error.commandRejected.incarcerated",
+  "error.commandRejected.retired",
+  "error.commandRejected.jobSearchLimitReached"
 ] as const;
 
 export function validateWorldAndCatalog(

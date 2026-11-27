@@ -127,6 +127,7 @@
   "skill.caregiving": "돌봄·가사",
   "encounter.choiceLocked.cash": "필요 현금 부족",
   "encounter.choiceLocked.skill": "필요 기술 수준 부족",
+  "encounter.choiceLocked.unavailable": "현재 지역·기관 정원·자격 조건과 맞지 않음",
   "encounter.pg.toddler.curiosity.body": "집 앞 좁은 마당과 거실 사이에서 하루하루가 지나간다. 보호자가 잠깐 한숨 돌리는 사이 시선을 끄는 것이 보인다.",
   "encounter.pg.toddler.curiosity.choice.explore-yard": "마당의 돌멩이와 낡은 장난감을 만지며 돌아다닌다",
   "encounter.pg.toddler.curiosity.choice.picture-books": "집 안의 낡은 그림책을 펼쳐 그림을 손가락으로 짚는다",
@@ -319,5 +320,8 @@
   "error.commandRejected.alreadyEmployed": "이미 일자리를 가지고 있습니다.",
   "error.commandRejected.loanLimitReached": "이미 상환 중인 대출 계약이 있거나 채무 불이행 기록이 있습니다.",
   "error.commandRejected.maxHousingReached": "이미 최고 주거 단계입니다.",
-  "error.commandRejected.invalidRoute": "현재 지역에서 해당 지역으로 직접 이동할 수 있는 경로가 없습니다."
+  "error.commandRejected.invalidRoute": "현재 지역에서 해당 지역으로 직접 이동할 수 있는 경로가 없습니다.",
+  "error.commandRejected.incarcerated": "수감 중에는 해당 행동을 실행할 수 없습니다.",
+  "error.commandRejected.retired": "이미 은퇴했거나 은퇴 연령(65세) 이후에는 구직할 수 없습니다.",
+  "error.commandRejected.jobSearchLimitReached": "이번 달 구직 시도를 이미 진행했습니다. 다음 달에 다시 시도하세요."
 }

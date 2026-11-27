@@ -2,6 +2,13 @@
 
 완료된 제품 변경을 최신 버전부터 기록한다. 버전 증가 및 기록 기준은 [버전 관리 정책](docs/VERSIONING.md)을 따른다.
 
+## 0.6.4 - 2026-11-27
+
+### 추가
+- 오프라인 연구 파이프라인(`research/pipelines/build_calibration.py`)에 CDC 2010 미국 간이 생명표 원천 스냅샷(`research/sources/cdc_us_life_table_2010_abridged.csv`)의 재현 가능한 Polars 변환·SHA-256 출처 검증(`mortalitySourceSha256`)·실증 기대수명(`empiricalLifeExpectancyYears`: 76.08세) 대 허구 보정(73.13세) 분리를 도입하고, 미확보 지역 비용 대리값은 `designed`로 구분 (#15)
+- 런타임 로더(`validateCalibrationAlignment`)가 `world-pack.json`의 FPG 지침, 지역 기초 생활비, 출생 분포 가중치, `port-gellhorn` 사망률 밴드와 보정 산출물의 일치를 검증하도록 추가 (#15)
+- 헤드리스 보정 실험실(`tools/calibrate.ts`)을 구현 검증(이론 생존 곡선·기대수명 대 Monte Carlo + 표준오차/z-score), 출발 적격성·보호 비율 이항 구간 검증, 단일 요인 paired-seed 정책 비교(`activityFocus`, `careerFocus`, `savingsFocus`), 18/30/50/65세 생존 분모·분위수·이상 궤적 대표 시드·비인과 명기(`notRealWorldCausalEstimate`) 구조로 확장하고 A2 이후 `sim-report.json`(`N=200`) 재생성 (#15)
+
 ## 0.6.3 - 2026-11-27
 
 ### 추가

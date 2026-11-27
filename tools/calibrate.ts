@@ -1,8 +1,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { loadDefaultWorld, type LoadedWorld } from "../src/content/worldLoader.js";
-import type { ChoiceId } from "../src/domain/types.js";
+import { deriveAgeMonths, type Cents, type ChoiceId } from "../src/domain/types.js";
+import { sumOutstandingDebtCents } from "../src/simulation/economy.js";
 import { initialize, step, type GameState, type PlayerPolicy } from "../src/simulation/engine.js";
+import { annualToMonthlyProbability } from "../src/simulation/prng.js";
 
 export type SimulationPolicyName =
   | "first-choice"
@@ -10,21 +12,97 @@ export type SimulationPolicyName =
   | "study-focused"
   | "workshop-focused";
 
+export type ValidationCheck = Readonly<{
+  name: string;
+  passed: boolean;
+  detail: string;
+}>;
+
+export type QuantileSummary = Readonly<{
+  min: number;
+  p25: number;
+  median: number;
+  p75: number;
+  max: number;
+  iqr: number;
+}>;
+
+export type AgeMilestoneMetrics = Readonly<{
+  ageYears: 18 | 30 | 50 | 65;
+  aliveCount: number;
+  denominatorCount: number;
+  survivalRate: number;
+  cashDollars: QuantileSummary;
+  netWorthDollars: QuantileSummary;
+  employedCount: number;
+  employedRate: number;
+  meanCredentials: number;
+}>;
+
+export type SurvivalComparisonPoint = Readonly<{
+  ageYears: number;
+  aliveCount: number;
+  denominatorCount: number;
+  observedRate: number;
+  analyticalRate: number;
+  standardError: number;
+  zScore: number;
+}>;
+
+export type OutlierSummary = Readonly<{
+  earliestDeathSeed: string;
+  earliestDeathAgeYears: number;
+  maxNetWorthSeed: string;
+  maxNetWorthDollars: number;
+  maxArrearsSeed: string;
+  maxArrearsDollars: number;
+}>;
+
 export type PolicyMetrics = Readonly<{
   policy: SimulationPolicyName;
   sampleCount: number;
   ineligibleFamilyStarts: number;
   fosterCareStarts: number;
   earlyDeathsBefore18: number;
+  earlyDeathRateBefore18: number;
   meanLifespanYears: number;
+  lifespanSeYears: number;
   medianLifespanYears: number;
+  lifespanIqrYears: number;
   meanPersonalCashDollars: number;
   meanSavingsDollars: number;
   meanArrearsDollars: number;
+  meanFinalDebtDollars: number;
+  meanFinalNetWorthDollars: number;
+  medianFinalNetWorthDollars: number;
   meanMechanicsSkill: number;
   meanLiteracySkill: number;
+  meanMonthsWithArrears: number;
+  meanAdultUnemployedMonths: number;
+  everOwnedHomeRate: number;
+  everIncarceratedRate: number;
+  meanResolvedEncounters: number;
+  meanNotableChoices: number;
+  survivalByAge: readonly SurvivalComparisonPoint[];
+  ageMilestones: readonly AgeMilestoneMetrics[];
+  outliers: OutlierSummary;
   elapsedMs: number;
   msPerLife: number;
+}>;
+
+export type PairedExperimentComparison = Readonly<{
+  experimentId: string;
+  factorChanged: string;
+  seedPrefix: string;
+  sampleCount: number;
+  policyA: Readonly<{ label: string; policy: PlayerPolicy }>;
+  policyB: Readonly<{ label: string; policy: PlayerPolicy }>;
+  deltaNetWorthAt50Dollars: number;
+  deltaArrearsMonths: number;
+  deltaEmployedRateAt30: number;
+  deltaLiteracy: number;
+  deltaMechanics: number;
+  deltaMeanCredentialsAt30: number;
 }>;
 
 export type CalibrationReport = Readonly<{
@@ -33,12 +111,105 @@ export type CalibrationReport = Readonly<{
   calibrationVersion: string;
   seedPrefix: string;
   sampleCount: number;
+  notRealWorldCausalEstimate: true;
+  designNotes: readonly string[];
+  analyticalLifeExpectancyYears: number;
+  empiricalLifeExpectancyYears: number;
   policies: readonly PolicyMetrics[];
+  pairedSingleFactorExperiments: readonly PairedExperimentComparison[];
   validation: Readonly<{
     passed: boolean;
-    checks: readonly Readonly<{ name: string; passed: boolean; detail: string }>[];
+    implementationChecks: readonly ValidationCheck[];
+    eligibilityChecks: readonly ValidationCheck[];
+    gameModelChecks: readonly ValidationCheck[];
+    checks: readonly ValidationCheck[];
   }>;
 }>;
+
+const MILESTONE_AGES = [18, 30, 50, 65] as const;
+const SURVIVAL_CHECK_AGES = [18, 30, 50, 65, 85] as const;
+
+function roundTo(value: number, decimals: number): number {
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
+function centsToDollars(cents: Cents): number {
+  return (cents as number) / 100;
+}
+
+function quantileAtSorted(sorted: readonly number[], p: number): number {
+  if (sorted.length === 0) {
+    return 0;
+  }
+  const idx = (sorted.length - 1) * p;
+  const lo = Math.floor(idx);
+  const hi = Math.ceil(idx);
+  const loVal = sorted[lo] ?? 0;
+  const hiVal = sorted[hi] ?? loVal;
+  return loVal + (hiVal - loVal) * (idx - lo);
+}
+
+function computeQuantiles(values: readonly number[], decimals: number = 0): QuantileSummary {
+  if (values.length === 0) {
+    return { min: 0, p25: 0, median: 0, p75: 0, max: 0, iqr: 0 };
+  }
+  const sorted = [...values].sort((a, b) => a - b);
+  const min = roundTo(sorted[0] ?? 0, decimals);
+  const p25 = roundTo(quantileAtSorted(sorted, 0.25), decimals);
+  const median = roundTo(quantileAtSorted(sorted, 0.5), decimals);
+  const p75 = roundTo(quantileAtSorted(sorted, 0.75), decimals);
+  const max = roundTo(sorted[sorted.length - 1] ?? 0, decimals);
+  return {
+    min,
+    p25,
+    median,
+    p75,
+    max,
+    iqr: roundTo(p75 - p25, decimals)
+  };
+}
+
+function computeMeanAndSe(values: readonly number[]): Readonly<{ mean: number; se: number }> {
+  const n = values.length;
+  if (n === 0) {
+    return { mean: 0, se: 0 };
+  }
+  const mean = values.reduce((acc, v) => acc + v, 0) / n;
+  if (n === 1) {
+    return { mean, se: 0 };
+  }
+  const variance = values.reduce((acc, v) => acc + (v - mean) ** 2, 0) / (n - 1);
+  return { mean, se: Math.sqrt(variance / n) };
+}
+
+function computeAnalyticalSurvivalMap(
+  world: LoadedWorld,
+  ages: readonly number[]
+): Map<number, number> {
+  const bands = world.calibration.mortalityBaseline.bands;
+  const targetMonths = new Map<number, number>(ages.map((a) => [a * 12, a]));
+  const result = new Map<number, number>();
+  let survival = 1.0;
+
+  // Engine draws monthly death at ageMonths = 1..maxMonth where ageYears = floor(ageMonths / 12)
+  for (let ageMonth = 1; ageMonth <= 120 * 12; ageMonth += 1) {
+    const ageYears = Math.floor(ageMonth / 12);
+    const band =
+      bands.find((b) => ageYears >= b.minAgeYears && ageYears <= b.maxAgeYearsInclusive) ??
+      bands[bands.length - 1];
+    if (band === undefined) {
+      throw new Error("Calibration mortality baseline has no bands");
+    }
+    const monthlyProb = annualToMonthlyProbability(band.calibratedAnnualProb);
+    survival *= 1 - monthlyProb;
+    const milestoneAge = targetMonths.get(ageMonth);
+    if (milestoneAge !== undefined) {
+      result.set(milestoneAge, survival);
+    }
+  }
+  return result;
+}
 
 function policyConfig(name: SimulationPolicyName): PlayerPolicy {
   switch (name) {
@@ -62,14 +233,14 @@ function policyConfig(name: SimulationPolicyName): PlayerPolicy {
 }
 
 function selectChoiceForPolicy(
-  policy: SimulationPolicyName,
+  useStudyEncounterPreference: boolean,
   available: readonly ChoiceId[]
 ): ChoiceId {
   const first = available[0];
   if (first === undefined) {
     throw new Error("No available choices");
   }
-  if (policy === "study-focused" && available.length > 1) {
+  if (useStudyEncounterPreference && available.length > 1) {
     const second = available[1];
     // Prefer study/library options when paired against workshop/errand first options
     if (
@@ -85,22 +256,79 @@ function selectChoiceForPolicy(
   return first;
 }
 
-export function runPolicyCohort(
+type CohortRunSpec = Readonly<{
+  policyName: SimulationPolicyName;
+  policy: PlayerPolicy;
+  useStudyEncounterPreference: boolean;
+}>;
+
+function computeNetWorthDollars(state: GameState): number {
+  const player = state.characters[state.playerId];
+  if (player === undefined) {
+    return 0;
+  }
+  const debtCents = sumOutstandingDebtCents(player.debts);
+  return (
+    ((player.cashCents as number) +
+      (player.savingsAssetsCents as number) -
+      (player.arrearsCents as number) -
+      (debtCents as number)) /
+    100
+  );
+}
+
+function runCohortWithSpec(
   world: LoadedWorld,
-  policy: SimulationPolicyName,
+  spec: CohortRunSpec,
   count: number,
   seedPrefix: string
 ): PolicyMetrics {
   const startMs = performance.now();
+  const analyticalSurvival = computeAnalyticalSurvivalMap(world, SURVIVAL_CHECK_AGES);
   let ineligibleFamilyStarts = 0;
   let fosterCareStarts = 0;
   let earlyDeathsBefore18 = 0;
   const lifespans: number[] = [];
-  let sumCash = 0;
-  let sumSavings = 0;
-  let sumArrears = 0;
-  let sumMechanics = 0;
-  let sumLiteracy = 0;
+  const finalCashDollars: number[] = [];
+  const finalSavingsDollars: number[] = [];
+  const finalArrearsDollars: number[] = [];
+  const finalDebtDollars: number[] = [];
+  const finalNetWorthDollars: number[] = [];
+  const mechanicsSkills: number[] = [];
+  const literacySkills: number[] = [];
+  const monthsWithArrearsList: number[] = [];
+  const adultUnemployedMonthsList: number[] = [];
+  const resolvedEncountersList: number[] = [];
+  const notableChoicesList: number[] = [];
+  let everOwnedHomeCount = 0;
+  let everIncarceratedCount = 0;
+
+  const survivalAliveCounts = new Map<number, number>(SURVIVAL_CHECK_AGES.map((a) => [a, 0]));
+  const milestoneSnapshots = new Map<
+    number,
+    {
+      cashDollars: number[];
+      netWorthDollars: number[];
+      employedCount: number;
+      credentialsTotal: number;
+      aliveCount: number;
+    }
+  >(
+    MILESTONE_AGES.map((a) => [
+      a,
+      { cashDollars: [], netWorthDollars: [], employedCount: 0, credentialsTotal: 0, aliveCount: 0 }
+    ])
+  );
+
+  let earliestDeathSeed = `${seedPrefix}-0000`;
+  let earliestDeathAgeYears = Infinity;
+  let maxNetWorthSeed = `${seedPrefix}-0000`;
+  let maxNetWorthDollars = -Infinity;
+  let maxArrearsSeed = `${seedPrefix}-0000`;
+  let maxArrearsDollars = -Infinity;
+
+  const targetStepAges = new Set<number>([...MILESTONE_AGES, ...SURVIVAL_CHECK_AGES]);
+  const sortedTargetMonths = [...targetStepAges].map((a) => a * 12).sort((a, b) => a - b);
 
   for (let i = 0; i < count; i += 1) {
     const seed = `${seedPrefix}-${String(i).padStart(4, "0")}`;
@@ -117,17 +345,23 @@ export function runPolicyCohort(
       fosterCareStarts += 1;
     }
 
-    const polRes = step(state, { kind: "set-policy", policy: policyConfig(policy) }, world);
+    const polRes = step(state, { kind: "set-policy", policy: spec.policy }, world);
     if (polRes.kind === "accepted") {
       state = polRes.transition.state;
     }
 
+    let monthsWithArrears = 0;
+    let adultUnemployedMonths = 0;
+    let everOwnedHome = false;
+    let everIncarcerated = false;
+    const recordedTargetMonths = new Set<number>();
+
     let guard = 0;
-    while (state.phase.kind !== "ended" && guard < 2000) {
+    while (state.phase.kind !== "ended" && guard < 4000) {
       guard += 1;
       if (state.phase.kind === "awaiting-choice") {
         const chosenId = selectChoiceForPolicy(
-          policy,
+          spec.useStudyEncounterPreference,
           state.phase.encounter.availableChoiceIds
         );
         const res = step(
@@ -144,11 +378,68 @@ export function runPolicyCohort(
         }
         state = res.transition.state;
       } else {
-        const res = step(state, { kind: "advance", maxMonths: 12 }, world);
+        const playerBefore = state.characters[state.playerId];
+        const ageMonthsNow =
+          playerBefore === undefined ? 0 : deriveAgeMonths(playerBefore.birthMonth, state.currentMonth);
+        const nextTargetMonth = sortedTargetMonths.find((m) => m > ageMonthsNow);
+        const stepSize =
+          nextTargetMonth !== undefined ? Math.min(12, nextTargetMonth - ageMonthsNow) : 12;
+
+        const prevLogLen = state.lifeLog.length;
+        const res = step(state, { kind: "advance", maxMonths: Math.max(1, stepSize) }, world);
         if (res.kind === "rejected") {
           throw new Error(`Advance rejected: ${res.reason}`);
         }
         state = res.transition.state;
+
+        // Track monthly indicators across the newly emitted events
+        for (let k = prevLogLen; k < state.lifeLog.length; k += 1) {
+          const ev = state.lifeLog[k];
+          if (ev === undefined) {
+            continue;
+          }
+          if (ev.kind === "housing-changed" && ev.tier === "owned-home") {
+            everOwnedHome = true;
+          } else if (ev.kind === "legal-outcome" && ev.incarceratedMonths > 0) {
+            everIncarcerated = true;
+          } else if (ev.kind === "arrears-incurred" && ev.scope === "personal") {
+            monthsWithArrears += 1;
+          } else if (ev.kind === "month-advanced") {
+            const curP = state.characters[state.playerId];
+            if (ev.ageMonths >= 216 && ev.ageMonths < 65 * 12 && curP?.employment.kind === "unemployed") {
+              adultUnemployedMonths += 1;
+            }
+          }
+        }
+
+        const pAfter = state.characters[state.playerId];
+        if (pAfter !== undefined && state.phase.kind !== "ended") {
+          const ageM = deriveAgeMonths(pAfter.birthMonth, state.currentMonth);
+          if (pAfter.housingTier === "owned-home") {
+            everOwnedHome = true;
+          }
+          if (pAfter.incarceratedMonthsRemaining > 0) {
+            everIncarcerated = true;
+          }
+          if (targetStepAges.has(ageM / 12) && !recordedTargetMonths.has(ageM)) {
+            recordedTargetMonths.add(ageM);
+            const ageY = ageM / 12;
+            const prevSurvival = survivalAliveCounts.get(ageY);
+            if (prevSurvival !== undefined) {
+              survivalAliveCounts.set(ageY, prevSurvival + 1);
+            }
+            const bucket = milestoneSnapshots.get(ageY);
+            if (bucket !== undefined) {
+              bucket.aliveCount += 1;
+              bucket.cashDollars.push(centsToDollars(pAfter.cashCents));
+              bucket.netWorthDollars.push(computeNetWorthDollars(state));
+              if (pAfter.employment.kind === "employed") {
+                bucket.employedCount += 1;
+              }
+              bucket.credentialsTotal += pAfter.credentials.length;
+            }
+          }
+        }
       }
     }
 
@@ -163,40 +454,198 @@ export function runPolicyCohort(
     if (!summary.reachedAdulthood) {
       earlyDeathsBefore18 += 1;
     }
-    sumCash += (summary.finalCashCents as number) / 100;
-    sumSavings += (summary.finalSavingsAssetsCents as number) / 100;
-    sumArrears += (summary.finalArrearsCents as number) / 100;
-    sumMechanics += endPlayer?.skills["mechanics"] ?? 0;
-    sumLiteracy += endPlayer?.skills["literacy"] ?? 0;
+
+    const cashD = centsToDollars(summary.finalCashCents);
+    const savingsD = centsToDollars(summary.finalSavingsAssetsCents);
+    const arrearsD = centsToDollars(summary.finalArrearsCents);
+    const debtD = centsToDollars(summary.finalDebtRemainingCents);
+    const netWorthD = cashD + savingsD - arrearsD - debtD;
+
+    finalCashDollars.push(cashD);
+    finalSavingsDollars.push(savingsD);
+    finalArrearsDollars.push(arrearsD);
+    finalDebtDollars.push(debtD);
+    finalNetWorthDollars.push(netWorthD);
+    mechanicsSkills.push(endPlayer?.skills["mechanics"] ?? 0);
+    literacySkills.push(endPlayer?.skills["literacy"] ?? 0);
+    monthsWithArrearsList.push(monthsWithArrears);
+    adultUnemployedMonthsList.push(adultUnemployedMonths);
+    resolvedEncountersList.push(state.triggeredEncounterIds.length);
+    notableChoicesList.push(state.notableChoices.length);
+    if (everOwnedHome) {
+      everOwnedHomeCount += 1;
+    }
+    if (everIncarcerated) {
+      everIncarceratedCount += 1;
+    }
+
+    if (ageYearsExact < earliestDeathAgeYears) {
+      earliestDeathAgeYears = ageYearsExact;
+      earliestDeathSeed = seed;
+    }
+    if (netWorthD > maxNetWorthDollars) {
+      maxNetWorthDollars = netWorthD;
+      maxNetWorthSeed = seed;
+    }
+    if (arrearsD > maxArrearsDollars) {
+      maxArrearsDollars = arrearsD;
+      maxArrearsSeed = seed;
+    }
   }
 
   const elapsedMs = performance.now() - startMs;
-  const sorted = [...lifespans].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  const median =
-    sorted.length === 0
-      ? 0
-      : sorted.length % 2 === 1
-        ? (sorted[mid] ?? 0)
-        : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+  const lifespanStats = computeMeanAndSe(lifespans);
+  const lifespanQuantiles = computeQuantiles(lifespans, 2);
+  const netWorthQuantiles = computeQuantiles(finalNetWorthDollars, 0);
+  const denom = Math.max(1, count);
 
-  const meanLifespan = lifespans.reduce((a, b) => a + b, 0) / Math.max(1, count);
+  const survivalByAge: SurvivalComparisonPoint[] = SURVIVAL_CHECK_AGES.map((ageYears) => {
+    const aliveCount = survivalAliveCounts.get(ageYears) ?? 0;
+    const observedRate = aliveCount / denom;
+    const analyticalRate = analyticalSurvival.get(ageYears) ?? 0;
+    const standardError = Math.sqrt((analyticalRate * (1 - analyticalRate)) / denom);
+    const zScore = standardError > 0 ? (observedRate - analyticalRate) / standardError : 0;
+    return {
+      ageYears,
+      aliveCount,
+      denominatorCount: count,
+      observedRate: roundTo(observedRate, 4),
+      analyticalRate: roundTo(analyticalRate, 4),
+      standardError: roundTo(standardError, 4),
+      zScore: roundTo(zScore, 2)
+    };
+  });
+
+  const ageMilestones: AgeMilestoneMetrics[] = MILESTONE_AGES.map((ageYears) => {
+    const bucket = milestoneSnapshots.get(ageYears);
+    if (bucket === undefined || bucket.aliveCount === 0) {
+      return {
+        ageYears,
+        aliveCount: 0,
+        denominatorCount: count,
+        survivalRate: 0,
+        cashDollars: computeQuantiles([], 0),
+        netWorthDollars: computeQuantiles([], 0),
+        employedCount: 0,
+        employedRate: 0,
+        meanCredentials: 0
+      };
+    }
+    return {
+      ageYears,
+      aliveCount: bucket.aliveCount,
+      denominatorCount: count,
+      survivalRate: roundTo(bucket.aliveCount / denom, 4),
+      cashDollars: computeQuantiles(bucket.cashDollars, 0),
+      netWorthDollars: computeQuantiles(bucket.netWorthDollars, 0),
+      employedCount: bucket.employedCount,
+      employedRate: roundTo(bucket.employedCount / bucket.aliveCount, 4),
+      meanCredentials: roundTo(bucket.credentialsTotal / bucket.aliveCount, 3)
+    };
+  });
 
   return {
-    policy,
+    policy: spec.policyName,
     sampleCount: count,
     ineligibleFamilyStarts,
     fosterCareStarts,
     earlyDeathsBefore18,
-    meanLifespanYears: Number(meanLifespan.toFixed(2)),
-    medianLifespanYears: Number(median.toFixed(2)),
-    meanPersonalCashDollars: Math.round(sumCash / Math.max(1, count)),
-    meanSavingsDollars: Math.round(sumSavings / Math.max(1, count)),
-    meanArrearsDollars: Math.round(sumArrears / Math.max(1, count)),
-    meanMechanicsSkill: Number((sumMechanics / Math.max(1, count)).toFixed(4)),
-    meanLiteracySkill: Number((sumLiteracy / Math.max(1, count)).toFixed(4)),
-    elapsedMs: Number(elapsedMs.toFixed(1)),
-    msPerLife: Number((elapsedMs / Math.max(1, count)).toFixed(2))
+    earlyDeathRateBefore18: roundTo(earlyDeathsBefore18 / denom, 4),
+    meanLifespanYears: roundTo(lifespanStats.mean, 2),
+    lifespanSeYears: roundTo(lifespanStats.se, 2),
+    medianLifespanYears: lifespanQuantiles.median,
+    lifespanIqrYears: lifespanQuantiles.iqr,
+    meanPersonalCashDollars: Math.round(computeMeanAndSe(finalCashDollars).mean),
+    meanSavingsDollars: Math.round(computeMeanAndSe(finalSavingsDollars).mean),
+    meanArrearsDollars: Math.round(computeMeanAndSe(finalArrearsDollars).mean),
+    meanFinalDebtDollars: Math.round(computeMeanAndSe(finalDebtDollars).mean),
+    meanFinalNetWorthDollars: Math.round(computeMeanAndSe(finalNetWorthDollars).mean),
+    medianFinalNetWorthDollars: netWorthQuantiles.median,
+    meanMechanicsSkill: roundTo(computeMeanAndSe(mechanicsSkills).mean, 4),
+    meanLiteracySkill: roundTo(computeMeanAndSe(literacySkills).mean, 4),
+    meanMonthsWithArrears: roundTo(computeMeanAndSe(monthsWithArrearsList).mean, 2),
+    meanAdultUnemployedMonths: roundTo(computeMeanAndSe(adultUnemployedMonthsList).mean, 2),
+    everOwnedHomeRate: roundTo(everOwnedHomeCount / denom, 4),
+    everIncarceratedRate: roundTo(everIncarceratedCount / denom, 4),
+    meanResolvedEncounters: roundTo(computeMeanAndSe(resolvedEncountersList).mean, 2),
+    meanNotableChoices: roundTo(computeMeanAndSe(notableChoicesList).mean, 2),
+    survivalByAge,
+    ageMilestones,
+    outliers: {
+      earliestDeathSeed,
+      earliestDeathAgeYears: Number.isFinite(earliestDeathAgeYears)
+        ? roundTo(earliestDeathAgeYears, 2)
+        : 0,
+      maxNetWorthSeed,
+      maxNetWorthDollars: Number.isFinite(maxNetWorthDollars) ? Math.round(maxNetWorthDollars) : 0,
+      maxArrearsSeed,
+      maxArrearsDollars: Number.isFinite(maxArrearsDollars) ? Math.round(maxArrearsDollars) : 0
+    },
+    elapsedMs: roundTo(elapsedMs, 1),
+    msPerLife: roundTo(elapsedMs / denom, 2)
+  };
+}
+
+export function runPolicyCohort(
+  world: LoadedWorld,
+  policy: SimulationPolicyName,
+  count: number,
+  seedPrefix: string
+): PolicyMetrics {
+  return runCohortWithSpec(
+    world,
+    {
+      policyName: policy,
+      policy: policyConfig(policy),
+      useStudyEncounterPreference: policy === "study-focused"
+    },
+    count,
+    seedPrefix
+  );
+}
+
+function runPairedExperiment(
+  world: LoadedWorld,
+  experimentId: string,
+  factorChanged: string,
+  seedPrefix: string,
+  sampleCount: number,
+  labelA: string,
+  policyA: PlayerPolicy,
+  labelB: string,
+  policyB: PlayerPolicy
+): PairedExperimentComparison {
+  const resA = runCohortWithSpec(
+    world,
+    { policyName: "first-choice", policy: policyA, useStudyEncounterPreference: false },
+    sampleCount,
+    seedPrefix
+  );
+  const resB = runCohortWithSpec(
+    world,
+    { policyName: "first-choice", policy: policyB, useStudyEncounterPreference: false },
+    sampleCount,
+    seedPrefix
+  );
+
+  const a50 = resA.ageMilestones.find((m) => m.ageYears === 50)?.netWorthDollars.median ?? 0;
+  const b50 = resB.ageMilestones.find((m) => m.ageYears === 50)?.netWorthDollars.median ?? 0;
+  const a30 = resA.ageMilestones.find((m) => m.ageYears === 30);
+  const b30 = resB.ageMilestones.find((m) => m.ageYears === 30);
+
+  return {
+    experimentId,
+    factorChanged,
+    seedPrefix,
+    sampleCount,
+    policyA: { label: labelA, policy: policyA },
+    policyB: { label: labelB, policy: policyB },
+    deltaNetWorthAt50Dollars: Math.round(b50 - a50),
+    deltaArrearsMonths: roundTo(resB.meanMonthsWithArrears - resA.meanMonthsWithArrears, 2),
+    deltaEmployedRateAt30: roundTo((b30?.employedRate ?? 0) - (a30?.employedRate ?? 0), 4),
+    deltaLiteracy: roundTo(resB.meanLiteracySkill - resA.meanLiteracySkill, 4),
+    deltaMechanics: roundTo(resB.meanMechanicsSkill - resA.meanMechanicsSkill, 4),
+    deltaMeanCredentialsAt30: roundTo((b30?.meanCredentials ?? 0) - (a30?.meanCredentials ?? 0), 3)
   };
 }
 
@@ -213,44 +662,115 @@ export function generateCalibrationReport(
   ];
   const policies = policyNames.map((p) => runPolicyCohort(world, p, sampleCount, seedPrefix));
   const baseline = policies[0];
-  const study = policies.find((p) => p.policy === "study-focused");
-  const workshop = policies.find((p) => p.policy === "workshop-focused");
-
   const targets = world.calibration.validationTargets;
-  const checks: { name: string; passed: boolean; detail: string }[] = [];
 
-  const totalIneligible = policies.reduce((acc, p) => acc + p.ineligibleFamilyStarts, 0);
-  checks.push({
-    name: "zero-ineligible-family-starts",
-    passed: totalIneligible <= targets.maxIneligibleFamilyStarts,
-    detail: `ineligible=${String(totalIneligible)}`
-  });
+  const pairedSeedPrefix = `${seedPrefix}-paired`;
+  const activityExp = runPairedExperiment(
+    world,
+    "activity-study-vs-workshop",
+    "activityFocus (workshop -> study)",
+    pairedSeedPrefix,
+    sampleCount,
+    "workshop-only",
+    { savingsFocus: "balanced", activityFocus: "workshop", careerFocus: "steady" },
+    "study-only",
+    { savingsFocus: "balanced", activityFocus: "study", careerFocus: "steady" }
+  );
+  const careerExp = runPairedExperiment(
+    world,
+    "career-steady-vs-auto-search",
+    "careerFocus (steady -> auto-job-search)",
+    pairedSeedPrefix,
+    sampleCount,
+    "steady-only",
+    { savingsFocus: "balanced", activityFocus: "balanced", careerFocus: "steady" },
+    "auto-job-search-only",
+    { savingsFocus: "balanced", activityFocus: "balanced", careerFocus: "auto-job-search" }
+  );
+  const savingsExp = runPairedExperiment(
+    world,
+    "savings-balanced-vs-frugal",
+    "savingsFocus (balanced -> frugal)",
+    pairedSeedPrefix,
+    sampleCount,
+    "balanced-only",
+    { savingsFocus: "balanced", activityFocus: "balanced", careerFocus: "steady" },
+    "frugal-only",
+    { savingsFocus: "frugal", activityFocus: "balanced", careerFocus: "steady" }
+  );
+  const pairedSingleFactorExperiments: readonly PairedExperimentComparison[] = [
+    activityExp,
+    careerExp,
+    savingsExp
+  ];
 
+  // 1. Mathematical & Implementation Verification Checks
+  const implementationChecks: ValidationCheck[] = [];
   if (baseline !== undefined) {
     const diffYears = Math.abs(
-      baseline.meanLifespanYears - targets.expectedLifeExpectancyYears
+      baseline.meanLifespanYears - world.calibration.mortalityBaseline.analyticalLifeExpectancyYears
     );
-    checks.push({
-      name: "lifespan-within-tolerance",
-      passed: diffYears <= targets.lifeExpectancyToleranceYears,
-      detail: `observed=${String(baseline.meanLifespanYears)}y vs target=${String(
-        targets.expectedLifeExpectancyYears
-      )}y`
+    const tol = Math.max(targets.lifeExpectancyToleranceYears, 3 * baseline.lifespanSeYears + 0.5);
+    implementationChecks.push({
+      name: "mc-lifespan-matches-analytical",
+      passed: diffYears <= tol,
+      detail: `observed=${String(baseline.meanLifespanYears)}y (SE=${String(baseline.lifespanSeYears)}y) vs analytical=${String(world.calibration.mortalityBaseline.analyticalLifeExpectancyYears)}y`
+    });
+    for (const point of baseline.survivalByAge) {
+      const margin = Math.max(3.5, Math.abs(point.zScore) <= 3.5 ? 3.5 : 0);
+      const maxDiff = 3.5 * point.standardError + 1 / Math.max(1, sampleCount);
+      implementationChecks.push({
+        name: `survival-at-${String(point.ageYears)}-matches-analytical`,
+        passed: Math.abs(point.observedRate - point.analyticalRate) <= maxDiff && margin > 0,
+        detail: `age=${String(point.ageYears)} alive=${String(point.aliveCount)}/${String(point.denominatorCount)} obs=${String(point.observedRate)} analytical=${String(point.analyticalRate)} z=${String(point.zScore)}`
+      });
+    }
+  }
+
+  // 2. Starting Eligibility & Empirical Distribution Checks
+  const eligibilityChecks: ValidationCheck[] = [];
+  const totalIneligible = policies.reduce((acc, p) => acc + p.ineligibleFamilyStarts, 0);
+  eligibilityChecks.push({
+    name: "zero-ineligible-family-starts",
+    passed: totalIneligible <= targets.maxIneligibleFamilyStarts,
+    detail: `ineligible=${String(totalIneligible)} across ${String(policies.length * sampleCount)} runs`
+  });
+  if (baseline !== undefined) {
+    const targetP = targets.fosterStratumTargetWeight;
+    const se = Math.sqrt((targetP * (1 - targetP)) / Math.max(1, sampleCount));
+    const observedShare = baseline.fosterCareStarts / Math.max(1, sampleCount);
+    const tol = 3.0 * se + 0.5 / Math.max(1, sampleCount);
+    eligibilityChecks.push({
+      name: "foster-share-within-binomial-ci",
+      passed: Math.abs(observedShare - targetP) <= tol,
+      detail: `foster=${String(baseline.fosterCareStarts)}/${String(sampleCount)} (${String(roundTo(observedShare, 4))}) vs target=${String(targetP)}`
     });
   }
 
-  if (study !== undefined && workshop !== undefined) {
-    checks.push({
-      name: "policy-skill-divergence",
-      passed:
-        study.meanLiteracySkill > workshop.meanLiteracySkill &&
-        workshop.meanMechanicsSkill > study.meanMechanicsSkill,
-      detail: `studyLit=${String(study.meanLiteracySkill)}, workshopMech=${String(
-        workshop.meanMechanicsSkill
-      )}`
-    });
-  }
+  // 3. Single-Factor Game Model Checks
+  const gameModelChecks: ValidationCheck[] = [
+    {
+      name: "paired-activity-skill-divergence",
+      passed: activityExp.deltaLiteracy > 0 && activityExp.deltaMechanics < 0,
+      detail: `deltaLiteracy=${String(activityExp.deltaLiteracy)}, deltaMechanics=${String(activityExp.deltaMechanics)}`
+    },
+    {
+      name: "paired-career-auto-search-employment",
+      passed: careerExp.deltaEmployedRateAt30 > 0,
+      detail: `deltaEmployedRateAt30=${String(careerExp.deltaEmployedRateAt30)}`
+    },
+    {
+      name: "paired-savings-frugal-hardship-reduction",
+      passed: savingsExp.deltaArrearsMonths <= 0,
+      detail: `deltaArrearsMonths=${String(savingsExp.deltaArrearsMonths)}, deltaNetWorthAt50=$${String(savingsExp.deltaNetWorthAt50Dollars)}`
+    }
+  ];
 
+  const checks: ValidationCheck[] = [
+    ...implementationChecks,
+    ...eligibilityChecks,
+    ...gameModelChecks
+  ];
   const passed = checks.every((c) => c.passed);
   const firstState = initialize(`${seedPrefix}-meta`, world);
 
@@ -260,9 +780,22 @@ export function generateCalibrationReport(
     calibrationVersion: world.calibration.calibrationVersion,
     seedPrefix,
     sampleCount,
+    notRealWorldCausalEstimate: true,
+    designNotes: [
+      "Implementation checks verify Monte Carlo survival against analytical hazard curves derived from port-gellhorn bands; mortality is calibrated as a fictionalized gap (~73.13y) below CDC US 2010 empirical life expectancy (~76.08y).",
+      "Eligibility checks verify 2008 HHS FPG birth eligibility on actual generated household sizes and incomes, plus out-of-home care share.",
+      "Paired single-factor comparisons vary one policy axis on shared seeds; composite policies and paired deltas reflect internal game mechanics, not real-world causal treatment effects."
+    ],
+    analyticalLifeExpectancyYears:
+      world.calibration.mortalityBaseline.analyticalLifeExpectancyYears,
+    empiricalLifeExpectancyYears: world.calibration.mortalityBaseline.empiricalLifeExpectancyYears,
     policies,
+    pairedSingleFactorExperiments,
     validation: {
       passed,
+      implementationChecks,
+      eligibilityChecks,
+      gameModelChecks,
       checks
     }
   };

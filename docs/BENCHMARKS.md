@@ -80,6 +80,8 @@
 
 출처 레코드 필드 예시: `sourceUrl`, `sourceTable`, `referenceYear`, `retrievedAt`, `geographicProxy`, `weightVariable`, `estimand`, `units`, `transformationVersion`, `classification`, `adjustment`, `limitations`, `licenseOrTerms`. README에 사이트 목록만 남기지 말고 모델/파라미터 수준에서 근거를 추적한다.
 
+현재 `research/pipelines/build_calibration.py`는 2008 HHS 연방빈곤지침(FPG) 법정 산식과 `research/sources/cdc_us_life_table_2010_abridged.csv`(CDC NVSR Vol. 63 No. 7 미국 2010 간이 생명표, 전국 대리값) 원천 스냅샷을 Polars 변환으로 연결해 실증 기준 기대수명(76.08세) 및 연령대별 사망률을 추출한 뒤, 리오나이다 허구 격차 보정값(73.13세)과 분리해 기록한다. 지역별 성인 기초 생활비(`fl_regional_cost_wage_proxy`) 및 출생 가중치는 아직 플로리다 카운티별 미시 집계 확보 전 단계로 `designed` 분류와 지역·시점 대리 한계를 명시한다.
+
 ## 6. 시뮬레이션 실험실의 검증 목표
 
 동일한 프로덕션 엔진에 헤드리스 드라이버와 버전이 지정된 시드 집합을 사용한다. 초기 분포 검증, 확률 기본 함수 검사, 종단 보정, 재미/선택 평가를 구분한다. 작은 결정적 smoke suite는 CI에 두고 대규모 시뮬레이션은 별도로 실행한다. 평균만이 아니라 건수, 분모, 불확실성, 실패 시드를 보고한다. 출신 코호트별 결과를 검증하며 호환되는 추정 대상에 한해서만 전체 인구 자료와 비교한다. 게임 시뮬레이션을 개인의 실제 삶에 대한 예측이나 개입의 인과 추정으로 해석하지 않는다.

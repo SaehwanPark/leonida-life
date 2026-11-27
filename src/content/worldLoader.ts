@@ -413,8 +413,63 @@ export function validateWorldAndCatalog(
   };
 }
 
+export function validateCalibrationAlignment(world: LoadedWorld): void {
+  const { pack, calibration, regionsById } = world;
+  const totalBirthWeight = pack.birthStrata.reduce((sum, s) => sum + s.weight, 0);
+  const weightByRegion = new Map<string, number>();
+  for (const stratum of pack.birthStrata) {
+    weightByRegion.set(
+      stratum.regionId,
+      (weightByRegion.get(stratum.regionId) ?? 0) + stratum.weight
+    );
+  }
+
+  for (const baseline of calibration.regionalBaselines) {
+    const region = regionsById.get(baseline.regionId);
+    if (region === undefined) {
+      throw new Error(`Calibration baseline references unknown region: ${baseline.regionId}`);
+    }
+    if (region.adultMonthlyEssentialCostCents !== baseline.calibratedAdultMonthlyCostCents) {
+      throw new Error(
+        `Region ${baseline.regionId} essential cost ${String(region.adultMonthlyEssentialCostCents)} diverges from calibration ${String(baseline.calibratedAdultMonthlyCostCents)}`
+      );
+    }
+    const actualShare =
+      totalBirthWeight > 0 ? (weightByRegion.get(baseline.regionId) ?? 0) / totalBirthWeight : 0;
+    if (Math.abs(actualShare - baseline.birthShare) > 1e-6) {
+      throw new Error(
+        `Region ${baseline.regionId} birth share ${actualShare.toFixed(6)} diverges from calibration ${String(baseline.birthShare)}`
+      );
+    }
+  }
+
+  const baselineRegion = regionsById.get("port-gellhorn");
+  if (baselineRegion === undefined) {
+    throw new Error("Default mortality baseline region port-gellhorn missing");
+  }
+  const expectedBands = calibration.mortalityBaseline.bands;
+  if (baselineRegion.annualMortalityByAgeBand.length !== expectedBands.length) {
+    throw new Error("port-gellhorn mortality band count diverges from calibration artifact");
+  }
+  for (let i = 0; i < expectedBands.length; i += 1) {
+    const actual = baselineRegion.annualMortalityByAgeBand[i];
+    const expected = expectedBands[i];
+    if (
+      actual === undefined ||
+      expected === undefined ||
+      actual.minAgeYears !== expected.minAgeYears ||
+      actual.maxAgeYearsInclusive !== expected.maxAgeYearsInclusive ||
+      Math.abs(actual.annualProbability - expected.calibratedAnnualProb) > 1e-9
+    ) {
+      throw new Error(`port-gellhorn mortality band ${String(i)} diverges from calibration artifact`);
+    }
+  }
+}
+
 export function loadDefaultWorld(): LoadedWorld {
-  return validateWorldAndCatalog(worldPackJson, koCatalogJson, empiricalCalibrationJson);
+  const world = validateWorldAndCatalog(worldPackJson, koCatalogJson, empiricalCalibrationJson);
+  validateCalibrationAlignment(world);
+  return world;
 }
 
 export function getBirthStratumById(

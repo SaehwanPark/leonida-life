@@ -1,0 +1,543 @@
+import { describe, expect, it } from "vitest";
+import { loadDefaultWorld, validateWorldAndCatalog } from "../../src/content/worldLoader.js";
+import {
+  asCents,
+  asChoiceId,
+  asEncounterId,
+  asEncounterInstanceId
+} from "../../src/domain/types.js";
+import { exportSaveJson, importSaveJson } from "../../src/persistence/saveEnvelope.js";
+import { initialize, step, type GameState } from "../../src/simulation/engine.js";
+import { validateGameState } from "../../src/simulation/invariants.js";
+import koCatalogJson from "../../world/leonida/ko-KR.json" with { type: "json" };
+import worldPackJson from "../../world/leonida/world-pack.json" with { type: "json" };
+
+const world = loadDefaultWorld();
+
+function advanceToAgeMonths(initial: GameState, targetMonths: number): GameState {
+  let state = initial;
+  const player = state.characters[state.playerId];
+  if (player === undefined) {
+    throw new Error("Missing player");
+  }
+  while ((state.currentMonth as number) - (player.birthMonth as number) < targetMonths) {
+    if (state.phase.kind === "ended") {
+      return state;
+    }
+    if (state.phase.kind === "awaiting-choice") {
+      const choice = state.phase.encounter.availableChoiceIds[0];
+      if (choice === undefined) {
+        throw new Error("No available choice");
+      }
+      const res = step(
+        state,
+        { kind: "choose", encounterId: state.phase.encounter.encounterId, choiceId: choice },
+        world
+      );
+      if (res.kind === "rejected") {
+        throw new Error(res.reason);
+      }
+      state = res.transition.state;
+      continue;
+    }
+    const remaining = targetMonths - ((state.currentMonth as number) - (player.birthMonth as number));
+    const res = step(state, { kind: "advance", maxMonths: Math.min(12, remaining) }, world);
+    if (res.kind === "rejected") {
+      throw new Error(res.reason);
+    }
+    state = res.transition.state;
+  }
+  return state;
+}
+
+function makeHealthyAdult(seed: string, targetAgeMonths = 220): GameState {
+  const base = advanceToAgeMonths(initialize(seed, world), targetAgeMonths);
+  if (base.phase.kind === "ended") {
+    throw new Error(`Seed ${seed} died unexpectedly early`);
+  }
+  return base.phase.kind === "awaiting-choice"
+    ? { ...base, phase: { kind: "advancing" } }
+    : base;
+}
+
+describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and conservation", () => {
+  it("persists defaulted debt across subsequent months and save/restore without allowing re-borrowing", () => {
+    const adult = makeHealthyAdult("a2-debt-persist", 220);
+    const player = adult.characters[adult.playerId];
+    if (player === undefined) {
+      return;
+    }
+
+    const brokeAdult: GameState = {
+      ...adult,
+      characters: {
+        ...adult.characters,
+        [player.id]: {
+          ...player,
+          cashCents: asCents(0),
+          savingsAssetsCents: asCents(0),
+          employment: { kind: "unemployed" }
+        }
+      }
+    };
+
+    const loanRes = step(brokeAdult, { kind: "perform-action", action: "take-loan" }, world);
+    expect(loanRes.kind).toBe("accepted");
+    if (loanRes.kind !== "accepted") {
+      return;
+    }
+
+    let state = loanRes.transition.state;
+    const pWithLoan = state.characters[state.playerId];
+    if (pWithLoan === undefined) {
+      return;
+    }
+    state = {
+      ...state,
+      characters: {
+        ...state.characters,
+        [pWithLoan.id]: { ...pWithLoan, cashCents: asCents(0) }
+      }
+    };
+
+    for (let m = 0; m < 5; m += 1) {
+      if (state.phase.kind === "awaiting-choice") {
+        const c = state.phase.encounter.availableChoiceIds[0];
+        if (c === undefined) {
+          break;
+        }
+        const cr = step(
+          state,
+          { kind: "choose", encounterId: state.phase.encounter.encounterId, choiceId: c },
+          world
+        );
+        if (cr.kind === "accepted") {
+          state = cr.transition.state;
+        }
+      }
+      if (state.phase.kind !== "advancing") {
+        break;
+      }
+      const adv = step(state, { kind: "advance", maxMonths: 1 }, world);
+      if (adv.kind !== "accepted") {
+        break;
+      }
+      state = adv.transition.state;
+      const curP = state.characters[state.playerId];
+      if (curP !== undefined && state.phase.kind === "advancing") {
+        state = {
+          ...state,
+          characters: {
+            ...state.characters,
+            [curP.id]: { ...curP, cashCents: asCents(0) }
+          }
+        };
+      }
+    }
+
+    if (state.phase.kind === "ended") {
+      return;
+    }
+    const afterDefaultPlayer = state.characters[state.playerId];
+    expect(afterDefaultPlayer?.debts[0]?.status).toBe("defaulted");
+    expect(afterDefaultPlayer?.debts[0]?.remainingCents).toBeGreaterThan(0);
+
+    const json = exportSaveJson(state, "debt-default", "2026-11-27T00:00:00.000Z");
+    const restored = importSaveJson(json, world);
+    expect(restored.kind).toBe("ok");
+    if (restored.kind !== "ok") {
+      return;
+    }
+    const cleanRestored: GameState =
+      restored.state.phase.kind === "awaiting-choice"
+        ? { ...restored.state, phase: { kind: "advancing" } }
+        : restored.state;
+    expect(cleanRestored.characters[cleanRestored.playerId]?.debts[0]?.status).toBe("defaulted");
+    expect(
+      step(cleanRestored, { kind: "perform-action", action: "take-loan" }, world)
+    ).toEqual({ kind: "rejected", reason: "loan-limit-reached" });
+  });
+
+  it("matches birth FPG family size and cash income across all family births and supports 0/negative income", () => {
+    for (let i = 0; i < 80; i += 1) {
+      const state = initialize(`a2-birth-fpg-${String(i)}`, world);
+      expect(validateGameState(state, world)).toEqual([]);
+      const player = state.characters[state.playerId];
+      const hh = player !== undefined ? state.households[player.householdId] : undefined;
+      expect(player).toBeDefined();
+      expect(hh).toBeDefined();
+      if (player === undefined || hh === undefined) {
+        return;
+      }
+      if (player.birthContext.kind === "family") {
+        expect(player.birthContext.familySize).toBe(hh.memberIds.length);
+        expect(player.birthContext.annualHouseholdIncomeCents).toBe(
+          (hh.monthlyIncomeCents as number) * 12
+        );
+        expect(player.birthContext.annualHouseholdIncomeCents).toBeLessThan(
+          player.birthContext.fpgThresholdCents
+        );
+      }
+    }
+
+    expect(() =>
+      validateWorldAndCatalog(
+        {
+          ...worldPackJson,
+          birthStrata: worldPackJson.birthStrata.map((s) =>
+            s.id === "vc-service-family" ? { ...s, guardianMonthlyIncomeCents: 155000 } : s
+          )
+        },
+        koCatalogJson
+      )
+    ).toThrow(/FPG/);
+
+    const zeroNegWorld = validateWorldAndCatalog(
+      {
+        ...worldPackJson,
+        birthStrata: [
+          {
+            id: "test-neg-income",
+            weight: 1.0,
+            originKind: "family",
+            regionId: "port-gellhorn",
+            familySize: 3,
+            guardianCount: 1,
+            siblingCountMin: 1,
+            siblingCountMax: 1,
+            housingTypeKey: "housing.rental.small",
+            annualIncomeRatioToFpg: -0.1,
+            guardianMonthlyIncomeCents: -10000,
+            initialHouseholdCashCents: 0,
+            classification: "designed"
+          }
+        ]
+      },
+      koCatalogJson
+    );
+    const negStart = initialize("neg-birth-seed", zeroNegWorld);
+    expect(validateGameState(negStart, zeroNegWorld)).toEqual([]);
+    const negStep = step(negStart, { kind: "advance", maxMonths: 1 }, zeroNegWorld);
+    expect(negStep.kind).toBe("accepted");
+    if (negStep.kind === "accepted") {
+      expect(validateGameState(negStep.transition.state, zeroNegWorld)).toEqual([]);
+      const hh = negStep.transition.state.households["hh-origin"];
+      expect(hh?.cashCents).toBe(asCents(0));
+      expect(hh?.arrearsCents).toBeGreaterThan(0);
+    }
+  });
+
+  it("charges monthly training tuition including final month, pauses/drops on nonpayment, and interrupts on incarceration", () => {
+    const adult = makeHealthyAdult("a2-training-tuition", 240);
+    const player = adult.characters[adult.playerId];
+    if (player === undefined) {
+      return;
+    }
+
+    const enrolled: GameState = {
+      ...adult,
+      characters: {
+        ...adult.characters,
+        [player.id]: {
+          ...player,
+          employment: { kind: "unemployed" },
+          cashCents: asCents(2000000),
+          savingsAssetsCents: asCents(0),
+          arrearsCents: asCents(0),
+          benefits: {
+            foodAssistanceActive: false,
+            healthSubsidyActive: false,
+            independentLivingSupportActive: false
+          },
+          training: {
+            programId: "prog.auto-tech",
+            remainingMonths: 6,
+            monthlyTuitionCents: asCents(25000),
+            missedPaymentMonths: 0
+          }
+        }
+      }
+    };
+
+    let state = enrolled;
+    let totalPaidMonths = 0;
+    for (let m = 0; m < 6; m += 1) {
+      if (state.phase.kind === "awaiting-choice") {
+        state = { ...state, phase: { kind: "advancing" } };
+      }
+      const beforePlayer = state.characters[state.playerId];
+      if (beforePlayer === undefined) {
+        return;
+      }
+      const cashBefore = beforePlayer.cashCents as number;
+      const adv = step(state, { kind: "advance", maxMonths: 1 }, world);
+      expect(adv.kind).toBe("accepted");
+      if (adv.kind !== "accepted") {
+        return;
+      }
+      state = adv.transition.state;
+      if (state.phase.kind === "ended") {
+        return;
+      }
+      totalPaidMonths += 1;
+      const afterPlayer = state.characters[state.playerId];
+      expect(afterPlayer).toBeDefined();
+      if (afterPlayer === undefined) {
+        return;
+      }
+      expect(cashBefore - (afterPlayer.cashCents as number)).toBeGreaterThanOrEqual(25000);
+      // Training only completes on the 6th paid month, not before
+      if (m < 5) {
+        expect(afterPlayer.training?.remainingMonths).toBe(5 - m);
+      }
+    }
+    expect(totalPaidMonths).toBe(6);
+    expect(state.characters[state.playerId]?.training).toBeNull();
+    expect(state.characters[state.playerId]?.credentials).toContain("cred.auto-tech");
+
+    // Incarceration interrupts active training
+    const jailedStudent: GameState = {
+      ...adult,
+      characters: {
+        ...adult.characters,
+        [player.id]: {
+          ...player,
+          employment: { kind: "unemployed" },
+          incarceratedMonthsRemaining: 2,
+          training: {
+            programId: "prog.auto-tech",
+            remainingMonths: 4,
+            monthlyTuitionCents: asCents(25000),
+            missedPaymentMonths: 0
+          }
+        }
+      }
+    };
+    const jailedAdv = step(jailedStudent, { kind: "advance", maxMonths: 1 }, world);
+    expect(jailedAdv.kind).toBe("accepted");
+    if (jailedAdv.kind === "accepted" && jailedAdv.transition.state.phase.kind !== "ended") {
+      expect(jailedAdv.transition.state.characters[player.id]?.training).toBeNull();
+      expect(
+        jailedAdv.transition.events.some(
+          (e) => e.kind === "training-interrupted" && e.reason === "incarcerated"
+        )
+      ).toBe(true);
+    }
+
+    const brokeStudent: GameState = {
+      ...adult,
+      characters: {
+        ...adult.characters,
+        [player.id]: {
+          ...player,
+          cashCents: asCents(0),
+          savingsAssetsCents: asCents(0),
+          employment: { kind: "unemployed" },
+          training: {
+            programId: "prog.auto-tech",
+            remainingMonths: 4,
+            monthlyTuitionCents: asCents(25000),
+            missedPaymentMonths: 0
+          }
+        }
+      }
+    };
+    const miss1 = step(brokeStudent, { kind: "advance", maxMonths: 1 }, world);
+    expect(miss1.kind).toBe("accepted");
+    if (miss1.kind === "accepted" && miss1.transition.state.phase.kind !== "ended") {
+      const p1 = miss1.transition.state.characters[player.id];
+      expect(p1?.training?.remainingMonths).toBe(4);
+      expect(p1?.training?.missedPaymentMonths).toBe(1);
+
+      const cleanMiss1: GameState =
+        miss1.transition.state.phase.kind === "awaiting-choice"
+          ? { ...miss1.transition.state, phase: { kind: "advancing" } }
+          : miss1.transition.state;
+      const miss2 = step(cleanMiss1, { kind: "advance", maxMonths: 1 }, world);
+      expect(miss2.kind).toBe("accepted");
+      if (miss2.kind === "accepted" && miss2.transition.state.phase.kind !== "ended") {
+        expect(miss2.transition.state.characters[player.id]?.training).toBeNull();
+        expect(
+          miss2.transition.events.some(
+            (e) => e.kind === "training-interrupted" && e.reason === "unpaid-tuition"
+          )
+        ).toBe(true);
+      }
+    }
+  });
+
+  it("re-evaluates and terminates benefits when age, training, or business/wage income exceeds eligibility", () => {
+    const adult = makeHealthyAdult("a2-benefits-reeval", 217);
+    const player = adult.characters[adult.playerId];
+    if (player === undefined) {
+      return;
+    }
+
+    const fosterStudent: GameState = {
+      ...adult,
+      characters: {
+        ...adult.characters,
+        [player.id]: {
+          ...player,
+          cashCents: asCents(500000),
+          employment: { kind: "unemployed" },
+          carePlacement: {
+            kind: "independent-adult",
+            exitedMonth: adult.currentMonth,
+            hadOutOfHomeCare: true
+          },
+          training: {
+            programId: "prog.auto-tech",
+            remainingMonths: 1,
+            monthlyTuitionCents: asCents(25000),
+            missedPaymentMonths: 0
+          }
+        }
+      }
+    };
+
+    const applied = step(fosterStudent, { kind: "perform-action", action: "apply-benefits" }, world);
+    expect(applied.kind).toBe("accepted");
+    if (applied.kind !== "accepted") {
+      return;
+    }
+    expect(applied.transition.state.characters[player.id]?.benefits).toEqual({
+      foodAssistanceActive: true,
+      healthSubsidyActive: true,
+      independentLivingSupportActive: true
+    });
+
+    const afterGrad = step(applied.transition.state, { kind: "advance", maxMonths: 1 }, world);
+    expect(afterGrad.kind).toBe("accepted");
+    if (afterGrad.kind !== "accepted" || afterGrad.transition.state.phase.kind === "ended") {
+      return;
+    }
+    const postGradPlayer = afterGrad.transition.state.characters[player.id];
+    expect(postGradPlayer?.training).toBeNull();
+    expect(postGradPlayer?.benefits.independentLivingSupportActive).toBe(false);
+    if (postGradPlayer === undefined) {
+      return;
+    }
+
+    const bizOwner: GameState = {
+      ...(afterGrad.transition.state.phase.kind === "awaiting-choice"
+        ? { ...afterGrad.transition.state, phase: { kind: "advancing" } }
+        : afterGrad.transition.state),
+      characters: {
+        ...afterGrad.transition.state.characters,
+        [player.id]: {
+          ...postGradPlayer,
+          business: {
+            id: "biz-1",
+            nameKey: "business.pg.harbor-repair",
+            cashCents: asCents(300000),
+            monthlyBaseRevenueCents: asCents(500000),
+            monthlyOperatingCostCents: asCents(200000),
+            active: true
+          }
+        }
+      }
+    };
+    const bizBen = step(bizOwner, { kind: "perform-action", action: "apply-benefits" }, world);
+    expect(bizBen.kind).toBe("accepted");
+    if (bizBen.kind === "accepted") {
+      expect(bizBen.transition.state.characters[player.id]?.benefits).toEqual({
+        foodAssistanceActive: false,
+        healthSubsidyActive: false,
+        independentLivingSupportActive: false
+      });
+    }
+  });
+
+  it("conserves cash/arrears without clamping, supports savings withdrawal, and liquidates owned housing", () => {
+    const adult = makeHealthyAdult("a2-conservation", 245);
+    const player = adult.characters[adult.playerId];
+    if (player === undefined) {
+      return;
+    }
+
+    const fineEncounterState: GameState = {
+      ...adult,
+      characters: {
+        ...adult.characters,
+        [player.id]: {
+          ...player,
+          cashCents: asCents(10000),
+          arrearsCents: asCents(0),
+          savingsAssetsCents: asCents(120000)
+        }
+      },
+      phase: {
+        kind: "awaiting-choice",
+        encounter: {
+          instanceId: asEncounterInstanceId("enc-fine-test"),
+          encounterId: asEncounterId("pg.adult.car-or-clinic-bill"),
+          presentedMonth: adult.currentMonth,
+          narrativeKey: "encounter.pg.adult.car-or-clinic-bill.body",
+          participantIds: [player.id],
+          availableChoiceIds: [asChoiceId("pay-full-now")],
+          unavailableChoices: []
+        }
+      }
+    };
+    const fineRes = step(
+      fineEncounterState,
+      {
+        kind: "choose",
+        encounterId: asEncounterId("pg.adult.car-or-clinic-bill"),
+        choiceId: asChoiceId("pay-full-now")
+      },
+      world
+    );
+    expect(fineRes.kind).toBe("accepted");
+    if (fineRes.kind !== "accepted") {
+      return;
+    }
+    const afterFine = fineRes.transition.state.characters[player.id];
+    expect(afterFine?.cashCents).toBe(asCents(0));
+    expect(afterFine?.arrearsCents).toBe(asCents(35000));
+    const resolvedEv = fineRes.transition.events.find((e) => e.kind === "choice-resolved");
+    expect(resolvedEv?.kind === "choice-resolved" ? resolvedEv.cashDeltaCents : null).toBe(
+      asCents(-10000)
+    );
+    expect(fineRes.transition.events.some((e) => e.kind === "arrears-incurred")).toBe(true);
+
+    const withdrawn = step(
+      fineRes.transition.state,
+      { kind: "perform-action", action: "withdraw-savings" },
+      world
+    );
+    expect(withdrawn.kind).toBe("accepted");
+    if (withdrawn.kind !== "accepted") {
+      return;
+    }
+    const afterWithdraw = withdrawn.transition.state.characters[player.id];
+    expect(afterWithdraw?.cashCents).toBe(asCents(50000));
+    expect(afterWithdraw?.savingsAssetsCents).toBe(asCents(70000));
+    if (afterWithdraw === undefined) {
+      return;
+    }
+
+    const homeowner: GameState = {
+      ...withdrawn.transition.state,
+      characters: {
+        ...withdrawn.transition.state.characters,
+        [player.id]: {
+          ...afterWithdraw,
+          housingTier: "owned-home",
+          cashCents: asCents(10000)
+        }
+      }
+    };
+    const downgraded = step(
+      homeowner,
+      { kind: "perform-action", action: "downgrade-housing" },
+      world
+    );
+    expect(downgraded.kind).toBe("accepted");
+    if (downgraded.kind === "accepted") {
+      expect(downgraded.transition.state.characters[player.id]?.housingTier).toBe("one-bedroom");
+      expect(downgraded.transition.state.characters[player.id]?.cashCents).toBe(asCents(1210000));
+    }
+  });
+});

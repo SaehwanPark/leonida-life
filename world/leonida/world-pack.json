@@ -254,7 +254,7 @@
       "siblingCountMax": 1,
       "housingTypeKey": "housing.rental.small",
       "annualIncomeRatioToFpg": 0.78,
-      "guardianMonthlyIncomeCents": 122000,
+      "guardianMonthlyIncomeCents": 114000,
       "initialHouseholdCashCents": 48000,
       "classification": "designed"
     },
@@ -269,7 +269,7 @@
       "siblingCountMax": 2,
       "housingTypeKey": "housing.shared.room",
       "annualIncomeRatioToFpg": 0.52,
-      "guardianMonthlyIncomeCents": 108000,
+      "guardianMonthlyIncomeCents": 92000,
       "initialHouseholdCashCents": 18000,
       "classification": "designed"
     },
@@ -283,8 +283,8 @@
       "siblingCountMin": 0,
       "siblingCountMax": 1,
       "housingTypeKey": "housing.shared.room",
-      "annualIncomeRatioToFpg": 0.82,
-      "guardianMonthlyIncomeCents": 155000,
+      "annualIncomeRatioToFpg": 0.75,
+      "guardianMonthlyIncomeCents": 105000,
       "initialHouseholdCashCents": 35000,
       "classification": "designed"
     },

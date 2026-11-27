@@ -118,6 +118,12 @@ export type DomainEvent =
       credentialId: string;
     }>
   | Readonly<{
+      kind: "training-interrupted";
+      month: MonthIndex;
+      programId: string;
+      reason: "incarcerated" | "unpaid-tuition";
+    }>
+  | Readonly<{
       kind: "debt-taken";
       month: MonthIndex;
       debtId: string;

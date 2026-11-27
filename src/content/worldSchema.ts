@@ -93,7 +93,7 @@ const FamilyBirthStratumSchema = z.object({
   siblingCountMax: z.number().int().min(0).max(4),
   housingTypeKey: z.string().min(1),
   annualIncomeRatioToFpg: z.number().min(-0.5).lt(1.0),
-  guardianMonthlyIncomeCents: z.number().int().min(0),
+  guardianMonthlyIncomeCents: z.number().int(),
   initialHouseholdCashCents: z.number().int().min(0),
   classification: EvidenceClassificationSchema
 });

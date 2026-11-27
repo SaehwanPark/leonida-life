@@ -448,7 +448,10 @@ export function App({ saveStore }: AppProps) {
               <div className={styles.statusValue}>
                 {formatUsdCents(
                   player.debts.reduce(
-                    (acc, d) => (d.status === "active" ? acc + d.remainingCents : acc),
+                    (acc, d) =>
+                      d.status === "active" || d.status === "defaulted"
+                        ? acc + d.remainingCents
+                        : acc,
                     0
                   ) as typeof player.cashCents
                 )}
@@ -748,10 +751,28 @@ export function App({ saveStore }: AppProps) {
                     type="button"
                     className={styles.button}
                     onClick={() => {
+                      dispatchCommand({ kind: "perform-action", action: "downgrade-housing" });
+                    }}
+                  >
+                    {formatText(catalog, "ui.downgradeHousing")}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.button}
+                    onClick={() => {
                       dispatchCommand({ kind: "perform-action", action: "deposit-savings" });
                     }}
                   >
                     {formatText(catalog, "ui.depositSavings")}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.button}
+                    onClick={() => {
+                      dispatchCommand({ kind: "perform-action", action: "withdraw-savings" });
+                    }}
+                  >
+                    {formatText(catalog, "ui.withdrawSavings")}
                   </button>
                 </>
               )}

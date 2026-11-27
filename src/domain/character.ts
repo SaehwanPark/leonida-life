@@ -48,6 +48,11 @@ export type CarePlacement =
       kind: "out-of-home-care";
       careType: CareType;
       enteredMonth: MonthIndex;
+    }>
+  | Readonly<{
+      kind: "independent-adult";
+      exitedMonth: MonthIndex;
+      hadOutOfHomeCare: boolean;
     }>;
 
 export type DebtContract = Readonly<{
@@ -65,6 +70,7 @@ export type TrainingEnrollment = Readonly<{
   programId: string;
   remainingMonths: number;
   monthlyTuitionCents: Cents;
+  missedPaymentMonths?: number;
 }>;
 
 export type SmallBusiness = Readonly<{

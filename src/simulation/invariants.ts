@@ -1,4 +1,5 @@
 import type { LoadedWorld } from "../content/worldLoader.js";
+import { computeFpgThresholdCents } from "../content/worldSchema.js";
 import { deriveAgeMonths, deriveAgeYears } from "../domain/types.js";
 import type { GameState } from "./engine.js";
 import { getTotalOccupiedSlots } from "./population.js";
@@ -53,6 +54,27 @@ export function validateGameState(
 
   if ((state.currentMonth as number) < (player.birthMonth as number)) {
     push("month-before-birth", "currentMonth precedes player birthMonth");
+  }
+  if (player.birthContext.kind === "family") {
+    const expectedFpg = computeFpgThresholdCents(
+      world.pack.fpgGuidelines,
+      player.birthContext.familySize
+    );
+    if ((player.birthContext.fpgThresholdCents as number) !== expectedFpg) {
+      push(
+        "birth-fpg-threshold-mismatch",
+        `Player birthContext FPG ${String(player.birthContext.fpgThresholdCents)} !== expected ${String(expectedFpg)}`
+      );
+    }
+    if (
+      (player.birthContext.annualHouseholdIncomeCents as number) >=
+      (player.birthContext.fpgThresholdCents as number)
+    ) {
+      push(
+        "ineligible-family-birth",
+        `Player family birth income ${String(player.birthContext.annualHouseholdIncomeCents)} >= FPG ${String(player.birthContext.fpgThresholdCents)}`
+      );
+    }
   }
 
   // Phase vs player survival
@@ -304,10 +326,10 @@ export function validateGameState(
     if (
       !isNonNegativeSafeInt(hh.cashCents) ||
       !isNonNegativeSafeInt(hh.arrearsCents) ||
-      !isNonNegativeSafeInt(hh.monthlyIncomeCents) ||
+      !Number.isSafeInteger(hh.monthlyIncomeCents) ||
       !isNonNegativeSafeInt(hh.monthlyEssentialCostCents)
     ) {
-      push("invalid-household-numbers", `Household ${hh.id} has invalid non-negative integers`);
+      push("invalid-household-numbers", `Household ${hh.id} has invalid balance integers`);
     }
   }
 

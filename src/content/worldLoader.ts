@@ -8,6 +8,7 @@ import {
 import {
   KoreanCatalogSchema,
   WorldPackSchema,
+  computeFpgThresholdCents,
   type BirthStratum,
   type EncounterDefinition,
   type KoreanCatalog,
@@ -56,6 +57,8 @@ export const REQUIRED_UI_KEYS = [
   "relationship.acquaintance",
   "carePlacement.family",
   "carePlacement.out-of-home-care",
+  "carePlacement.independent-adult",
+  "carePlacement.independent-adult-from-care",
   "birth.family.log",
   "birth.care.log",
   "care.type.foster",
@@ -85,6 +88,9 @@ export const REQUIRED_UI_KEYS = [
   "employment.searchFailed.log",
   "training.started.log",
   "training.completed.log",
+  "training.interrupted.log",
+  "training.interrupted.reason.incarcerated",
+  "training.interrupted.reason.unpaidTuition",
   "debt.taken.log",
   "debt.defaulted.log",
   "housing.changed.log",
@@ -134,7 +140,9 @@ export const REQUIRED_UI_KEYS = [
   "ui.takeLoan",
   "ui.applyBenefits",
   "ui.upgradeHousing",
+  "ui.downgradeHousing",
   "ui.depositSavings",
+  "ui.withdrawSavings",
   "ui.moveRegion",
   "ui.unknownFact",
   "ui.ageFormat",
@@ -181,10 +189,12 @@ export const REQUIRED_UI_KEYS = [
   "error.commandRejected.invalidAdvanceMonths",
   "error.commandRejected.forbiddenForAge",
   "error.commandRejected.insufficientCash",
+  "error.commandRejected.insufficientSavings",
   "error.commandRejected.noArrears",
   "error.commandRejected.alreadyEmployed",
   "error.commandRejected.loanLimitReached",
   "error.commandRejected.maxHousingReached",
+  "error.commandRejected.minHousingReached",
   "error.commandRejected.invalidRoute",
   "error.commandRejected.incarcerated",
   "error.commandRejected.retired",
@@ -276,6 +286,16 @@ export function validateWorldAndCatalog(
     }
     if (!(stratum.housingTypeKey in catalog)) {
       throw new Error(`Missing Korean key for housing type: ${stratum.housingTypeKey}`);
+    }
+    if (stratum.originKind === "family") {
+      const minActualSize = 1 + stratum.guardianCount + stratum.siblingCountMin;
+      const minFpg = computeFpgThresholdCents(pack.fpgGuidelines, minActualSize);
+      const annualCashIncome = stratum.guardianMonthlyIncomeCents * 12;
+      if (annualCashIncome >= minFpg) {
+        throw new Error(
+          `Family birth stratum ${stratum.id} annual income ${String(annualCashIncome)} >= FPG ${String(minFpg)} for family size ${String(minActualSize)}`
+        );
+      }
     }
     totalBirthWeight += stratum.weight;
   }

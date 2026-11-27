@@ -62,6 +62,11 @@ const CarePlacementSchema = z.discriminatedUnion("kind", [
     kind: z.literal("out-of-home-care"),
     careType: z.enum(["foster", "kinship", "residential"]),
     enteredMonth: z.number().int().nonnegative()
+  }),
+  z.object({
+    kind: z.literal("independent-adult"),
+    exitedMonth: z.number().int().nonnegative(),
+    hadOutOfHomeCare: z.boolean()
   })
 ]);
 
@@ -113,7 +118,8 @@ const DebtContractSchema = z.object({
 const TrainingEnrollmentSchema = z.object({
   programId: z.string().min(1),
   remainingMonths: z.number().int().nonnegative(),
-  monthlyTuitionCents: z.number().int().nonnegative()
+  monthlyTuitionCents: z.number().int().nonnegative(),
+  missedPaymentMonths: z.number().int().nonnegative().default(0)
 });
 
 const SmallBusinessSchema = z.object({
@@ -197,7 +203,7 @@ const HouseholdSchema = z.object({
   guardianIds: z.array(z.string().min(1)),
   cashCents: z.number().int().nonnegative(),
   arrearsCents: z.number().int().nonnegative().default(0),
-  monthlyIncomeCents: z.number().int().nonnegative(),
+  monthlyIncomeCents: z.number().int(),
   monthlyEssentialCostCents: z.number().int().nonnegative()
 });
 
@@ -340,6 +346,12 @@ const DomainEventSchema = z.discriminatedUnion("kind", [
     month: z.number().int().nonnegative(),
     programId: z.string().min(1),
     credentialId: z.string().min(1)
+  }),
+  z.object({
+    kind: z.literal("training-interrupted"),
+    month: z.number().int().nonnegative(),
+    programId: z.string().min(1),
+    reason: z.enum(["incarcerated", "unpaid-tuition"])
   }),
   z.object({
     kind: z.literal("debt-taken"),
@@ -548,10 +560,17 @@ function toCarePlacement(raw: z.infer<typeof CarePlacementSchema>): CarePlacemen
   if (raw.kind === "family") {
     return { kind: "family" };
   }
+  if (raw.kind === "out-of-home-care") {
+    return {
+      kind: "out-of-home-care",
+      careType: raw.careType,
+      enteredMonth: asMonthIndex(raw.enteredMonth)
+    };
+  }
   return {
-    kind: "out-of-home-care",
-    careType: raw.careType,
-    enteredMonth: asMonthIndex(raw.enteredMonth)
+    kind: "independent-adult",
+    exitedMonth: asMonthIndex(raw.exitedMonth),
+    hadOutOfHomeCare: raw.hadOutOfHomeCare
   };
 }
 
@@ -700,6 +719,13 @@ function toDomainEvent(raw: z.infer<typeof DomainEventSchema>): DomainEvent {
         programId: raw.programId,
         credentialId: raw.credentialId
       };
+    case "training-interrupted":
+      return {
+        kind: "training-interrupted",
+        month: asMonthIndex(raw.month),
+        programId: raw.programId,
+        reason: raw.reason
+      };
     case "debt-taken":
       return {
         kind: "debt-taken",
@@ -819,7 +845,13 @@ export function createSaveEnvelope(
       ...char,
       debts: char.debts.map((d) => ({ ...d })),
       credentials: [...char.credentials],
-      training: char.training !== null ? { ...char.training } : null,
+      training:
+        char.training !== null
+          ? {
+              ...char.training,
+              missedPaymentMonths: char.training.missedPaymentMonths ?? 0
+            }
+          : null,
       business: char.business !== null ? { ...char.business } : null,
       benefits: { ...char.benefits },
       skills: { ...char.skills },
@@ -968,7 +1000,8 @@ export function restoreGameStateFromEnvelope(
           ? {
               programId: char.training.programId,
               remainingMonths: char.training.remainingMonths,
-              monthlyTuitionCents: asCents(char.training.monthlyTuitionCents)
+              monthlyTuitionCents: asCents(char.training.monthlyTuitionCents),
+              missedPaymentMonths: char.training.missedPaymentMonths
             }
           : null,
       business:

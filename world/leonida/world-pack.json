@@ -1440,6 +1440,202 @@
           ]
         }
       ]
+    },
+    {
+      "id": "pg.adult.neighborhood-friend",
+      "scope": "regional",
+      "minAgeMonths": 216,
+      "maxAgeMonthsInclusive": 420,
+      "monthlyProbability": 0.12,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.pg.adult.neighborhood-friend.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "get-to-know",
+          "labelKey": "encounter.pg.adult.neighborhood-friend.choice.get-to-know",
+          "outcomes": [
+            {
+              "id": "close-partner",
+              "weight": 0.55,
+              "outcomeKey": "encounter.pg.adult.neighborhood-friend.outcome.close-partner",
+              "cashDeltaCents": -5000,
+              "cashScope": "personal",
+              "relationshipEffect": {
+                "createKind": "partner",
+                "closenessDelta": 0.15,
+                "trustDelta": 0.12
+              }
+            },
+            {
+              "id": "steady-friend",
+              "weight": 0.45,
+              "outcomeKey": "encounter.pg.adult.neighborhood-friend.outcome.steady-friend",
+              "cashDeltaCents": -3000,
+              "cashScope": "personal",
+              "relationshipEffect": {
+                "createKind": "friend",
+                "closenessDelta": 0.12,
+                "trustDelta": 0.1
+              }
+            }
+          ]
+        },
+        {
+          "id": "stay-acquainted",
+          "labelKey": "encounter.pg.adult.neighborhood-friend.choice.stay-acquainted",
+          "outcomes": [
+            {
+              "id": "nodded-hello",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.neighborhood-friend.outcome.nodded-hello",
+              "cashDeltaCents": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pg.adult.sibling-shortfall",
+      "scope": "household",
+      "minAgeMonths": 228,
+      "maxAgeMonthsInclusive": 540,
+      "monthlyProbability": 0.09,
+      "repeat": "repeatable",
+      "requiredLivingRelationshipKind": "sibling",
+      "narrativeKey": "encounter.pg.adult.sibling-shortfall.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "help-sibling",
+          "labelKey": "encounter.pg.adult.sibling-shortfall.choice.help-sibling",
+          "minCashCents": 25000,
+          "cashScope": "personal",
+          "outcomes": [
+            {
+              "id": "sibling-relieved",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.sibling-shortfall.outcome.sibling-relieved",
+              "cashDeltaCents": -25000,
+              "cashScope": "personal",
+              "relationshipEffect": {
+                "closenessDelta": 0.1,
+                "trustDelta": 0.14,
+                "targetCashDeltaCents": 25000
+              }
+            }
+          ]
+        },
+        {
+          "id": "decline-help",
+          "labelKey": "encounter.pg.adult.sibling-shortfall.choice.decline-help",
+          "outcomes": [
+            {
+              "id": "strained-talk",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.sibling-shortfall.outcome.strained-talk",
+              "cashDeltaCents": 0,
+              "relationshipEffect": {
+                "closenessDelta": -0.08,
+                "trustDelta": -0.12
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pg.adult.shared-life",
+      "scope": "household",
+      "minAgeMonths": 240,
+      "maxAgeMonthsInclusive": 540,
+      "monthlyProbability": 0.12,
+      "repeat": "once-per-character",
+      "requiredLivingRelationshipKind": "partner",
+      "narrativeKey": "encounter.pg.adult.shared-life.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "move-in-together",
+          "labelKey": "encounter.pg.adult.shared-life.choice.move-in-together",
+          "outcomes": [
+            {
+              "id": "joined-household",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.shared-life.outcome.joined-household",
+              "cashDeltaCents": -40000,
+              "cashScope": "personal",
+              "relationshipEffect": {
+                "newRelationshipKind": "spouse",
+                "closenessDelta": 0.18,
+                "trustDelta": 0.15,
+                "formJointHousehold": true
+              }
+            }
+          ]
+        },
+        {
+          "id": "keep-separate-places",
+          "labelKey": "encounter.pg.adult.shared-life.choice.keep-separate-places",
+          "outcomes": [
+            {
+              "id": "remained-partners",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.shared-life.outcome.remained-partners",
+              "cashDeltaCents": 0,
+              "relationshipEffect": {
+                "closenessDelta": -0.04,
+                "trustDelta": -0.03
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pg.adult.family-child",
+      "scope": "household",
+      "minAgeMonths": 252,
+      "maxAgeMonthsInclusive": 480,
+      "monthlyProbability": 0.1,
+      "repeat": "once-per-character",
+      "requiredLivingRelationshipKind": "spouse",
+      "narrativeKey": "encounter.pg.adult.family-child.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "raise-child",
+          "labelKey": "encounter.pg.adult.family-child.choice.raise-child",
+          "minCashCents": 50000,
+          "cashScope": "personal",
+          "outcomes": [
+            {
+              "id": "child-welcomed",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.family-child.outcome.child-welcomed",
+              "cashDeltaCents": -50000,
+              "cashScope": "personal",
+              "relationshipEffect": {
+                "closenessDelta": 0.1,
+                "trustDelta": 0.1,
+                "haveChild": true
+              }
+            }
+          ]
+        },
+        {
+          "id": "wait-later",
+          "labelKey": "encounter.pg.adult.family-child.choice.wait-later",
+          "outcomes": [
+            {
+              "id": "focused-on-stability",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.family-child.outcome.focused-on-stability",
+              "cashDeltaCents": 0
+            }
+          ]
+        }
+      ]
     }
   ]
 }

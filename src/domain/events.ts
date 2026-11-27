@@ -14,7 +14,8 @@ import type {
   CarePlacement,
   EducationStage,
   EmploymentStatus,
-  HousingTier
+  HousingTier,
+  RelationshipKind
 } from "./character.js";
 import type { SharedShockKind } from "./world.js";
 import type { ChildhoodActivityFocus } from "../simulation/development.js";
@@ -196,6 +197,13 @@ export type DomainEvent =
       characterId: CharacterId;
       name: string;
       causeKey: string;
+    }>
+  | Readonly<{
+      kind: "relationship-updated";
+      month: MonthIndex;
+      targetId: CharacterId;
+      targetName: string;
+      relationshipKind: RelationshipKind;
     }>;
 
 export type UnavailableChoice = Readonly<{

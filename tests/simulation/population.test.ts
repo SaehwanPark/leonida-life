@@ -2,7 +2,20 @@ import { describe, expect, it } from "vitest";
 import koCatalogJson from "../../world/leonida/ko-KR.json" with { type: "json" };
 import worldPackJson from "../../world/leonida/world-pack.json" with { type: "json" };
 import { loadDefaultWorld, validateWorldAndCatalog } from "../../src/content/worldLoader.js";
-import { addMonths, asCents, asCharacterId, asRegionId, toMonthIndex } from "../../src/domain/types.js";
+import {
+  addMonths,
+  asCents,
+  asCharacterId,
+  asChoiceId,
+  asEncounterId,
+  asEncounterInstanceId,
+  asRegionId,
+  toMonthIndex
+} from "../../src/domain/types.js";
+import {
+  createSaveEnvelope,
+  restoreGameStateFromEnvelope
+} from "../../src/persistence/saveEnvelope.js";
 import { initialize, step } from "../../src/simulation/engine.js";
 import { validateGameState } from "../../src/simulation/invariants.js";
 import {
@@ -15,6 +28,7 @@ import {
   setNpcDormant
 } from "../../src/simulation/population.js";
 import { createRngStreams } from "../../src/simulation/prng.js";
+import { upsertRelationship } from "../../src/simulation/transitions.js";
 
 const world = loadDefaultWorld();
 
@@ -359,5 +373,328 @@ describe("Mixed-resolution population, organization, and world shocks (M4)", () 
     }
     expect(closedEventCount).toBeGreaterThan(0);
     expect(validateGameState(sim, depressedWorld)).toEqual([]);
+  });
+
+  it("B2: sibling emergency mutual aid transfers cash, adjusts directional trust, and differs cleanly from refusal", () => {
+    // Find a deterministic family start with at least one living sibling
+    let sim = initialize("b2-sibling-aid-seed", world);
+    for (let s = 0; s < 10; s += 1) {
+      const candidate = initialize(`b2-sibling-aid-${String(s)}`, world);
+      if (candidate.relationships.some((r) => r.fromId === candidate.playerId && r.kind === "sibling")) {
+        sim = candidate;
+        break;
+      }
+    }
+    const sibRel = sim.relationships.find((r) => r.fromId === sim.playerId && r.kind === "sibling");
+    expect(sibRel).toBeDefined();
+    if (sibRel === undefined) {
+      return;
+    }
+    const sibId = sibRel.toId;
+    const siblingBefore = sim.characters[sibId];
+    const playerBefore = sim.characters[sim.playerId];
+    if (siblingBefore === undefined || playerBefore === undefined) {
+      return;
+    }
+
+    const awaitingState = {
+      ...sim,
+      characters: {
+        ...sim.characters,
+        [sim.playerId]: { ...playerBefore, cashCents: asCents(60000) },
+        [sibId]: { ...siblingBefore, arrearsCents: asCents(10000), cashCents: asCents(0) }
+      },
+      phase: {
+        kind: "awaiting-choice" as const,
+        encounter: {
+          instanceId: asEncounterInstanceId("enc-sib-test"),
+          encounterId: asEncounterId("pg.adult.sibling-shortfall"),
+          presentedMonth: sim.currentMonth,
+          narrativeKey: "encounter.pg.adult.sibling-shortfall.body",
+          participantIds: [sim.playerId, sibId],
+          availableChoiceIds: [asChoiceId("help-sibling"), asChoiceId("decline-help")],
+          unavailableChoices: []
+        }
+      }
+    };
+
+    const helpRes = step(
+      awaitingState,
+      {
+        kind: "choose",
+        encounterId: asEncounterId("pg.adult.sibling-shortfall"),
+        choiceId: asChoiceId("help-sibling")
+      },
+      world
+    );
+    expect(helpRes.kind).toBe("accepted");
+    if (helpRes.kind !== "accepted") {
+      return;
+    }
+    const helpedSib = helpRes.transition.state.characters[sibId];
+    const helpedPlayer = helpRes.transition.state.characters[sim.playerId];
+    expect(helpedPlayer?.cashCents).toBe(asCents(35000));
+    expect(helpedSib?.arrearsCents).toBe(asCents(0));
+    expect(helpedSib?.cashCents).toBe(asCents(15000));
+    const trustAfterHelp = helpRes.transition.state.relationships.find(
+      (r) => r.fromId === sibId && r.toId === sim.playerId
+    )?.trust;
+    expect(trustAfterHelp).toBeGreaterThan(0.5);
+    expect(validateGameState(helpRes.transition.state, world)).toEqual([]);
+
+    const declineRes = step(
+      awaitingState,
+      {
+        kind: "choose",
+        encounterId: asEncounterId("pg.adult.sibling-shortfall"),
+        choiceId: asChoiceId("decline-help")
+      },
+      world
+    );
+    expect(declineRes.kind).toBe("accepted");
+    if (declineRes.kind === "accepted") {
+      const trustAfterDecline = declineRes.transition.state.relationships.find(
+        (r) => r.fromId === sibId && r.toId === sim.playerId
+      )?.trust;
+      expect(trustAfterDecline ?? 1).toBeLessThan(0.5);
+      expect(declineRes.transition.state.characters[sibId]?.arrearsCents).toBe(asCents(10000));
+    }
+  });
+
+  it("B2: partner cohabitation merges households, childbirth adds dependent child/parent edges, and save/restore preserves all invariants", () => {
+    let sim = initialize("b2-family-seed", world);
+    for (let i = 0; i < 260 && sim.phase.kind !== "ended"; i += 1) {
+      if (sim.phase.kind === "awaiting-choice") {
+        const c = sim.phase.encounter.availableChoiceIds[0];
+        if (c !== undefined) {
+          const r = step(
+            sim,
+            { kind: "choose", encounterId: sim.phase.encounter.encounterId, choiceId: c },
+            world
+          );
+          if (r.kind === "accepted") {
+            sim = r.transition.state;
+          }
+        }
+      } else {
+        const r = step(sim, { kind: "advance", maxMonths: 1 }, world);
+        if (r.kind === "accepted") {
+          sim = r.transition.state;
+        }
+      }
+    }
+
+    const playerNow = sim.characters[sim.playerId];
+    if (playerNow === undefined || sim.phase.kind === "ended") {
+      return;
+    }
+
+    // Exercise directional trust asymmetry + partner -> joint household -> newborn child
+    const withPartner = {
+      ...sim,
+      characters: {
+        ...sim.characters,
+        [sim.playerId]: { ...playerNow, cashCents: asCents(150000) }
+      },
+      phase: {
+        kind: "awaiting-choice" as const,
+        encounter: {
+          instanceId: asEncounterInstanceId("enc-friend-test"),
+          encounterId: asEncounterId("pg.adult.neighborhood-friend"),
+          presentedMonth: sim.currentMonth,
+          narrativeKey: "encounter.pg.adult.neighborhood-friend.body",
+          participantIds: [sim.playerId],
+          availableChoiceIds: [asChoiceId("get-to-know"), asChoiceId("stay-acquainted")],
+          unavailableChoices: []
+        }
+      }
+    };
+    const metRes = step(
+      withPartner,
+      {
+        kind: "choose",
+        encounterId: asEncounterId("pg.adult.neighborhood-friend"),
+        choiceId: asChoiceId("get-to-know")
+      },
+      world
+    );
+    expect(metRes.kind).toBe("accepted");
+    if (metRes.kind !== "accepted") {
+      return;
+    }
+    let cur = metRes.transition.state;
+    const metRel = cur.relationships.find(
+      (r) =>
+        r.fromId === cur.playerId &&
+        (r.kind === "partner" || r.kind === "friend")
+    );
+    expect(metRel).toBeDefined();
+    if (metRel === undefined) {
+      return;
+    }
+
+    // Ensure partner relationship for testing joint household + child flow cleanly
+    cur = {
+      ...cur,
+      relationships: upsertRelationship(cur.relationships, {
+        fromId: cur.playerId,
+        toId: metRel.toId,
+        kind: "partner",
+        closenessDelta: 0.1,
+        trustDelta: 0.05,
+        month: cur.currentMonth
+      })
+    };
+
+    const joinRes = step(
+      {
+        ...cur,
+        phase: {
+          kind: "awaiting-choice",
+          encounter: {
+            instanceId: asEncounterInstanceId("enc-join-test"),
+            encounterId: asEncounterId("pg.adult.shared-life"),
+            presentedMonth: cur.currentMonth,
+            narrativeKey: "encounter.pg.adult.shared-life.body",
+            participantIds: [cur.playerId, metRel.toId],
+            availableChoiceIds: [asChoiceId("move-in-together"), asChoiceId("keep-separate-places")],
+            unavailableChoices: []
+          }
+        }
+      },
+      {
+        kind: "choose",
+        encounterId: asEncounterId("pg.adult.shared-life"),
+        choiceId: asChoiceId("move-in-together")
+      },
+      world
+    );
+    expect(joinRes.kind).toBe("accepted");
+    if (joinRes.kind !== "accepted") {
+      return;
+    }
+    cur = joinRes.transition.state;
+    const joinedPlayer = cur.characters[cur.playerId];
+    const joinedPartner = cur.characters[metRel.toId];
+    expect(joinedPlayer?.householdId).toBe(joinedPartner?.householdId);
+    expect(
+      cur.relationships.find((r) => r.fromId === cur.playerId && r.toId === metRel.toId)?.kind
+    ).toBe("spouse");
+
+    const hhCostBeforeChild = cur.households[joinedPlayer?.householdId ?? ""]?.monthlyEssentialCostCents ?? asCents(0);
+
+    const childRes = step(
+      {
+        ...cur,
+        phase: {
+          kind: "awaiting-choice",
+          encounter: {
+            instanceId: asEncounterInstanceId("enc-child-test"),
+            encounterId: asEncounterId("pg.adult.family-child"),
+            presentedMonth: cur.currentMonth,
+            narrativeKey: "encounter.pg.adult.family-child.body",
+            participantIds: [cur.playerId, metRel.toId],
+            availableChoiceIds: [asChoiceId("raise-child"), asChoiceId("wait-later")],
+            unavailableChoices: []
+          }
+        }
+      },
+      {
+        kind: "choose",
+        encounterId: asEncounterId("pg.adult.family-child"),
+        choiceId: asChoiceId("raise-child")
+      },
+      world
+    );
+    expect(childRes.kind).toBe("accepted");
+    if (childRes.kind !== "accepted") {
+      return;
+    }
+    cur = childRes.transition.state;
+    const childRel = cur.relationships.find(
+      (r) => r.fromId === cur.playerId && r.kind === "child"
+    );
+    expect(childRel).toBeDefined();
+    const childChar = childRel !== undefined ? cur.characters[childRel.toId] : undefined;
+    expect(childChar?.educationStage).toBe("none");
+    expect(childChar?.householdId).toBe(cur.characters[cur.playerId]?.householdId);
+    expect(
+      cur.households[cur.characters[cur.playerId]?.householdId ?? ""]?.monthlyEssentialCostCents
+    ).toBeGreaterThan(hhCostBeforeChild);
+
+    expect(validateGameState(cur, world)).toEqual([]);
+    const env = createSaveEnvelope(cur, "b2-save", "2026-11-27T00:00:00.000Z");
+    const restored = restoreGameStateFromEnvelope(env, world);
+    expect(restored.kind).toBe("ok");
+    if (restored.kind === "ok") {
+      expect(restored.state.relationships).toEqual(cur.relationships);
+      expect(validateGameState(restored.state, world)).toEqual([]);
+    }
+  });
+
+  it("B2: adult working-age NPCs seek employment, adult siblings move to independent households, and shared employers create coworkers", () => {
+    let sim = initialize("b2-worker-flow", world);
+    for (let s = 0; s < 15; s += 1) {
+      const candidate = initialize(`b2-worker-${String(s)}`, world);
+      if (candidate.relationships.some((r) => r.fromId === candidate.playerId && r.kind === "sibling")) {
+        sim = candidate;
+        break;
+      }
+    }
+    const siblingRel = sim.relationships.find((r) => r.fromId === sim.playerId && r.kind === "sibling");
+    const siblingId = siblingRel?.toId;
+    expect(siblingId).toBeDefined();
+    if (siblingId === undefined) {
+      return;
+    }
+
+    // Advance up to age ~35 (advancing months + resolving encounters + seeking adult employment)
+    for (let stepIdx = 0; stepIdx < 650 && sim.phase.kind !== "ended"; stepIdx += 1) {
+      if (sim.phase.kind === "awaiting-choice") {
+        const c = sim.phase.encounter.availableChoiceIds[0];
+        if (c !== undefined) {
+          const r = step(
+            sim,
+            { kind: "choose", encounterId: sim.phase.encounter.encounterId, choiceId: c },
+            world
+          );
+          if (r.kind === "accepted") {
+            sim = r.transition.state;
+          }
+        }
+      } else {
+        const player = sim.characters[sim.playerId];
+        if (
+          player !== undefined &&
+          player.employment.kind === "unemployed" &&
+          player.birthMonth + 216 <= sim.currentMonth &&
+          sim.lastJobSearchMonth !== sim.currentMonth
+        ) {
+          const emp = step(sim, { kind: "perform-action", action: "seek-adult-employment" }, world);
+          if (emp.kind === "accepted") {
+            sim = emp.transition.state;
+          }
+        }
+        const r = step(sim, { kind: "advance", maxMonths: 1 }, world);
+        if (r.kind === "accepted") {
+          sim = r.transition.state;
+        }
+      }
+      const pNow = sim.characters[sim.playerId];
+      if (pNow !== undefined && sim.currentMonth - pNow.birthMonth >= 420) {
+        break;
+      }
+    }
+
+    const employedNpcs = Object.values(sim.characters).filter(
+      (c) => c.id !== sim.playerId && c.survival.kind === "alive" && c.employment.kind === "employed"
+    );
+    expect(employedNpcs.length).toBeGreaterThan(0);
+
+    const sibAfter = sim.characters[siblingId];
+    if (sibAfter !== undefined && sibAfter.survival.kind === "alive" && sibAfter.employment.kind === "employed") {
+      expect(sibAfter.householdId).not.toBe("hh-origin");
+    }
+    expect(validateGameState(sim, world)).toEqual([]);
   });
 });

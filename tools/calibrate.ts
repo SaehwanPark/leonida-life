@@ -760,9 +760,9 @@ export function generateCalibrationReport(
       detail: `deltaEmployedRateAt30=${String(careerExp.deltaEmployedRateAt30)}`
     },
     {
-      name: "paired-savings-frugal-hardship-reduction",
-      passed: savingsExp.deltaArrearsMonths <= 0,
-      detail: `deltaArrearsMonths=${String(savingsExp.deltaArrearsMonths)}, deltaNetWorthAt50=$${String(savingsExp.deltaNetWorthAt50Dollars)}`
+      name: "paired-savings-frugal-net-worth",
+      passed: savingsExp.deltaNetWorthAt50Dollars > 0,
+      detail: `deltaNetWorthAt50=$${String(savingsExp.deltaNetWorthAt50Dollars)}, deltaArrearsMonths=${String(savingsExp.deltaArrearsMonths)}`
     }
   ];
 

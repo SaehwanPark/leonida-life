@@ -2,6 +2,13 @@
 
 완료된 제품 변경을 최신 버전부터 기록한다. 버전 증가 및 기록 기준은 [버전 관리 정책](docs/VERSIONING.md)을 따른다.
 
+## 0.7.1 - 2026-11-27
+
+### 추가
+- 방향성 관계 유형(`partner`, `spouse`, `child`, `coworker`)과 결속·신뢰 변화(`upsertRelationship`), 동거·혼인 공동 가구 합산(`mergeIntoJointHousehold`), 자녀 출생(`addChildToHousehold`), `relationship-updated` 도메인 이벤트 및 UI 관계 유대·신뢰/사망 표시 추가 (Audit B 2차 슬라이스, #16)
+- 활성 성인 NPC가 지역 고용 여건과 조직 정원에 맞춰 구직하고, 플레이어와 같은 직장에 취업 시 `coworker` 관계가 형성되며, 성인이 된 취업 형제·자매가 원 가정에서 독립 가구로 전이되도록 구현 (#16)
+- 타인의 사건이 플레이어 선택·자원 이전·가구 변화로 이어지는 성인 관계 인카운터 4종(`pg.adult.neighborhood-friend`, `pg.adult.sibling-shortfall`, `pg.adult.shared-life`, `pg.adult.family-child`)과 `requiredLivingRelationshipKind` 참여자 바인딩 추가 (#16)
+
 ## 0.7.0 - 2026-11-27
 
 ### 추가

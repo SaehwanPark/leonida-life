@@ -19,6 +19,7 @@ import {
 } from "../../src/simulation/population.js";
 import {
   assignCharacterEmployment,
+  releaseCharacterOrganizationMembership,
   terminateCharacterEmployment
 } from "../../src/simulation/transitions.js";
 
@@ -289,8 +290,28 @@ describe("Audit A1: state invariants, household/org membership, and command elig
       return;
     }
 
+    const cleanPlayer = {
+      ...player,
+      regionId: asRegionId("port-gellhorn"),
+      employment: { kind: "unemployed" as const }
+    };
+    const releasedPrev = releaseCharacterOrganizationMembership(player, cleanAdult.organizations);
+    const baseHarbor = releasedPrev["org-harbor-mart"];
+    const harborOrgs =
+      baseHarbor !== undefined
+        ? {
+            ...releasedPrev,
+            "org-harbor-mart": {
+              ...baseHarbor,
+              status: "operating" as const,
+              resolution: "active" as const,
+              knownMemberIds: baseHarbor.knownMemberIds.filter((id) => id !== cleanPlayer.id)
+            }
+          }
+        : releasedPrev;
+
     const hired = assignCharacterEmployment(
-      { ...player, regionId: asRegionId("port-gellhorn") },
+      cleanPlayer,
       {
         occupationId: "port-retail-clerk",
         employerNameKey: "employer.pg.harbor-mart",
@@ -299,7 +320,7 @@ describe("Audit A1: state invariants, household/org membership, and command elig
       },
       cleanAdult.currentMonth,
       world,
-      cleanAdult.organizations
+      harborOrgs
     );
     expect(hired.ok).toBe(true);
     if (!hired.ok) {
@@ -309,7 +330,7 @@ describe("Audit A1: state invariants, household/org membership, and command elig
 
     // Cross-region hiring fails cleanly
     const crossRegion = assignCharacterEmployment(
-      { ...player, regionId: asRegionId("vice-city") },
+      { ...cleanPlayer, regionId: asRegionId("vice-city") },
       {
         occupationId: "port-retail-clerk",
         employerNameKey: "employer.pg.harbor-mart",
@@ -318,7 +339,7 @@ describe("Audit A1: state invariants, household/org membership, and command elig
       },
       cleanAdult.currentMonth,
       world,
-      cleanAdult.organizations
+      harborOrgs
     );
     expect(crossRegion).toEqual({ ok: false, reason: "region-mismatch" });
 

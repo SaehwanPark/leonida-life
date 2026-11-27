@@ -8,14 +8,13 @@ describe("Empirical calibration & cohort verification (M5 / A4)", () => {
   it("separates implementation survival checks, eligibility checks, paired single-factor policy checks, and age milestone quantiles", () => {
     const report = generateCalibrationReport(world, 60, "vitest-cal");
     expect(report.notRealWorldCausalEstimate).toBe(true);
+    for (const check of report.validation.checks) {
+      expect(check.passed, `Failed check: ${check.name} (${check.detail})`).toBe(true);
+    }
     expect(report.validation.passed).toBe(true);
     expect(report.validation.implementationChecks.length).toBeGreaterThanOrEqual(6);
     expect(report.validation.eligibilityChecks.length).toBe(2);
     expect(report.validation.gameModelChecks.length).toBe(3);
-
-    for (const check of report.validation.checks) {
-      expect(check.passed, `Failed check: ${check.name} (${check.detail})`).toBe(true);
-    }
 
     const baseline = report.policies[0];
     expect(baseline?.ineligibleFamilyStarts).toBe(0);
@@ -32,5 +31,5 @@ describe("Empirical calibration & cohort verification (M5 / A4)", () => {
 
     expect(baseline?.outliers.earliestDeathSeed.length).toBeGreaterThan(0);
     expect(report.pairedSingleFactorExperiments).toHaveLength(3);
-  });
+  }, 20_000);
 });

@@ -461,10 +461,13 @@ export function App({ saveStore }: AppProps) {
               <div className={styles.statusLabel}>관계 목록</div>
               <div className={styles.statusValue}>
                 {gameState.relationships
+                  .filter((rel) => rel.fromId === player.id)
                   .map((rel) => {
-                    const target = gameState.characters[rel.toId]?.name ?? rel.toId;
+                    const targetChar = gameState.characters[rel.toId];
+                    const targetName = targetChar?.name ?? rel.toId;
                     const kindLabel = formatText(catalog, `relationship.${rel.kind}`);
-                    return `${target}(${kindLabel})`;
+                    const deceasedNote = targetChar?.survival.kind === "deceased" ? "·사망" : "";
+                    return `${targetName}(${kindLabel}${deceasedNote}, 유대 ${String(Math.round(rel.closeness * 100))}% · 신뢰 ${String(Math.round(rel.trust * 100))}%)`;
                   })
                   .join(", ")}
               </div>

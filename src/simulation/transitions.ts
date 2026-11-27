@@ -8,13 +8,15 @@ import type {
   EmploymentStatus,
   Household,
   HousingTier,
-  Relationship
+  Relationship,
+  RelationshipKind
 } from "../domain/character.js";
 import type { DomainEvent } from "../domain/events.js";
 import {
   asCents,
   asCharacterId,
   asHouseholdId,
+  clampUnit,
   deriveAgeYears,
   toMonthIndex,
   type Cents,
@@ -25,6 +27,7 @@ import {
   type RegionId,
   type Resolution
 } from "../domain/types.js";
+import { calculateCountableMonthlyIncomeCents } from "./economy.js";
 import type { Organization } from "../domain/world.js";
 import {
   hireEmployeeIntoOrganization,
@@ -562,5 +565,241 @@ export function assignCharacterEmployment(
       month,
       status: nextStatus
     }
+  };
+}
+
+/**
+ * Updates or inserts a directional relationship (`fromId -> toId`), clamping closeness and trust in [0, 1].
+ */
+export function upsertRelationship(
+  relationships: readonly Relationship[],
+  params: Readonly<{
+    fromId: CharacterId;
+    toId: CharacterId;
+    kind?: RelationshipKind;
+    closenessDelta?: number;
+    trustDelta?: number;
+    month: MonthIndex;
+  }>
+): readonly Relationship[] {
+  if (params.fromId === params.toId) {
+    return relationships;
+  }
+  const existingIdx = relationships.findIndex(
+    (r) => r.fromId === params.fromId && r.toId === params.toId
+  );
+  if (existingIdx >= 0) {
+    const prev = relationships[existingIdx];
+    if (prev === undefined) {
+      return relationships;
+    }
+    const updated: Relationship = {
+      ...prev,
+      kind: params.kind ?? prev.kind,
+      closeness: clampUnit(prev.closeness + (params.closenessDelta ?? 0)),
+      trust: clampUnit(prev.trust + (params.trustDelta ?? 0)),
+      lastInteractionMonth: params.month
+    };
+    return relationships.map((r, idx) => (idx === existingIdx ? updated : r));
+  }
+
+  let relId = `rel-${params.fromId}-${params.toId}`;
+  let suffix = 2;
+  while (relationships.some((r) => r.id === relId)) {
+    relId = `rel-${params.fromId}-${params.toId}-${String(suffix)}`;
+    suffix += 1;
+  }
+
+  return [
+    ...relationships,
+    {
+      id: relId,
+      fromId: params.fromId,
+      toId: params.toId,
+      kind: params.kind ?? "acquaintance",
+      closeness: clampUnit(0.5 + (params.closenessDelta ?? 0)),
+      trust: clampUnit(0.5 + (params.trustDelta ?? 0)),
+      lastInteractionMonth: params.month
+    }
+  ];
+}
+
+/**
+ * Forms or updates a joint household containing both player and partner cleanly via moveCharacterToHousehold.
+ */
+export function mergeIntoJointHousehold(params: Readonly<{
+  characters: Readonly<Record<string, Character>>;
+  households: Readonly<Record<string, Household>>;
+  player: Character;
+  partner: Character;
+  adultBaseCostCents: number;
+  month: MonthIndex;
+}>): Readonly<{
+  characters: Readonly<Record<string, Character>>;
+  households: Readonly<Record<string, Household>>;
+  jointHouseholdId: HouseholdId;
+}> {
+  const { player, partner, adultBaseCostCents, month } = params;
+  const currentHh = params.households[player.householdId];
+  const needsNewHh =
+    currentHh === undefined ||
+    currentHh.guardianIds.length > 0 ||
+    currentHh.id === "hh-origin";
+  const jointHhId = needsNewHh
+    ? allocateUniqueId(`hh-joint-${String(month)}`, params.households, asHouseholdId)
+    : player.householdId;
+
+  const jointCost = asCents(Math.round(adultBaseCostCents * 1.35));
+  const combinedIncome = asCents(
+    (calculateCountableMonthlyIncomeCents(player) as number) +
+      (calculateCountableMonthlyIncomeCents(partner) as number)
+  );
+  const existingMembers = needsNewHh ? [] : currentHh.memberIds;
+  const memberIds = Array.from(new Set([...existingMembers, player.id, partner.id]));
+  const baseJointHh: Household = {
+    id: jointHhId,
+    regionId: player.regionId,
+    housingTypeKey: `housingTier.${player.housingTier}`,
+    memberIds,
+    guardianIds: [],
+    cashCents: needsNewHh ? asCents(0) : currentHh.cashCents,
+    arrearsCents: needsNewHh ? asCents(0) : currentHh.arrearsCents,
+    monthlyIncomeCents: combinedIncome,
+    monthlyEssentialCostCents: jointCost
+  };
+
+  let nextHouseholds = moveCharacterToHousehold(
+    params.households,
+    player.id,
+    player.householdId,
+    baseJointHh
+  );
+  nextHouseholds = moveCharacterToHousehold(
+    nextHouseholds,
+    partner.id,
+    partner.householdId,
+    nextHouseholds[jointHhId] ?? baseJointHh
+  );
+
+  const nextCharacters: Record<string, Character> = {
+    ...params.characters,
+    [player.id]: { ...player, householdId: jointHhId },
+    [partner.id]: { ...partner, householdId: jointHhId, regionId: player.regionId }
+  };
+
+  return {
+    characters: nextCharacters,
+    households: nextHouseholds,
+    jointHouseholdId: jointHhId
+  };
+}
+
+/**
+ * Adds a newborn dependent child to the player's household and creates parent/child relationships.
+ */
+export function addChildToHousehold(params: Readonly<{
+  characters: Readonly<Record<string, Character>>;
+  households: Readonly<Record<string, Household>>;
+  relationships: readonly Relationship[];
+  player: Character;
+  coParent?: Character;
+  childName: string;
+  month: MonthIndex;
+}>): Readonly<{
+  characters: Readonly<Record<string, Character>>;
+  households: Readonly<Record<string, Household>>;
+  relationships: readonly Relationship[];
+  child: Character;
+}> {
+  const { player, coParent, childName, month } = params;
+  const hh = params.households[player.householdId];
+  if (hh === undefined) {
+    throw new Error(`Missing household ${player.householdId}`);
+  }
+  const childId = allocateUniqueId(`char-child-${String(month)}`, params.characters, asCharacterId);
+  const guardianIds = [
+    player.id,
+    ...(coParent !== undefined && coParent.householdId === hh.id ? [coParent.id] : [])
+  ];
+  const child = createNpcCharacter({
+    id: childId,
+    name: childName,
+    birthMonth: month,
+    origin: "procedural",
+    resolution: "active",
+    lastUpdatedMonth: month,
+    regionId: player.regionId,
+    householdId: hh.id,
+    carePlacement: { kind: "family" },
+    housingTier: player.housingTier,
+    attributes: {
+      problemSolving: 0.25,
+      practical: 0.25,
+      social: 0.28,
+      selfRegulation: 0.26,
+      physical: 0.26,
+      creativity: 0.25
+    },
+    guardianIds
+  });
+  const newborn: Character = {
+    ...child,
+    educationStage: "none"
+  };
+
+  const nextCharacters: Record<string, Character> = {
+    ...params.characters,
+    [childId]: newborn
+  };
+  const nextHouseholds: Record<string, Household> = {
+    ...params.households,
+    [hh.id]: {
+      ...hh,
+      memberIds: [...hh.memberIds, childId],
+      monthlyEssentialCostCents: asCents((hh.monthlyEssentialCostCents as number) + 35000)
+    }
+  };
+
+  let nextRelationships = upsertRelationship(params.relationships, {
+    fromId: player.id,
+    toId: childId,
+    kind: "child",
+    closenessDelta: 0.35,
+    trustDelta: 0.3,
+    month
+  });
+  nextRelationships = upsertRelationship(nextRelationships, {
+    fromId: childId,
+    toId: player.id,
+    kind: "parent",
+    closenessDelta: 0.4,
+    trustDelta: 0.4,
+    month
+  });
+
+  if (coParent !== undefined && coParent.householdId === hh.id) {
+    nextRelationships = upsertRelationship(nextRelationships, {
+      fromId: coParent.id,
+      toId: childId,
+      kind: "child",
+      closenessDelta: 0.35,
+      trustDelta: 0.3,
+      month
+    });
+    nextRelationships = upsertRelationship(nextRelationships, {
+      fromId: childId,
+      toId: coParent.id,
+      kind: "parent",
+      closenessDelta: 0.4,
+      trustDelta: 0.4,
+      month
+    });
+  }
+
+  return {
+    characters: nextCharacters,
+    households: nextHouseholds,
+    relationships: nextRelationships,
+    child: newborn
   };
 }

@@ -50,6 +50,7 @@ export function App({ saveStore }: AppProps) {
   const [savedSlots, setSavedSlots] = useState<readonly SaveSlotRecord[]>([]);
   const [importText, setImportText] = useState("");
   const [exportedText, setExportedText] = useState("");
+  const [showHelp, setShowHelp] = useState(false);
 
   const refreshSlots = useCallback(async () => {
     const slots = await controller.listSaves();
@@ -121,21 +122,29 @@ export function App({ saveStore }: AppProps) {
       if (activeEncounter === null) {
         return;
       }
+      const focusChoiceButton = (index: number) => {
+        const el = document.querySelector<HTMLButtonElement>(
+          `button[data-choice-idx="${String(index)}"]`
+        );
+        el?.focus();
+      };
       const num = Number(event.key);
       if (Number.isInteger(num) && num >= 1 && num <= activeEncounter.availableChoiceIds.length) {
         event.preventDefault();
         setSelectedChoiceIdx(num - 1);
+        focusChoiceButton(num - 1);
       } else if (event.key === "ArrowDown") {
         event.preventDefault();
-        setSelectedChoiceIdx((prev) =>
-          (prev + 1) % activeEncounter.availableChoiceIds.length
-        );
+        const nextIdx = (selectedChoiceIdx + 1) % activeEncounter.availableChoiceIds.length;
+        setSelectedChoiceIdx(nextIdx);
+        focusChoiceButton(nextIdx);
       } else if (event.key === "ArrowUp") {
         event.preventDefault();
-        setSelectedChoiceIdx((prev) =>
-          (prev - 1 + activeEncounter.availableChoiceIds.length) %
-          activeEncounter.availableChoiceIds.length
-        );
+        const nextIdx =
+          (selectedChoiceIdx - 1 + activeEncounter.availableChoiceIds.length) %
+          activeEncounter.availableChoiceIds.length;
+        setSelectedChoiceIdx(nextIdx);
+        focusChoiceButton(nextIdx);
       } else if (event.key === "Enter" && target?.tagName !== "BUTTON") {
         const choiceId = activeEncounter.availableChoiceIds[selectedChoiceIdx];
         if (choiceId !== undefined) {
@@ -232,9 +241,30 @@ export function App({ saveStore }: AppProps) {
       <header className={styles.header}>
         <div className={styles.titleRow}>
           <h1 className={styles.title}>{formatText(catalog, "app.title")}</h1>
-          <span>{formatCalendarMonth(gameState.currentMonth)}</span>
+          <div className={styles.formRow}>
+            <span>{formatCalendarMonth(gameState.currentMonth)}</span>
+            <button
+              type="button"
+              className={styles.button}
+              aria-expanded={showHelp}
+              onClick={() => {
+                setShowHelp((prev) => !prev);
+              }}
+            >
+              {formatText(catalog, "ui.helpToggle")}
+            </button>
+          </div>
         </div>
         <p className={styles.subtitle}>{formatText(catalog, "app.subtitle")}</p>
+
+        {showHelp && (
+          <div className={styles.helpBox} role="region" aria-label={formatText(catalog, "ui.helpTitle")}>
+            <strong>{formatText(catalog, "ui.helpTitle")}</strong>
+            <p className={styles.hint}>{formatText(catalog, "ui.helpBody1")}</p>
+            <p className={styles.hint}>{formatText(catalog, "ui.helpBody2")}</p>
+            <p className={styles.hint}>{formatText(catalog, "ui.helpBody3")}</p>
+          </div>
+        )}
 
         {player !== undefined && household !== undefined && (
           <div className={styles.statusGrid}>
@@ -298,7 +328,11 @@ export function App({ saveStore }: AppProps) {
       )}
 
       {activeTab === "log" && (
-        <section className={styles.card} aria-label={formatText(catalog, "ui.lifeLogTitle")}>
+        <section
+          className={styles.card}
+          aria-label={formatText(catalog, "ui.lifeLogTitle")}
+          aria-live="polite"
+        >
           <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.lifeLogTitle")}</h2>
           <ul className={styles.logList}>
             {player !== undefined &&
@@ -504,7 +538,11 @@ export function App({ saveStore }: AppProps) {
         </section>
       )}
 
-      <section className={styles.card} aria-label={formatText(catalog, "ui.currentActionTitle")}>
+      <section
+        className={styles.card}
+        aria-label={formatText(catalog, "ui.currentActionTitle")}
+        aria-live="polite"
+      >
         {gameState.phase.kind === "awaiting-choice" && activeEncounter !== null && (
           <>
             <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.currentActionTitle")}</h2>
@@ -521,6 +559,7 @@ export function App({ saveStore }: AppProps) {
                   <button
                     key={choiceId}
                     type="button"
+                    data-choice-idx={idx}
                     className={cx(styles.choiceButton, isSelected && styles.choiceButtonSelected)}
                     onClick={() => {
                       setSelectedChoiceIdx(idx);

@@ -1,6 +1,6 @@
 {
   "engineVersion": "0.4.0",
-  "worldPackVersion": "0.4.0-m4",
+  "worldPackVersion": "0.6.0-m6",
   "calibrationVersion": "0.5.0-m5",
   "seedPrefix": "cal-holdout",
   "sampleCount": 200,
@@ -18,7 +18,7 @@
       "meanArrearsDollars": 276889,
       "meanMechanicsSkill": 0.3393,
       "meanLiteracySkill": 0,
-      "elapsedMs": 278.5,
+      "elapsedMs": 278.6,
       "msPerLife": 1.39
     },
     {
@@ -34,8 +34,8 @@
       "meanArrearsDollars": 10175,
       "meanMechanicsSkill": 0.3483,
       "meanLiteracySkill": 0,
-      "elapsedMs": 247.1,
-      "msPerLife": 1.24
+      "elapsedMs": 251.8,
+      "msPerLife": 1.26
     },
     {
       "policy": "study-focused",
@@ -50,8 +50,8 @@
       "meanArrearsDollars": 46036,
       "meanMechanicsSkill": 0.1725,
       "meanLiteracySkill": 0.9974,
-      "elapsedMs": 241.2,
-      "msPerLife": 1.21
+      "elapsedMs": 247.4,
+      "msPerLife": 1.24
     },
     {
       "policy": "workshop-focused",
@@ -66,8 +66,8 @@
       "meanArrearsDollars": 42437,
       "meanMechanicsSkill": 0.9973,
       "meanLiteracySkill": 0,
-      "elapsedMs": 228.3,
-      "msPerLife": 1.14
+      "elapsedMs": 238.6,
+      "msPerLife": 1.19
     }
   ],
   "validation": {

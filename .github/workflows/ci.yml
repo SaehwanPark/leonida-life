@@ -58,6 +58,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run validate:world
       - run: npm test
+      - run: npm run calibrate -- --count 60 --check
       - run: npm run build
 
   ci-status:

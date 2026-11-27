@@ -130,11 +130,14 @@ export function formatDomainEvent(
           fpg: formatUsdCents(event.birthContext.fpgThresholdCents)
         })}`;
       }
-      const careLabel = formatText(world.catalog, `care.type.${event.birthContext.careType}`);
-      return `[${dateLabel}] ${formatText(world.catalog, "birth.care.log", {
-        region: regionName,
-        careType: careLabel
-      })}`;
+      if (event.birthContext.kind === "out-of-home-care") {
+        const careLabel = formatText(world.catalog, `care.type.${event.birthContext.careType}`);
+        return `[${dateLabel}] ${formatText(world.catalog, "birth.care.log", {
+          region: regionName,
+          careType: careLabel
+        })}`;
+      }
+      return `[${dateLabel}] ${regionName}`;
     }
     case "month-advanced":
       return `[${dateLabel}] ${formatAge(world.catalog, event.ageMonths)}`;
@@ -320,5 +323,11 @@ export function formatCommandError(catalog: KoreanCatalog, reason: CommandError)
       return formatText(catalog, "error.commandRejected.maxHousingReached");
     case "invalid-route":
       return formatText(catalog, "error.commandRejected.invalidRoute");
+    case "incarcerated":
+      return formatText(catalog, "error.commandRejected.incarcerated");
+    case "retired":
+      return formatText(catalog, "error.commandRejected.retired");
+    case "job-search-limit-reached":
+      return formatText(catalog, "error.commandRejected.jobSearchLimitReached");
   }
 }

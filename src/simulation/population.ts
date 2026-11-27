@@ -38,6 +38,51 @@ export function instantiateAnonymousEmployee(
   return { ok: true, organization: updated };
 }
 
+/**
+ * Hires a new employee into an operating organization using a vacant slot
+ * (known + anonymous < capacity), distinct from converting an anonymous slot.
+ */
+export function hireEmployeeIntoOrganization(
+  org: Organization,
+  employeeId: Character["id"]
+): Readonly<
+  | { ok: true; organization: Organization }
+  | { ok: false; reason: "organization-closed" | "already-known" | "no-vacant-slot" }
+> {
+  if (org.status !== "operating") {
+    return { ok: false, reason: "organization-closed" };
+  }
+  if (org.knownMemberIds.includes(employeeId)) {
+    return { ok: false, reason: "already-known" };
+  }
+  if (getTotalOccupiedSlots(org) >= org.capacity) {
+    return { ok: false, reason: "no-vacant-slot" };
+  }
+  return {
+    ok: true,
+    organization: {
+      ...org,
+      knownMemberIds: [...org.knownMemberIds, employeeId]
+    }
+  };
+}
+
+/**
+ * Releases a known employee slot from an organization without creating an anonymous worker.
+ */
+export function releaseEmployeeFromOrganization(
+  org: Organization,
+  employeeId: Character["id"]
+): Organization {
+  if (!org.knownMemberIds.includes(employeeId)) {
+    return org;
+  }
+  return {
+    ...org,
+    knownMemberIds: org.knownMemberIds.filter((id) => id !== employeeId)
+  };
+}
+
 export function setNpcDormant(npc: Character, currentMonth: MonthIndex): Character {
   if (npc.survival.kind === "deceased") {
     return {
@@ -154,7 +199,8 @@ export function closeOrganizationAndPropagate(
     organization: {
       ...org,
       status: "closed",
-      resolution: "archived"
+      resolution: "archived",
+      knownMemberIds: []
     },
     characters: nextCharacters,
     affectedMemberIds

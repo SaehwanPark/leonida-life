@@ -511,7 +511,9 @@ export function App({ saveStore }: AppProps) {
                   </div>
                 </div>
               </div>
-              {ageYears >= 18 && gameState.phase.kind === "advancing" && (
+              {ageYears >= 18 &&
+                gameState.phase.kind === "advancing" &&
+                player.incarceratedMonthsRemaining === 0 && (
                 <div className={styles.buttonRow}>
                   {availableRoutes.map((route) => (
                     <button
@@ -685,7 +687,10 @@ export function App({ saveStore }: AppProps) {
               >
                 {formatText(catalog, "ui.advanceToChoice")}
               </button>
-              {ageYears >= 18 && player?.employment.kind === "unemployed" && (
+              {ageYears >= 18 &&
+                ageYears < 65 &&
+                player?.employment.kind === "unemployed" &&
+                player.incarceratedMonthsRemaining === 0 && (
                 <button
                   type="button"
                   className={styles.button}
@@ -696,7 +701,10 @@ export function App({ saveStore }: AppProps) {
                   {formatText(catalog, "ui.seekEmployment")}
                 </button>
               )}
-              {ageYears >= 18 && player !== undefined && (player.arrearsCents as number) > 0 && (
+              {ageYears >= 18 &&
+                player !== undefined &&
+                player.incarceratedMonthsRemaining === 0 &&
+                (player.arrearsCents as number) > 0 && (
                 <button
                   type="button"
                   className={styles.button}
@@ -707,7 +715,7 @@ export function App({ saveStore }: AppProps) {
                   {formatText(catalog, "ui.payArrears")}
                 </button>
               )}
-              {ageYears >= 18 && (
+              {ageYears >= 18 && (player?.incarceratedMonthsRemaining ?? 0) === 0 && (
                 <>
                   <button
                     type="button"

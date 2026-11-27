@@ -96,6 +96,10 @@ export type BirthContext =
       stratumId: string;
       careType: CareType;
       orphanStatus: OrphanStatus;
+    }>
+  | Readonly<{
+      kind: "general-population";
+      originRegionId: RegionId;
     }>;
 
 export type SurvivalState =

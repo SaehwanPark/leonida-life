@@ -16,6 +16,7 @@ import type {
   EmploymentStatus,
   HousingTier
 } from "./character.js";
+import type { SharedShockKind } from "./world.js";
 import type { ChildhoodActivityFocus } from "../simulation/development.js";
 
 export type CareerFocus = "steady" | "auto-job-search" | "prioritize-training";
@@ -60,6 +61,28 @@ export type DomainEvent =
       shockType: "guardian-job-loss" | "guardian-rehired" | "rent-increase";
       incomeDeltaCents: Cents;
       costDeltaCents: Cents;
+    }>
+  | Readonly<{
+      kind: "shared-shock";
+      month: MonthIndex;
+      shockId: string;
+      shockKind: SharedShockKind;
+      regionId: RegionId;
+      householdCostDeltaCents: Cents;
+    }>
+  | Readonly<{
+      kind: "region-moved";
+      month: MonthIndex;
+      fromRegionId: RegionId;
+      toRegionId: RegionId;
+      moveCostCents: Cents;
+    }>
+  | Readonly<{
+      kind: "organization-closed";
+      month: MonthIndex;
+      organizationId: string;
+      nameKey: string;
+      affectedPlayer: boolean;
     }>
   | Readonly<{
       kind: "care-placement-changed";

@@ -22,10 +22,56 @@ export const AgeMortalityBandSchema = z
 export const RegionDefinitionSchema = z.object({
   id: z.string().min(1),
   nameKey: z.string().min(1),
+  descriptionKey: z.string().min(1),
   classification: EvidenceClassificationSchema,
+  backgroundPopulation: z.number().int().positive(),
   monthlyEssentialCostCents: z.number().int().min(0),
   adultMonthlyEssentialCostCents: z.number().int().min(0),
   annualMortalityByAgeBand: z.array(AgeMortalityBandSchema).min(1)
+});
+
+export const RegionRouteSchema = z.object({
+  id: z.string().min(1),
+  fromRegionId: z.string().min(1),
+  toRegionId: z.string().min(1),
+  moveCostCents: z.number().int().min(0),
+  travelHours: z.number().positive(),
+  classification: EvidenceClassificationSchema
+});
+
+export const OrganizationDefinitionSchema = z
+  .object({
+    id: z.string().min(1),
+    nameKey: z.string().min(1),
+    regionId: z.string().min(1),
+    origin: z.enum(["canonical", "authored", "procedural"]),
+    capacity: z.number().int().positive(),
+    initialAnonymousCount: z.number().int().min(0),
+    classification: EvidenceClassificationSchema
+  })
+  .refine((o) => o.initialAnonymousCount <= o.capacity, {
+    message: "initialAnonymousCount must be <= capacity"
+  });
+
+export const AuthoredNpcDefinitionSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  birthYear: z.number().int().min(1940).max(2040),
+  birthMonth: z.number().int().min(1).max(12),
+  regionId: z.string().min(1),
+  origin: z.enum(["canonical", "authored"]),
+  preCampaignFactKey: z.string().min(1),
+  classification: EvidenceClassificationSchema
+});
+
+export const SharedShockDefinitionSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(["hurricane", "recession", "tourism-boom"]),
+  regionIds: z.array(z.string().min(1)).min(1),
+  monthlyProbability: z.number().gt(0).lte(1),
+  householdCostDeltaCents: z.number().int(),
+  demandDelta: z.number().min(-0.5).max(0.5),
+  classification: EvidenceClassificationSchema
 });
 
 export const FpgGuidelineSchema = z.object({
@@ -79,6 +125,7 @@ export const OccupationDefinitionSchema = z.object({
   id: z.string().min(1),
   titleKey: z.string().min(1),
   employerNameKey: z.string().min(1),
+  employerOrgId: z.string().min(1).optional(),
   monthlyWageCents: z.number().int().positive(),
   requiredCredential: z.string().min(1).optional(),
   requiredSkill: z
@@ -144,6 +191,7 @@ export const EncounterOutcomeDefinitionSchema = z.object({
     .object({
       occupationId: z.string().min(1),
       employerNameKey: z.string().min(1),
+      employerOrgId: z.string().min(1).optional(),
       monthlyWageCents: z.number().int().positive()
     })
     .optional(),
@@ -185,6 +233,7 @@ export const EncounterDefinitionSchema = z
   .object({
     id: z.string().min(1),
     scope: z.enum(["personal", "household", "regional"]),
+    regionIds: z.array(z.string().min(1)).optional(),
     minAgeMonths: z.number().int().min(0),
     maxAgeMonthsInclusive: z.number().int().min(0),
     monthlyProbability: z.number().gt(0).lte(1),
@@ -211,8 +260,13 @@ export const WorldPackSchema = z.object({
   version: z.string().min(1),
   baseBirthYear: z.number().int().min(1950).max(2050),
   baseBirthMonth: z.number().int().min(1).max(12),
+  campaignReferenceYear: z.number().int().min(2020).max(2035),
   fpgGuidelines: FpgGuidelineSchema,
   regions: z.array(RegionDefinitionSchema).min(1),
+  routes: z.array(RegionRouteSchema).min(1),
+  organizations: z.array(OrganizationDefinitionSchema).min(1),
+  authoredNpcs: z.array(AuthoredNpcDefinitionSchema),
+  sharedShocks: z.array(SharedShockDefinitionSchema).min(1),
   birthStrata: z.array(BirthStratumSchema).min(1),
   occupations: z.array(OccupationDefinitionSchema).min(1),
   trainingPrograms: z.array(TrainingProgramDefinitionSchema).min(1),
@@ -227,6 +281,10 @@ export const KoreanCatalogSchema = z.record(z.string().min(1), z.string().min(1)
 
 export type WorldPackData = z.infer<typeof WorldPackSchema>;
 export type RegionDefinition = z.infer<typeof RegionDefinitionSchema>;
+export type RegionRouteDefinition = z.infer<typeof RegionRouteSchema>;
+export type OrganizationDefinition = z.infer<typeof OrganizationDefinitionSchema>;
+export type AuthoredNpcDefinition = z.infer<typeof AuthoredNpcDefinitionSchema>;
+export type SharedShockDefinition = z.infer<typeof SharedShockDefinitionSchema>;
 export type BirthStratum = z.infer<typeof BirthStratumSchema>;
 export type OccupationDefinition = z.infer<typeof OccupationDefinitionSchema>;
 export type TrainingProgramDefinition = z.infer<typeof TrainingProgramDefinitionSchema>;

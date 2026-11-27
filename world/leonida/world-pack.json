@@ -1,8 +1,9 @@
 {
-  "id": "leonida-m3-socioeconomic",
-  "version": "0.3.0-m3",
+  "id": "leonida-m4-living-world",
+  "version": "0.4.0-m4",
   "baseBirthYear": 2008,
   "baseBirthMonth": 3,
+  "campaignReferenceYear": 2026,
   "fpgGuidelines": {
     "year": 2008,
     "baseCents": 1040000,
@@ -14,7 +15,9 @@
     {
       "id": "port-gellhorn",
       "nameKey": "region.port-gellhorn.name",
-      "classification": "designed",
+      "descriptionKey": "region.port-gellhorn.desc",
+      "classification": "canon",
+      "backgroundPopulation": 92000,
       "monthlyEssentialCostCents": 115000,
       "adultMonthlyEssentialCostCents": 135000,
       "annualMortalityByAgeBand": [
@@ -26,12 +29,223 @@
         { "minAgeYears": 85, "maxAgeYearsInclusive": 99, "annualProbability": 0.22, "causeKey": "death.cause.aging", "classification": "designed" },
         { "minAgeYears": 100, "maxAgeYearsInclusive": 120, "annualProbability": 1.0, "causeKey": "death.cause.aging", "classification": "designed" }
       ]
+    },
+    {
+      "id": "vice-city",
+      "nameKey": "region.vice-city.name",
+      "descriptionKey": "region.vice-city.desc",
+      "classification": "canon",
+      "backgroundPopulation": 485000,
+      "monthlyEssentialCostCents": 165000,
+      "adultMonthlyEssentialCostCents": 195000,
+      "annualMortalityByAgeBand": [
+        { "minAgeYears": 0, "maxAgeYearsInclusive": 0, "annualProbability": 0.0055, "causeKey": "death.cause.infant", "classification": "designed" },
+        { "minAgeYears": 1, "maxAgeYearsInclusive": 17, "annualProbability": 0.0005, "causeKey": "death.cause.accident", "classification": "designed" },
+        { "minAgeYears": 18, "maxAgeYearsInclusive": 44, "annualProbability": 0.0021, "causeKey": "death.cause.illness", "classification": "designed" },
+        { "minAgeYears": 45, "maxAgeYearsInclusive": 64, "annualProbability": 0.0078, "causeKey": "death.cause.chronic", "classification": "designed" },
+        { "minAgeYears": 65, "maxAgeYearsInclusive": 84, "annualProbability": 0.044, "causeKey": "death.cause.aging", "classification": "designed" },
+        { "minAgeYears": 85, "maxAgeYearsInclusive": 99, "annualProbability": 0.22, "causeKey": "death.cause.aging", "classification": "designed" },
+        { "minAgeYears": 100, "maxAgeYearsInclusive": 120, "annualProbability": 1.0, "causeKey": "death.cause.aging", "classification": "designed" }
+      ]
+    },
+    {
+      "id": "leonida-keys",
+      "nameKey": "region.leonida-keys.name",
+      "descriptionKey": "region.leonida-keys.desc",
+      "classification": "canon",
+      "backgroundPopulation": 34000,
+      "monthlyEssentialCostCents": 150000,
+      "adultMonthlyEssentialCostCents": 178000,
+      "annualMortalityByAgeBand": [
+        { "minAgeYears": 0, "maxAgeYearsInclusive": 0, "annualProbability": 0.005, "causeKey": "death.cause.infant", "classification": "designed" },
+        { "minAgeYears": 1, "maxAgeYearsInclusive": 17, "annualProbability": 0.0006, "causeKey": "death.cause.accident", "classification": "designed" },
+        { "minAgeYears": 18, "maxAgeYearsInclusive": 44, "annualProbability": 0.002, "causeKey": "death.cause.illness", "classification": "designed" },
+        { "minAgeYears": 45, "maxAgeYearsInclusive": 64, "annualProbability": 0.0075, "causeKey": "death.cause.chronic", "classification": "designed" },
+        { "minAgeYears": 65, "maxAgeYearsInclusive": 84, "annualProbability": 0.043, "causeKey": "death.cause.aging", "classification": "designed" },
+        { "minAgeYears": 85, "maxAgeYearsInclusive": 99, "annualProbability": 0.22, "causeKey": "death.cause.aging", "classification": "designed" },
+        { "minAgeYears": 100, "maxAgeYearsInclusive": 120, "annualProbability": 1.0, "causeKey": "death.cause.aging", "classification": "designed" }
+      ]
+    },
+    {
+      "id": "ambrosia",
+      "nameKey": "region.ambrosia.name",
+      "descriptionKey": "region.ambrosia.desc",
+      "classification": "canon",
+      "backgroundPopulation": 42000,
+      "monthlyEssentialCostCents": 105000,
+      "adultMonthlyEssentialCostCents": 124000,
+      "annualMortalityByAgeBand": [
+        { "minAgeYears": 0, "maxAgeYearsInclusive": 0, "annualProbability": 0.0065, "causeKey": "death.cause.infant", "classification": "designed" },
+        { "minAgeYears": 1, "maxAgeYearsInclusive": 17, "annualProbability": 0.0006, "causeKey": "death.cause.accident", "classification": "designed" },
+        { "minAgeYears": 18, "maxAgeYearsInclusive": 44, "annualProbability": 0.0023, "causeKey": "death.cause.illness", "classification": "designed" },
+        { "minAgeYears": 45, "maxAgeYearsInclusive": 64, "annualProbability": 0.0085, "causeKey": "death.cause.chronic", "classification": "designed" },
+        { "minAgeYears": 65, "maxAgeYearsInclusive": 84, "annualProbability": 0.048, "causeKey": "death.cause.aging", "classification": "designed" },
+        { "minAgeYears": 85, "maxAgeYearsInclusive": 99, "annualProbability": 0.23, "causeKey": "death.cause.aging", "classification": "designed" },
+        { "minAgeYears": 100, "maxAgeYearsInclusive": 120, "annualProbability": 1.0, "causeKey": "death.cause.aging", "classification": "designed" }
+      ]
+    },
+    {
+      "id": "grassrivers",
+      "nameKey": "region.grassrivers.name",
+      "descriptionKey": "region.grassrivers.desc",
+      "classification": "canon",
+      "backgroundPopulation": 12000,
+      "monthlyEssentialCostCents": 102000,
+      "adultMonthlyEssentialCostCents": 118000,
+      "annualMortalityByAgeBand": [
+        { "minAgeYears": 0, "maxAgeYearsInclusive": 0, "annualProbability": 0.0065, "causeKey": "death.cause.infant", "classification": "designed" },
+        { "minAgeYears": 1, "maxAgeYearsInclusive": 17, "annualProbability": 0.0007, "causeKey": "death.cause.accident", "classification": "designed" },
+        { "minAgeYears": 18, "maxAgeYearsInclusive": 44, "annualProbability": 0.0024, "causeKey": "death.cause.illness", "classification": "designed" },
+        { "minAgeYears": 45, "maxAgeYearsInclusive": 64, "annualProbability": 0.0085, "causeKey": "death.cause.chronic", "classification": "designed" },
+        { "minAgeYears": 65, "maxAgeYearsInclusive": 84, "annualProbability": 0.048, "causeKey": "death.cause.aging", "classification": "designed" },
+        { "minAgeYears": 85, "maxAgeYearsInclusive": 99, "annualProbability": 0.23, "causeKey": "death.cause.aging", "classification": "designed" },
+        { "minAgeYears": 100, "maxAgeYearsInclusive": 120, "annualProbability": 1.0, "causeKey": "death.cause.aging", "classification": "designed" }
+      ]
+    },
+    {
+      "id": "mount-kalaga",
+      "nameKey": "region.mount-kalaga.name",
+      "descriptionKey": "region.mount-kalaga.desc",
+      "classification": "canon",
+      "backgroundPopulation": 19000,
+      "monthlyEssentialCostCents": 98000,
+      "adultMonthlyEssentialCostCents": 115000,
+      "annualMortalityByAgeBand": [
+        { "minAgeYears": 0, "maxAgeYearsInclusive": 0, "annualProbability": 0.006, "causeKey": "death.cause.infant", "classification": "designed" },
+        { "minAgeYears": 1, "maxAgeYearsInclusive": 17, "annualProbability": 0.0006, "causeKey": "death.cause.accident", "classification": "designed" },
+        { "minAgeYears": 18, "maxAgeYearsInclusive": 44, "annualProbability": 0.0022, "causeKey": "death.cause.illness", "classification": "designed" },
+        { "minAgeYears": 45, "maxAgeYearsInclusive": 64, "annualProbability": 0.0082, "causeKey": "death.cause.chronic", "classification": "designed" },
+        { "minAgeYears": 65, "maxAgeYearsInclusive": 84, "annualProbability": 0.046, "causeKey": "death.cause.aging", "classification": "designed" },
+        { "minAgeYears": 85, "maxAgeYearsInclusive": 99, "annualProbability": 0.22, "causeKey": "death.cause.aging", "classification": "designed" },
+        { "minAgeYears": 100, "maxAgeYearsInclusive": 120, "annualProbability": 1.0, "causeKey": "death.cause.aging", "classification": "designed" }
+      ]
+    }
+  ],
+  "routes": [
+    { "id": "pg-to-amb", "fromRegionId": "port-gellhorn", "toRegionId": "ambrosia", "moveCostCents": 45000, "travelHours": 2.5, "classification": "designed" },
+    { "id": "amb-to-pg", "fromRegionId": "ambrosia", "toRegionId": "port-gellhorn", "moveCostCents": 45000, "travelHours": 2.5, "classification": "designed" },
+    { "id": "pg-to-vc", "fromRegionId": "port-gellhorn", "toRegionId": "vice-city", "moveCostCents": 95000, "travelHours": 4.0, "classification": "designed" },
+    { "id": "vc-to-pg", "fromRegionId": "vice-city", "toRegionId": "port-gellhorn", "moveCostCents": 95000, "travelHours": 4.0, "classification": "designed" },
+    { "id": "amb-to-vc", "fromRegionId": "ambrosia", "toRegionId": "vice-city", "moveCostCents": 75000, "travelHours": 2.5, "classification": "designed" },
+    { "id": "vc-to-amb", "fromRegionId": "vice-city", "toRegionId": "ambrosia", "moveCostCents": 75000, "travelHours": 2.5, "classification": "designed" },
+    { "id": "vc-to-keys", "fromRegionId": "vice-city", "toRegionId": "leonida-keys", "moveCostCents": 110000, "travelHours": 3.5, "classification": "designed" },
+    { "id": "keys-to-vc", "fromRegionId": "leonida-keys", "toRegionId": "vice-city", "moveCostCents": 110000, "travelHours": 3.5, "classification": "designed" },
+    { "id": "vc-to-gr", "fromRegionId": "vice-city", "toRegionId": "grassrivers", "moveCostCents": 55000, "travelHours": 1.5, "classification": "designed" },
+    { "id": "gr-to-vc", "fromRegionId": "grassrivers", "toRegionId": "vice-city", "moveCostCents": 55000, "travelHours": 1.5, "classification": "designed" },
+    { "id": "amb-to-mk", "fromRegionId": "ambrosia", "toRegionId": "mount-kalaga", "moveCostCents": 65000, "travelHours": 3.0, "classification": "designed" },
+    { "id": "mk-to-amb", "fromRegionId": "mount-kalaga", "toRegionId": "ambrosia", "moveCostCents": 65000, "travelHours": 3.0, "classification": "designed" }
+  ],
+  "organizations": [
+    {
+      "id": "org-harbor-mart",
+      "nameKey": "employer.pg.harbor-mart",
+      "regionId": "port-gellhorn",
+      "origin": "authored",
+      "capacity": 18,
+      "initialAnonymousCount": 12,
+      "classification": "designed"
+    },
+    {
+      "id": "org-bayside-garage",
+      "nameKey": "employer.pg.bayside-garage",
+      "regionId": "port-gellhorn",
+      "origin": "authored",
+      "capacity": 10,
+      "initialAnonymousCount": 6,
+      "classification": "designed"
+    },
+    {
+      "id": "org-gulf-depot",
+      "nameKey": "employer.pg.gulf-depot",
+      "regionId": "port-gellhorn",
+      "origin": "authored",
+      "capacity": 45,
+      "initialAnonymousCount": 32,
+      "classification": "designed"
+    },
+    {
+      "id": "org-ocean-view-hotel",
+      "nameKey": "employer.vc.ocean-hotel",
+      "regionId": "vice-city",
+      "origin": "authored",
+      "capacity": 60,
+      "initialAnonymousCount": 42,
+      "classification": "designed"
+    },
+    {
+      "id": "org-allied-crystal",
+      "nameKey": "employer.amb.allied-crystal",
+      "regionId": "ambrosia",
+      "origin": "canonical",
+      "capacity": 120,
+      "initialAnonymousCount": 85,
+      "classification": "canon"
+    },
+    {
+      "id": "org-keys-marina",
+      "nameKey": "employer.keys.marina",
+      "regionId": "leonida-keys",
+      "origin": "authored",
+      "capacity": 14,
+      "initialAnonymousCount": 9,
+      "classification": "designed"
+    }
+  ],
+  "authoredNpcs": [
+    {
+      "id": "char-authored-cal-hampton-indirect",
+      "name": "마르코 델가도",
+      "birthYear": 1984,
+      "birthMonth": 6,
+      "regionId": "leonida-keys",
+      "origin": "authored",
+      "preCampaignFactKey": "npc.authored.marco.fact",
+      "classification": "designed"
+    },
+    {
+      "id": "char-authored-vc-supervisor",
+      "name": "나디아 첸",
+      "birthYear": 1981,
+      "birthMonth": 11,
+      "regionId": "vice-city",
+      "origin": "authored",
+      "preCampaignFactKey": "npc.authored.nadia.fact",
+      "classification": "designed"
+    }
+  ],
+  "sharedShocks": [
+    {
+      "id": "shock.hurricane-season",
+      "kind": "hurricane",
+      "regionIds": ["port-gellhorn", "vice-city", "leonida-keys", "grassrivers"],
+      "monthlyProbability": 0.008,
+      "householdCostDeltaCents": 35000,
+      "demandDelta": -0.1,
+      "classification": "designed"
+    },
+    {
+      "id": "shock.regional-recession",
+      "kind": "recession",
+      "regionIds": ["port-gellhorn", "ambrosia", "vice-city"],
+      "monthlyProbability": 0.006,
+      "householdCostDeltaCents": 15000,
+      "demandDelta": -0.15,
+      "classification": "designed"
+    },
+    {
+      "id": "shock.tourism-boom",
+      "kind": "tourism-boom",
+      "regionIds": ["vice-city", "leonida-keys", "mount-kalaga"],
+      "monthlyProbability": 0.01,
+      "householdCostDeltaCents": 0,
+      "demandDelta": 0.12,
+      "classification": "designed"
     }
   ],
   "birthStrata": [
     {
       "id": "pg-single-parent-service",
-      "weight": 0.45,
+      "weight": 0.4,
       "originKind": "family",
       "regionId": "port-gellhorn",
       "familySize": 3,
@@ -46,7 +260,7 @@
     },
     {
       "id": "pg-two-adult-seasonal-zero-cash",
-      "weight": 0.35,
+      "weight": 0.3,
       "originKind": "family",
       "regionId": "port-gellhorn",
       "familySize": 4,
@@ -60,18 +274,33 @@
       "classification": "designed"
     },
     {
-      "id": "pg-deep-poverty-zero-income",
-      "weight": 0.1,
+      "id": "vc-service-family",
+      "weight": 0.15,
       "originKind": "family",
-      "regionId": "port-gellhorn",
-      "familySize": 2,
+      "regionId": "vice-city",
+      "familySize": 3,
       "guardianCount": 1,
       "siblingCountMin": 0,
-      "siblingCountMax": 0,
+      "siblingCountMax": 1,
       "housingTypeKey": "housing.shared.room",
-      "annualIncomeRatioToFpg": 0.0,
-      "guardianMonthlyIncomeCents": 0,
-      "initialHouseholdCashCents": 5000,
+      "annualIncomeRatioToFpg": 0.82,
+      "guardianMonthlyIncomeCents": 155000,
+      "initialHouseholdCashCents": 35000,
+      "classification": "designed"
+    },
+    {
+      "id": "amb-agri-family",
+      "weight": 0.05,
+      "originKind": "family",
+      "regionId": "ambrosia",
+      "familySize": 4,
+      "guardianCount": 2,
+      "siblingCountMin": 1,
+      "siblingCountMax": 2,
+      "housingTypeKey": "housing.rental.small",
+      "annualIncomeRatioToFpg": 0.65,
+      "guardianMonthlyIncomeCents": 106000,
+      "initialHouseholdCashCents": 22000,
       "classification": "designed"
     },
     {
@@ -99,6 +328,7 @@
       "id": "port-part-time",
       "titleKey": "occupation.port-part-time",
       "employerNameKey": "employer.pg.harbor-mart",
+      "employerOrgId": "org-harbor-mart",
       "monthlyWageCents": 145000,
       "classification": "designed"
     },
@@ -106,6 +336,7 @@
       "id": "port-retail-clerk",
       "titleKey": "occupation.port-retail-clerk",
       "employerNameKey": "employer.pg.harbor-mart",
+      "employerOrgId": "org-harbor-mart",
       "monthlyWageCents": 185000,
       "requiredSkill": { "skillId": "retail", "level": 0.04 },
       "classification": "designed"
@@ -114,6 +345,7 @@
       "id": "port-mechanic-apprentice",
       "titleKey": "occupation.port-mechanic-apprentice",
       "employerNameKey": "employer.pg.bayside-garage",
+      "employerOrgId": "org-bayside-garage",
       "monthlyWageCents": 225000,
       "requiredSkill": { "skillId": "mechanics", "level": 0.12 },
       "classification": "designed"
@@ -122,6 +354,7 @@
       "id": "port-certified-mechanic",
       "titleKey": "occupation.port-certified-mechanic",
       "employerNameKey": "employer.pg.bayside-garage",
+      "employerOrgId": "org-bayside-garage",
       "monthlyWageCents": 310000,
       "requiredCredential": "cred.auto-tech",
       "classification": "designed"
@@ -130,6 +363,7 @@
       "id": "port-account-clerk",
       "titleKey": "occupation.port-account-clerk",
       "employerNameKey": "employer.pg.gulf-depot",
+      "employerOrgId": "org-gulf-depot",
       "monthlyWageCents": 285000,
       "requiredCredential": "cred.office-admin",
       "barredByLegalRecord": true,
@@ -139,8 +373,26 @@
       "id": "port-shift-lead",
       "titleKey": "occupation.port-shift-lead",
       "employerNameKey": "employer.pg.gulf-depot",
+      "employerOrgId": "org-gulf-depot",
       "monthlyWageCents": 245000,
       "requiredSkill": { "skillId": "mechanics", "level": 0.08 },
+      "classification": "designed"
+    },
+    {
+      "id": "vc-hospitality-staff",
+      "titleKey": "occupation.vc-hospitality-staff",
+      "employerNameKey": "employer.vc.ocean-hotel",
+      "employerOrgId": "org-ocean-view-hotel",
+      "monthlyWageCents": 265000,
+      "requiredSkill": { "skillId": "retail", "level": 0.05 },
+      "classification": "designed"
+    },
+    {
+      "id": "amb-mill-operator",
+      "titleKey": "occupation.amb-mill-operator",
+      "employerNameKey": "employer.amb.allied-crystal",
+      "employerOrgId": "org-allied-crystal",
+      "monthlyWageCents": 215000,
       "classification": "designed"
     }
   ],
@@ -530,6 +782,7 @@
               "grantEmployment": {
                 "occupationId": "port-mechanic-apprentice",
                 "employerNameKey": "employer.pg.bayside-garage",
+                "employerOrgId": "org-bayside-garage",
                 "monthlyWageCents": 225000
               }
             },
@@ -626,6 +879,7 @@
               "grantEmployment": {
                 "occupationId": "port-retail-clerk",
                 "employerNameKey": "employer.pg.harbor-mart",
+                "employerOrgId": "org-harbor-mart",
                 "monthlyWageCents": 185000
               }
             },
@@ -639,6 +893,7 @@
               "grantEmployment": {
                 "occupationId": "port-part-time",
                 "employerNameKey": "employer.pg.harbor-mart",
+                "employerOrgId": "org-harbor-mart",
                 "monthlyWageCents": 145000
               }
             }
@@ -652,6 +907,106 @@
               "id": "kept-searching",
               "weight": 1.0,
               "outcomeKey": "encounter.pg.adult.first-shift-offer.outcome.kept-searching",
+              "cashDeltaCents": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vc.adult.hospitality-opening",
+      "scope": "regional",
+      "regionIds": ["vice-city"],
+      "minAgeMonths": 216,
+      "maxAgeMonthsInclusive": 480,
+      "monthlyProbability": 0.14,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.vc.adult.hospitality-opening.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "apply-ocean-hotel",
+          "labelKey": "encounter.vc.adult.hospitality-opening.choice.apply-ocean-hotel",
+          "outcomes": [
+            {
+              "id": "hotel-hired",
+              "weight": 0.75,
+              "outcomeKey": "encounter.vc.adult.hospitality-opening.outcome.hotel-hired",
+              "cashDeltaCents": 40000,
+              "cashScope": "personal",
+              "grantEmployment": {
+                "occupationId": "vc-hospitality-staff",
+                "employerNameKey": "employer.vc.ocean-hotel",
+                "employerOrgId": "org-ocean-view-hotel",
+                "monthlyWageCents": 265000
+              }
+            },
+            {
+              "id": "hotel-passed",
+              "weight": 0.25,
+              "outcomeKey": "encounter.vc.adult.hospitality-opening.outcome.hotel-passed",
+              "cashDeltaCents": 0
+            }
+          ]
+        },
+        {
+          "id": "skip-hotel",
+          "labelKey": "encounter.vc.adult.hospitality-opening.choice.skip-hotel",
+          "outcomes": [
+            {
+              "id": "kept-current",
+              "weight": 1.0,
+              "outcomeKey": "encounter.vc.adult.hospitality-opening.outcome.kept-current",
+              "cashDeltaCents": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "amb.adult.sugar-mill-shift",
+      "scope": "regional",
+      "regionIds": ["ambrosia"],
+      "minAgeMonths": 216,
+      "maxAgeMonthsInclusive": 540,
+      "monthlyProbability": 0.15,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.amb.adult.sugar-mill-shift.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "join-allied-crystal",
+          "labelKey": "encounter.amb.adult.sugar-mill-shift.choice.join-allied-crystal",
+          "outcomes": [
+            {
+              "id": "mill-hired",
+              "weight": 0.85,
+              "outcomeKey": "encounter.amb.adult.sugar-mill-shift.outcome.mill-hired",
+              "cashDeltaCents": 35000,
+              "cashScope": "personal",
+              "grantEmployment": {
+                "occupationId": "amb-mill-operator",
+                "employerNameKey": "employer.amb.allied-crystal",
+                "employerOrgId": "org-allied-crystal",
+                "monthlyWageCents": 215000
+              }
+            },
+            {
+              "id": "mill-waitlist",
+              "weight": 0.15,
+              "outcomeKey": "encounter.amb.adult.sugar-mill-shift.outcome.mill-waitlist",
+              "cashDeltaCents": 0
+            }
+          ]
+        },
+        {
+          "id": "skip-mill",
+          "labelKey": "encounter.amb.adult.sugar-mill-shift.choice.skip-mill",
+          "outcomes": [
+            {
+              "id": "kept-local",
+              "weight": 1.0,
+              "outcomeKey": "encounter.amb.adult.sugar-mill-shift.outcome.kept-local",
               "cashDeltaCents": 0
             }
           ]
@@ -903,6 +1258,7 @@
               "grantEmployment": {
                 "occupationId": "port-shift-lead",
                 "employerNameKey": "employer.pg.gulf-depot",
+                "employerOrgId": "org-gulf-depot",
                 "monthlyWageCents": 245000
               }
             },

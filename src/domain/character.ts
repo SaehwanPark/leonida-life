@@ -32,6 +32,7 @@ export type EmploymentStatus =
       kind: "employed";
       occupationId: string;
       employerNameKey: string;
+      employerOrgId?: string;
       monthlyWageCents: Cents;
       startedMonth: MonthIndex;
     }>
@@ -114,7 +115,7 @@ export type CharacterAttributes = Readonly<{
   creativity: number;
 }>;
 
-export type RelationshipKind = "parent" | "guardian" | "sibling" | "friend" | "mentor";
+export type RelationshipKind = "parent" | "guardian" | "sibling" | "friend" | "mentor" | "acquaintance";
 
 export type Relationship = Readonly<{
   id: string;
@@ -132,6 +133,7 @@ export type Character = Readonly<{
   birthMonth: MonthIndex;
   origin: Origin;
   resolution: Resolution;
+  lastUpdatedMonth: MonthIndex;
   survival: SurvivalState;
   regionId: RegionId;
   householdId: HouseholdId;

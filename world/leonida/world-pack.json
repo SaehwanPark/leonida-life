@@ -1,6 +1,6 @@
 {
-  "id": "leonida-m1-port-gellhorn",
-  "version": "0.1.0-m1",
+  "id": "leonida-m2-childhood-household",
+  "version": "0.2.0-m2",
   "baseBirthYear": 2008,
   "baseBirthMonth": 3,
   "fpgGuidelines": {
@@ -179,6 +179,97 @@
       ]
     },
     {
+      "id": "pg.childhood.school-mentor",
+      "scope": "personal",
+      "minAgeMonths": 96,
+      "maxAgeMonthsInclusive": 156,
+      "monthlyProbability": 0.14,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.pg.childhood.school-mentor.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "ask-mechanic-miguel",
+          "labelKey": "encounter.pg.childhood.school-mentor.choice.ask-mechanic-miguel",
+          "outcomes": [
+            {
+              "id": "met-miguel",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.childhood.school-mentor.outcome.met-miguel",
+              "cashDeltaCents": 0,
+              "skillDelta": { "skillId": "mechanics", "amount": 0.05 },
+              "introduceMentor": {
+                "mentorId": "char-mentor-miguel",
+                "name": "미겔 산토스",
+                "skillFocus": "mechanics"
+              }
+            }
+          ]
+        },
+        {
+          "id": "ask-teacher-elena",
+          "labelKey": "encounter.pg.childhood.school-mentor.choice.ask-teacher-elena",
+          "outcomes": [
+            {
+              "id": "met-elena",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.childhood.school-mentor.outcome.met-elena",
+              "cashDeltaCents": 0,
+              "skillDelta": { "skillId": "literacy", "amount": 0.05 },
+              "introduceMentor": {
+                "mentorId": "char-mentor-elena",
+                "name": "엘레나 고메즈",
+                "skillFocus": "literacy"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pg.childhood.guardian-layoff-shock",
+      "scope": "household",
+      "minAgeMonths": 84,
+      "maxAgeMonthsInclusive": 191,
+      "monthlyProbability": 0.05,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.pg.childhood.guardian-layoff-shock.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "pitch-in-home",
+          "labelKey": "encounter.pg.childhood.guardian-layoff-shock.choice.pitch-in-home",
+          "outcomes": [
+            {
+              "id": "tight-budget",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.childhood.guardian-layoff-shock.outcome.tight-budget",
+              "cashDeltaCents": 0,
+              "householdIncomeDeltaCents": -20000,
+              "attributeDelta": { "selfRegulation": 0.04 }
+            }
+          ]
+        },
+        {
+          "id": "stay-with-relative",
+          "labelKey": "encounter.pg.childhood.guardian-layoff-shock.choice.stay-with-relative",
+          "outcomes": [
+            {
+              "id": "kinship-care-move",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.childhood.guardian-layoff-shock.outcome.kinship-care-move",
+              "cashDeltaCents": 0,
+              "carePlacementChange": {
+                "careType": "kinship",
+                "monthlySupportCents": 118000,
+                "housingTypeKey": "housing.kinship.home"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "pg.early-teen.family-chores",
       "scope": "household",
       "minAgeMonths": 144,
@@ -211,6 +302,86 @@
               "outcomeKey": "encounter.pg.early-teen.family-chores.outcome.new-connections",
               "cashDeltaCents": 0,
               "attributeDelta": { "social": 0.06 }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pg.teen.mentored-workshop",
+      "scope": "personal",
+      "minAgeMonths": 168,
+      "maxAgeMonthsInclusive": 215,
+      "monthlyProbability": 0.25,
+      "repeat": "once-per-character",
+      "requiredSkill": { "skillId": "mechanics", "level": 0.08 },
+      "narrativeKey": "encounter.pg.teen.mentored-workshop.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "practice-engines",
+          "labelKey": "encounter.pg.teen.mentored-workshop.choice.practice-engines",
+          "outcomes": [
+            {
+              "id": "solid-foundation",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.teen.mentored-workshop.outcome.solid-foundation",
+              "cashDeltaCents": 15000,
+              "cashScope": "personal",
+              "skillDelta": { "skillId": "mechanics", "amount": 0.08 },
+              "attributeDelta": { "practical": 0.05 }
+            }
+          ]
+        },
+        {
+          "id": "step-back",
+          "labelKey": "encounter.pg.teen.mentored-workshop.choice.step-back",
+          "outcomes": [
+            {
+              "id": "saved-energy",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.teen.mentored-workshop.outcome.saved-energy",
+              "cashDeltaCents": 0,
+              "attributeDelta": { "selfRegulation": 0.03 }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pg.teen.scholarship-prep",
+      "scope": "personal",
+      "minAgeMonths": 168,
+      "maxAgeMonthsInclusive": 215,
+      "monthlyProbability": 0.25,
+      "repeat": "once-per-character",
+      "requiredSkill": { "skillId": "literacy", "level": 0.08 },
+      "narrativeKey": "encounter.pg.teen.scholarship-prep.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "prepare-essay",
+          "labelKey": "encounter.pg.teen.scholarship-prep.choice.prepare-essay",
+          "outcomes": [
+            {
+              "id": "strong-application",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.teen.scholarship-prep.outcome.strong-application",
+              "cashDeltaCents": 0,
+              "skillDelta": { "skillId": "literacy", "amount": 0.08 },
+              "attributeDelta": { "problemSolving": 0.05 }
+            }
+          ]
+        },
+        {
+          "id": "skip-program",
+          "labelKey": "encounter.pg.teen.scholarship-prep.choice.skip-program",
+          "outcomes": [
+            {
+              "id": "kept-free-time",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.teen.scholarship-prep.outcome.kept-free-time",
+              "cashDeltaCents": 0
             }
           ]
         }
@@ -257,12 +428,109 @@
       ]
     },
     {
+      "id": "pg.adult.apprenticeship-offer",
+      "scope": "personal",
+      "minAgeMonths": 216,
+      "maxAgeMonthsInclusive": 299,
+      "monthlyProbability": 0.25,
+      "repeat": "once-per-character",
+      "requiredSkill": { "skillId": "mechanics", "level": 0.14 },
+      "narrativeKey": "encounter.pg.adult.apprenticeship-offer.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "apply-apprenticeship",
+          "labelKey": "encounter.pg.adult.apprenticeship-offer.choice.apply-apprenticeship",
+          "outcomes": [
+            {
+              "id": "apprentice-hired",
+              "weight": 0.7,
+              "outcomeKey": "encounter.pg.adult.apprenticeship-offer.outcome.apprentice-hired",
+              "cashDeltaCents": 50000,
+              "cashScope": "personal",
+              "grantEmployment": {
+                "occupationId": "port-mechanic-apprentice",
+                "employerNameKey": "employer.pg.bayside-garage",
+                "monthlyWageCents": 225000
+              }
+            },
+            {
+              "id": "apprentice-waitlisted",
+              "weight": 0.3,
+              "outcomeKey": "encounter.pg.adult.apprenticeship-offer.outcome.apprentice-waitlisted",
+              "cashDeltaCents": 0,
+              "skillDelta": { "skillId": "mechanics", "amount": 0.03 }
+            }
+          ]
+        },
+        {
+          "id": "decline-apprenticeship",
+          "labelKey": "encounter.pg.adult.apprenticeship-offer.choice.decline-apprenticeship",
+          "outcomes": [
+            {
+              "id": "declined-path",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.apprenticeship-offer.outcome.declined-path",
+              "cashDeltaCents": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pg.adult.college-grant-offer",
+      "scope": "personal",
+      "minAgeMonths": 216,
+      "maxAgeMonthsInclusive": 288,
+      "monthlyProbability": 0.25,
+      "repeat": "once-per-character",
+      "requiredSkill": { "skillId": "literacy", "level": 0.14 },
+      "narrativeKey": "encounter.pg.adult.college-grant-offer.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "enroll-community-college",
+          "labelKey": "encounter.pg.adult.college-grant-offer.choice.enroll-community-college",
+          "outcomes": [
+            {
+              "id": "grant-approved",
+              "weight": 0.75,
+              "outcomeKey": "encounter.pg.adult.college-grant-offer.outcome.grant-approved",
+              "cashDeltaCents": 60000,
+              "cashScope": "personal",
+              "skillDelta": { "skillId": "literacy", "amount": 0.08 },
+              "attributeDelta": { "problemSolving": 0.05 }
+            },
+            {
+              "id": "grant-waitlisted",
+              "weight": 0.25,
+              "outcomeKey": "encounter.pg.adult.college-grant-offer.outcome.grant-waitlisted",
+              "cashDeltaCents": 0
+            }
+          ]
+        },
+        {
+          "id": "skip-college",
+          "labelKey": "encounter.pg.adult.college-grant-offer.choice.skip-college",
+          "outcomes": [
+            {
+              "id": "work-first",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.college-grant-offer.outcome.work-first",
+              "cashDeltaCents": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "pg.adult.first-shift-offer",
       "scope": "personal",
       "minAgeMonths": 216,
       "maxAgeMonthsInclusive": 275,
       "monthlyProbability": 0.45,
       "repeat": "once-per-character",
+      "requiresUnemployed": true,
       "narrativeKey": "encounter.pg.adult.first-shift-offer.body",
       "classification": "designed",
       "choices": [

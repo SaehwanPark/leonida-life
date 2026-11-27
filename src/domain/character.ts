@@ -35,6 +35,14 @@ export type EmploymentStatus =
       monthlyPensionCents: Cents;
     }>;
 
+export type CarePlacement =
+  | Readonly<{ kind: "family" }>
+  | Readonly<{
+      kind: "out-of-home-care";
+      careType: CareType;
+      enteredMonth: MonthIndex;
+    }>;
+
 export type BirthContext =
   | Readonly<{
       kind: "family";
@@ -77,6 +85,7 @@ export type Relationship = Readonly<{
   kind: RelationshipKind;
   closeness: number;
   trust: number;
+  lastInteractionMonth: MonthIndex;
 }>;
 
 export type Character = Readonly<{
@@ -89,6 +98,7 @@ export type Character = Readonly<{
   regionId: RegionId;
   householdId: HouseholdId;
   birthContext: BirthContext;
+  carePlacement: CarePlacement;
   educationStage: EducationStage;
   employment: EmploymentStatus;
   cashCents: Cents;

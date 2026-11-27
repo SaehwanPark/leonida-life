@@ -34,6 +34,8 @@ export const REQUIRED_UI_KEYS = [
   "relationship.sibling",
   "relationship.friend",
   "relationship.mentor",
+  "carePlacement.family",
+  "carePlacement.out-of-home-care",
   "birth.family.log",
   "birth.care.log",
   "care.type.foster",
@@ -47,6 +49,11 @@ export const REQUIRED_UI_KEYS = [
   "arrears.paid.log",
   "arrears.scope.household",
   "arrears.scope.personal",
+  "household.shock.guardian-job-loss",
+  "household.shock.guardian-rehired",
+  "household.shock.rent-increase",
+  "carePlacement.changed.log",
+  "mentor.met.log",
   "employment.hired.log",
   "employment.retired.log",
   "employment.searchFailed.log",
@@ -56,6 +63,15 @@ export const REQUIRED_UI_KEYS = [
   "policy.changed.log",
   "policy.balanced",
   "policy.frugal",
+  "activity.balanced",
+  "activity.study",
+  "activity.workshop",
+  "activity.social",
+  "activity.household-help",
+  "skill.mechanics",
+  "skill.literacy",
+  "skill.retail",
+  "skill.caregiving",
   "encounter.choiceLocked.cash",
   "encounter.choiceLocked.skill",
   "ui.tab.log",
@@ -79,7 +95,9 @@ export const REQUIRED_UI_KEYS = [
   "ui.educationLabel",
   "ui.employmentLabel",
   "ui.housingLabel",
+  "ui.carePlacementLabel",
   "ui.policyLabel",
+  "ui.activityFocusLabel",
   "ui.lifeLogTitle",
   "ui.currentActionTitle",
   "ui.awaitingChoiceHint",
@@ -171,6 +189,13 @@ export function validateWorldAndCatalog(
           const occKey = `occupation.${outcome.grantEmployment.occupationId}`;
           if (!(occKey in catalog)) {
             throw new Error(`Missing Korean key for occupation: ${occKey}`);
+          }
+        }
+        if (outcome.carePlacementChange !== undefined) {
+          if (!(outcome.carePlacementChange.housingTypeKey in catalog)) {
+            throw new Error(
+              `Missing Korean key for care placement housing: ${outcome.carePlacementChange.housingTypeKey}`
+            );
           }
         }
       }

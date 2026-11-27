@@ -356,6 +356,52 @@ describe("Simulation engine contracts (M1)", () => {
     expect(directResolve).toEqual(restoredResolve);
   });
 
+  it("LIFE-05: identical start with different childhood activities diverges skills and 18yo opportunities without guaranteeing jobs", () => {
+    const runPath = (activityFocus: "study" | "workshop") => {
+      let state = initialize("life-05-same-origin", world);
+      const setRes = step(
+        state,
+        { kind: "set-policy", policy: { savingsFocus: "balanced", activityFocus } },
+        world
+      );
+      if (setRes.kind === "accepted") {
+        state = setRes.transition.state;
+      }
+      return advanceToAgeMonths(state, 216);
+    };
+
+    const studyAdult = runPath("study");
+    const workshopAdult = runPath("workshop");
+    const studyPlayer = studyAdult.characters[studyAdult.playerId];
+    const workshopPlayer = workshopAdult.characters[workshopAdult.playerId];
+
+    expect(studyPlayer).toBeDefined();
+    expect(workshopPlayer).toBeDefined();
+    if (studyPlayer === undefined || workshopPlayer === undefined) {
+      return;
+    }
+
+    expect(studyPlayer.skills["literacy"] ?? 0).toBeGreaterThan(
+      workshopPlayer.skills["literacy"] ?? 0
+    );
+    expect(workshopPlayer.skills["mechanics"] ?? 0).toBeGreaterThan(
+      studyPlayer.skills["mechanics"] ?? 0
+    );
+
+    const studyAdulthoodEv = studyAdult.lifeLog.find((e) => e.kind === "adulthood-reached");
+    const workshopAdulthoodEv = workshopAdult.lifeLog.find((e) => e.kind === "adulthood-reached");
+    if (
+      studyAdulthoodEv?.kind === "adulthood-reached" &&
+      workshopAdulthoodEv?.kind === "adulthood-reached"
+    ) {
+      expect(studyAdulthoodEv.unlockedOpportunities).toContain("academic-track");
+      expect(workshopAdulthoodEv.unlockedOpportunities).toContain("apprenticeship");
+    }
+
+    // Apprenticeship or job is not guaranteed at 18
+    expect(workshopPlayer.employment.kind).toBe("unemployed");
+  });
+
   it("END-01 & DET-01: terminal state blocks advance and matches headless CLI deterministically", () => {
     fc.assert(
       fc.property(
@@ -371,7 +417,7 @@ describe("Simulation engine contracts (M1)", () => {
 
           const postDeathPolicy = step(
             cliRunA,
-            { kind: "set-policy", policy: { savingsFocus: "frugal" } },
+            { kind: "set-policy", policy: { savingsFocus: "frugal", activityFocus: "balanced" } },
             world
           );
           expect(postDeathPolicy).toEqual({ kind: "rejected", reason: "ended" });

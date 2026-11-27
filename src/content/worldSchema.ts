@@ -7,6 +7,19 @@ export const EvidenceClassificationSchema = z.enum([
   "designed"
 ]);
 
+export const RelationshipKindSchema = z.enum([
+  "parent",
+  "guardian",
+  "sibling",
+  "friend",
+  "mentor",
+  "acquaintance",
+  "partner",
+  "spouse",
+  "child",
+  "coworker"
+]);
+
 export const AgeMortalityBandSchema = z
   .object({
     minAgeYears: z.number().int().min(0).max(120),
@@ -212,6 +225,17 @@ export const EncounterOutcomeDefinitionSchema = z.object({
     .optional(),
   setEducationStage: z
     .enum(["none", "preschool", "elementary", "middle", "high", "graduated", "left-early"])
+    .optional(),
+  relationshipEffect: z
+    .object({
+      createKind: z.enum(["friend", "partner", "acquaintance"]).optional(),
+      newRelationshipKind: RelationshipKindSchema.optional(),
+      closenessDelta: z.number().min(-1).max(1).optional(),
+      trustDelta: z.number().min(-1).max(1).optional(),
+      targetCashDeltaCents: z.number().int().optional(),
+      formJointHousehold: z.boolean().optional(),
+      haveChild: z.boolean().optional()
+    })
     .optional()
 });
 
@@ -245,6 +269,7 @@ export const EncounterDefinitionSchema = z
       })
       .optional(),
     requiredMentor: z.boolean().optional(),
+    requiredLivingRelationshipKind: RelationshipKindSchema.optional(),
     requiresUnemployed: z.boolean().optional(),
     requiresLegalRecord: z.boolean().optional(),
     narrativeKey: z.string().min(1),

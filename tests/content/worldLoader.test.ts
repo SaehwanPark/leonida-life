@@ -73,7 +73,8 @@ describe("World pack & Korean localization validation (LANG-01)", () => {
       { kind: "choice-resolved", month: m, encounterId: asEncounterId("pg.toddler.curiosity"), instanceId: asEncounterInstanceId("enc-1"), choiceId: asChoiceId("explore-yard"), outcomeKey: "encounter.pg.toddler.curiosity.outcome.curious-steps", cashDeltaCents: asCents(0) },
       { kind: "policy-changed", month: m, savingsFocus: "frugal", activityFocus: "study", careerFocus: "auto-job-search" },
       { kind: "died", month: m, ageMonths: 800, causeKey: "death.cause.aging" },
-      { kind: "npc-died", month: m, characterId: asCharacterId("char-guardian-1"), name: "엘레나 고메즈", causeKey: "death.cause.chronic" }
+      { kind: "npc-died", month: m, characterId: asCharacterId("char-guardian-1"), name: "엘레나 고메즈", causeKey: "death.cause.chronic" },
+      { kind: "relationship-updated", month: m, targetId: asCharacterId("char-partner-1"), targetName: "마르코 로페즈", relationshipKind: "spouse" }
     ];
 
     for (const ev of sampleEvents) {

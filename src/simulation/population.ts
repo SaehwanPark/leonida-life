@@ -1,12 +1,13 @@
 import type { LoadedWorld } from "../content/worldLoader.js";
 import type { Character } from "../domain/character.js";
 import type { Organization, RegionState, SharedShockRecord } from "../domain/world.js";
-import { asCents, deriveAgeMonths, deriveAgeYears, type MonthIndex } from "../domain/types.js";
+import { asCents, clampUnit, deriveAgeMonths, deriveAgeYears, type MonthIndex } from "../domain/types.js";
 import { deriveEducationStageForAge } from "./development.js";
 import {
   DEFAULT_RETIREMENT_PENSION_CENTS,
   applyBudgetSettlement,
-  calculateCountableMonthlyIncomeCents
+  calculateCountableMonthlyIncomeCents,
+  selectEligibleOccupations
 } from "./economy.js";
 import { annualToMonthlyProbability, sampleBernoulli, type Pcg32State } from "./prng.js";
 
@@ -153,7 +154,9 @@ export function stepNpcSingleMonth(
   rng: Pcg32State,
   organizations: Readonly<Record<string, Organization>> = {},
   sharedShockCostDeltaCents: number = 0,
-  settleIndependentFinances: boolean = true
+  settleIndependentFinances: boolean = true,
+  regionDemandIndex: number = 1.0,
+  allowEmploymentSearch: boolean = settleIndependentFinances
 ): NpcMonthlyStepResult {
   if (npc.survival.kind === "deceased") {
     return {
@@ -168,6 +171,7 @@ export function stepNpcSingleMonth(
 
   let nextOrgs = organizations;
   let updatedNpc = npc;
+  let nextRng = rng;
   const ageMonths = deriveAgeMonths(npc.birthMonth, monthIdx);
   const ageYears = deriveAgeYears(npc.birthMonth, monthIdx);
   const nextEducation = deriveEducationStageForAge(npc.educationStage, ageMonths);
@@ -184,6 +188,79 @@ export function stepNpcSingleMonth(
       }
     };
     retiredThisMonth = true;
+  } else if (
+    ageYears >= 18 &&
+    ageYears < NPC_RETIREMENT_AGE_YEARS &&
+    updatedNpc.employment.kind === "unemployed" &&
+    updatedNpc.incarceratedMonthsRemaining === 0 &&
+    allowEmploymentSearch
+  ) {
+    const hireProb = clampUnit(0.06 * Math.max(0.5, regionDemandIndex));
+    const jobRoll = sampleBernoulli(nextRng, hireProb);
+    nextRng = jobRoll.next;
+    if (jobRoll.value) {
+      const regionOccs = world.pack.occupations.filter((o) => {
+        if (o.employerOrgId === undefined) {
+          return true;
+        }
+        const empOrg = nextOrgs[o.employerOrgId];
+        return (
+          empOrg !== undefined &&
+          empOrg.status === "operating" &&
+          empOrg.regionId === updatedNpc.regionId &&
+          getTotalOccupiedSlots(empOrg) < empOrg.capacity
+        );
+      });
+      const eligible = selectEligibleOccupations(regionOccs, updatedNpc);
+      const targetOcc = eligible[0];
+      if (targetOcc !== undefined) {
+        const specificOrg =
+          targetOcc.employerOrgId !== undefined ? nextOrgs[targetOcc.employerOrgId] : undefined;
+        const candidateOrgId =
+          specificOrg !== undefined
+            ? specificOrg.id
+            : Object.keys(nextOrgs)
+                .sort()
+                .find((oid) => {
+                  const o = nextOrgs[oid];
+                  return (
+                    o !== undefined &&
+                    o.status === "operating" &&
+                    o.regionId === updatedNpc.regionId &&
+                    getTotalOccupiedSlots(o) < o.capacity
+                  );
+                });
+        const targetOrg = candidateOrgId !== undefined ? nextOrgs[candidateOrgId] : undefined;
+        if (targetOrg !== undefined) {
+          const hireRes = hireEmployeeIntoOrganization(targetOrg, updatedNpc.id);
+          if (hireRes.ok) {
+            nextOrgs = { ...nextOrgs, [targetOrg.id]: hireRes.organization };
+            updatedNpc = {
+              ...updatedNpc,
+              employment: {
+                kind: "employed",
+                occupationId: targetOcc.id,
+                employerNameKey: targetOrg.nameKey,
+                employerOrgId: targetOrg.id,
+                monthlyWageCents: asCents(targetOcc.monthlyWageCents),
+                startedMonth: monthIdx
+              }
+            };
+          }
+        } else if (targetOcc.employerOrgId === undefined) {
+          updatedNpc = {
+            ...updatedNpc,
+            employment: {
+              kind: "employed",
+              occupationId: targetOcc.id,
+              employerNameKey: targetOcc.employerNameKey,
+              monthlyWageCents: asCents(targetOcc.monthlyWageCents),
+              startedMonth: monthIdx
+            }
+          };
+        }
+      }
+    }
   }
 
   const region = world.regionsById.get(updatedNpc.regionId);
@@ -204,7 +281,6 @@ export function stepNpcSingleMonth(
     };
   }
 
-  let nextRng = rng;
   const band =
     region?.annualMortalityByAgeBand.find(
       (b) => ageYears >= b.minAgeYears && ageYears <= b.maxAgeYearsInclusive

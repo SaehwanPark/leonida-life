@@ -322,6 +322,14 @@ export function formatDomainEvent(
         cause: causeLabel
       })}`;
     }
+    case "relationship-updated": {
+      const kindLabel = formatText(world.catalog, `relationship.${event.relationshipKind}`);
+      return `[${dateLabel}] ${formatText(world.catalog, "relationship.updated.log", {
+        targetName: event.targetName,
+        kind: kindLabel,
+        kindParticle: selectParticle(kindLabel, "으로/로")
+      })}`;
+    }
   }
 }
 

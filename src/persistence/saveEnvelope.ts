@@ -143,7 +143,18 @@ const RelationshipSchema = z.object({
   id: z.string().min(1),
   fromId: z.string().min(1),
   toId: z.string().min(1),
-  kind: z.enum(["parent", "guardian", "sibling", "friend", "mentor", "acquaintance"]),
+  kind: z.enum([
+    "parent",
+    "guardian",
+    "sibling",
+    "friend",
+    "mentor",
+    "acquaintance",
+    "partner",
+    "spouse",
+    "child",
+    "coworker"
+  ]),
   closeness: z.number().min(0).max(1),
   trust: z.number().min(0).max(1),
   lastInteractionMonth: z.number().int().nonnegative().default(0)
@@ -433,6 +444,24 @@ const DomainEventSchema = z.discriminatedUnion("kind", [
     characterId: z.string().min(1),
     name: z.string().min(1),
     causeKey: z.string().min(1)
+  }),
+  z.object({
+    kind: z.literal("relationship-updated"),
+    month: z.number().int().nonnegative(),
+    targetId: z.string().min(1),
+    targetName: z.string().min(1),
+    relationshipKind: z.enum([
+      "parent",
+      "guardian",
+      "sibling",
+      "friend",
+      "mentor",
+      "acquaintance",
+      "partner",
+      "spouse",
+      "child",
+      "coworker"
+    ])
   })
 ]);
 
@@ -832,6 +861,14 @@ function toDomainEvent(raw: z.infer<typeof DomainEventSchema>): DomainEvent {
         characterId: asCharacterId(raw.characterId),
         name: raw.name,
         causeKey: raw.causeKey
+      };
+    case "relationship-updated":
+      return {
+        kind: "relationship-updated",
+        month: asMonthIndex(raw.month),
+        targetId: asCharacterId(raw.targetId),
+        targetName: raw.targetName,
+        relationshipKind: raw.relationshipKind
       };
   }
 }

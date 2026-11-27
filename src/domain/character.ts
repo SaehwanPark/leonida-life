@@ -125,7 +125,17 @@ export type CharacterAttributes = Readonly<{
   creativity: number;
 }>;
 
-export type RelationshipKind = "parent" | "guardian" | "sibling" | "friend" | "mentor" | "acquaintance";
+export type RelationshipKind =
+  | "parent"
+  | "guardian"
+  | "sibling"
+  | "friend"
+  | "mentor"
+  | "acquaintance"
+  | "partner"
+  | "spouse"
+  | "child"
+  | "coworker";
 
 export type Relationship = Readonly<{
   id: string;

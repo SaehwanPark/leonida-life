@@ -19,7 +19,7 @@ GTA VI의 리오나이다를 배경으로, 통계 기반 인생 시뮬레이터�
 
 ## 개발 상태
 
-**초기 구현 진행 중 (`0.5.0`, M5 실증적 보정 및 연구 파이프라인 완료).** 오프라인 Python(`uv`, Polars, NumPy/SciPy) 출처 매니페스트 및 보정 산출물(`world/leonida/empirical-calibration.json`)을 생성하고, 헤드리스 시뮬레이션 실험실(`npm run calibrate`)로 출생 적격성·수명 기대값·정책 분기 및 처리량을 검증한다.
+**출시 준비 완료 (`0.6.0`, M0~M6 완료).** 리오나이다 6개 지역, 출생(HHS FPG 미만 가정 또는 가정 외 보호), 한계효용 체감 발달, 가구 경제·보호 전환, 직업·훈련·주거·부채·공적 안전망·창업·추상화된 범죄 위험, 혼합 해상도 모집단·조직·휴면 NPC·공유 충격, 오프라인 Python(`uv`) 실증 보정 파이프라인, 한국어 우선 UI 및 Playwright E2E 검증을 포함한다. 공개 정식 릴리즈(`1.0.0`) 및 제3자 세계관 팩 공개 배포 여부는 [버전 관리 정책](docs/VERSIONING.md) 및 권리 검토에 따라 관리자가 결정한다.
 
 주요 명령:
 
@@ -29,10 +29,12 @@ GTA VI의 리오나이다를 배경으로, 통계 기반 인생 시뮬레이터�
 - `npm run typecheck` — TypeScript strict 검사
 - `npm run validate:world` — World Pack, 보정 산출물 및 한국어 카탈로그 검증
 - `npm test` — Vitest 단위·속성·통합 테스트 실행
+- `npm run test:e2e` — Playwright 브라우저 E2E(키보드 전용 완주·세이브 복원·반응형·한국어) 실행
 - `npm run simulate -- --seed <시드>` — 헤드리스 생애 시뮬레이션 CLI 실행
 - `npm run calibrate -- --count 200 --check` — 홀드아웃 시드 코호트 보정 및 정책 비교 검증
+- `cd research && uv run pytest && uv run python pipelines/build_calibration.py` — 오프라인 실증 보정 파이프라인 실행
 
-구현 기술스택: TypeScript(strict), React, Vite, CSS Modules, Zod, IndexedDB, Vitest, fast-check. Python(uv, Polars, NumPy/SciPy)은 `research/` 오프라인 데이터 연구와 모델 보정에 활용한다.
+구현 기술스택: TypeScript(strict), React, Vite, CSS Modules, Zod, IndexedDB, Vitest, fast-check, Playwright. Python(uv, Polars, NumPy/SciPy)은 `research/` 오프라인 데이터 연구와 모델 보정에 활용한다.
 
 ## 프로젝트 문서
 

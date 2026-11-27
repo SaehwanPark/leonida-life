@@ -159,12 +159,15 @@ export function formatDomainEvent(
       return `[${dateLabel}] ${formatText(world.catalog, `shock.${event.shockKind}`, {
         region: formatRegionName(world, event.regionId)
       })}`;
-    case "region-moved":
+    case "region-moved": {
+      const toRegion = formatRegionName(world, event.toRegionId);
       return `[${dateLabel}] ${formatText(world.catalog, "region.moved.log", {
         fromRegion: formatRegionName(world, event.fromRegionId),
-        toRegion: formatRegionName(world, event.toRegionId),
+        toRegion,
+        regionParticle: selectParticle(toRegion, "으로/로"),
         cost: formatUsdCents(event.moveCostCents)
       })}`;
+    }
     case "organization-closed": {
       const orgName = formatText(world.catalog, event.nameKey);
       return `[${dateLabel}] ${formatText(world.catalog, "organization.closed.log", {
@@ -181,7 +184,8 @@ export function formatDomainEvent(
           ? formatText(world.catalog, "carePlacement.family")
           : formatText(world.catalog, `care.type.${event.carePlacement.careType}`);
       return `[${dateLabel}] ${formatText(world.catalog, "carePlacement.changed.log", {
-        careType: careTypeLabel
+        careType: careTypeLabel,
+        careParticle: selectParticle(careTypeLabel, "으로/로")
       })}`;
     }
     case "mentor-met": {
@@ -229,10 +233,13 @@ export function formatDomainEvent(
         debtId: event.debtId,
         remaining: formatUsdCents(event.remainingCents)
       })}`;
-    case "housing-changed":
+    case "housing-changed": {
+      const tier = formatText(world.catalog, `housingTier.${event.tier}`);
       return `[${dateLabel}] ${formatText(world.catalog, "housing.changed.log", {
-        tier: formatText(world.catalog, `housingTier.${event.tier}`)
+        tier,
+        tierParticle: selectParticle(tier, "으로/로")
       })}`;
+    }
     case "benefits-updated": {
       const parts: string[] = [];
       if (event.benefits.foodAssistanceActive) {

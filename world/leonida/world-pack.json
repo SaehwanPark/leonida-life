@@ -1,6 +1,6 @@
 {
-  "id": "leonida-m4-living-world",
-  "version": "0.4.0-m4",
+  "id": "leonida-m6-release",
+  "version": "0.6.0-m6",
   "baseBirthYear": 2008,
   "baseBirthMonth": 3,
   "campaignReferenceYear": 2026,
@@ -1007,6 +1007,123 @@
               "id": "kept-local",
               "weight": 1.0,
               "outcomeKey": "encounter.amb.adult.sugar-mill-shift.outcome.kept-local",
+              "cashDeltaCents": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "keys.adult.charter-season",
+      "scope": "regional",
+      "regionIds": ["leonida-keys"],
+      "minAgeMonths": 216,
+      "maxAgeMonthsInclusive": 540,
+      "monthlyProbability": 0.15,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.keys.adult.charter-season.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "deckhand-shift",
+          "labelKey": "encounter.keys.adult.charter-season.choice.deckhand-shift",
+          "outcomes": [
+            {
+              "id": "marina-pay",
+              "weight": 1.0,
+              "outcomeKey": "encounter.keys.adult.charter-season.outcome.marina-pay",
+              "cashDeltaCents": 95000,
+              "cashScope": "personal",
+              "skillDelta": { "skillId": "mechanics", "amount": 0.05 }
+            }
+          ]
+        },
+        {
+          "id": "rest-shore",
+          "labelKey": "encounter.keys.adult.charter-season.choice.rest-shore",
+          "outcomes": [
+            {
+              "id": "quiet-tide",
+              "weight": 1.0,
+              "outcomeKey": "encounter.keys.adult.charter-season.outcome.quiet-tide",
+              "cashDeltaCents": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gr.adult.airboat-repair",
+      "scope": "regional",
+      "regionIds": ["grassrivers"],
+      "minAgeMonths": 216,
+      "maxAgeMonthsInclusive": 540,
+      "monthlyProbability": 0.15,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.gr.adult.airboat-repair.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "fix-fan",
+          "labelKey": "encounter.gr.adult.airboat-repair.choice.fix-fan",
+          "outcomes": [
+            {
+              "id": "swamp-fee",
+              "weight": 1.0,
+              "outcomeKey": "encounter.gr.adult.airboat-repair.outcome.swamp-fee",
+              "cashDeltaCents": 65000,
+              "cashScope": "personal",
+              "skillDelta": { "skillId": "mechanics", "amount": 0.05 }
+            }
+          ]
+        },
+        {
+          "id": "decline-fan",
+          "labelKey": "encounter.gr.adult.airboat-repair.choice.decline-fan",
+          "outcomes": [
+            {
+              "id": "watched-marsh",
+              "weight": 1.0,
+              "outcomeKey": "encounter.gr.adult.airboat-repair.outcome.watched-marsh",
+              "cashDeltaCents": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mk.adult.ranger-trail",
+      "scope": "regional",
+      "regionIds": ["mount-kalaga"],
+      "minAgeMonths": 216,
+      "maxAgeMonthsInclusive": 600,
+      "monthlyProbability": 0.15,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.mk.adult.ranger-trail.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "trail-crew",
+          "labelKey": "encounter.mk.adult.ranger-trail.choice.trail-crew",
+          "outcomes": [
+            {
+              "id": "trail-stipend",
+              "weight": 1.0,
+              "outcomeKey": "encounter.mk.adult.ranger-trail.outcome.trail-stipend",
+              "cashDeltaCents": 55000,
+              "cashScope": "personal",
+              "attributeDelta": { "physical": 0.04 }
+            }
+          ]
+        },
+        {
+          "id": "stay-cabin",
+          "labelKey": "encounter.mk.adult.ranger-trail.choice.stay-cabin",
+          "outcomes": [
+            {
+              "id": "mountain-calm",
+              "weight": 1.0,
+              "outcomeKey": "encounter.mk.adult.ranger-trail.outcome.mountain-calm",
               "cashDeltaCents": 0
             }
           ]

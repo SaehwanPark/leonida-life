@@ -16,5 +16,5 @@
     "noEmit": true,
     "types": ["node", "vitest/globals", "vite/client"]
   },
-  "include": ["src", "tools", "tests", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src", "tools", "tests", "vite.config.ts", "vitest.config.ts", "playwright.config.ts"]
 }

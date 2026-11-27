@@ -298,3 +298,29 @@ body {
   border-radius: 7px;
   font-size: 14px;
 }
+
+.helpBox {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+@media (max-width: 540px) {
+  .shell {
+    padding: 14px 10px 32px;
+  }
+  .card,
+  .header {
+    padding: 14px 14px;
+  }
+}

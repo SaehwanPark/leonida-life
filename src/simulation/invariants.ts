@@ -178,6 +178,22 @@ export function validateGameState(
       push("invalid-character-numbers", `Character ${char.id} has invalid negative/non-int balance`);
     }
 
+    if (
+      !isUnitNumber(char.health.functionalCapacity) ||
+      !isNonNegativeSafeInt(char.health.recoveryMonthsRemaining) ||
+      !isNonNegativeSafeInt(char.health.monthlyMedicalCostCents)
+    ) {
+      push("invalid-health-state", `Character ${char.id} has invalid health fields`);
+    }
+    if (
+      char.health.condition === "healthy" &&
+      (char.health.recoveryMonthsRemaining !== 0 ||
+        (char.health.monthlyMedicalCostCents as number) !== 0 ||
+        char.health.functionalCapacity !== 1)
+    ) {
+      push("inconsistent-healthy-state", `Healthy character ${char.id} has residual illness metrics`);
+    }
+
     const attrs = char.attributes;
     if (
       !isUnitNumber(attrs.problemSolving) ||

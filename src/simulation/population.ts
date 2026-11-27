@@ -4,10 +4,14 @@ import type { Organization, RegionState, SharedShockRecord } from "../domain/wor
 import { asCents, clampUnit, deriveAgeMonths, deriveAgeYears, type MonthIndex } from "../domain/types.js";
 import { deriveEducationStageForAge } from "./development.js";
 import {
+  DEFAULT_HEALTH_STATE,
   DEFAULT_RETIREMENT_PENSION_CENTS,
   applyBudgetSettlement,
   calculateCountableMonthlyIncomeCents,
-  selectEligibleOccupations
+  calculateOutOfPocketMedicalCostCents,
+  healthMortalityMultiplier,
+  selectEligibleOccupations,
+  stepCharacterHealth
 } from "./economy.js";
 import { annualToMonthlyProbability, sampleBernoulli, type Pcg32State } from "./prng.js";
 
@@ -139,13 +143,15 @@ export type NpcMonthlyStepResult = Readonly<{
   organizations: Readonly<Record<string, Organization>>;
   diedThisMonth: boolean;
   retiredThisMonth: boolean;
+  healthChangedThisMonth: boolean;
   causeKey: string | null;
 }>;
 
 /**
  * Shared single-month transition for both active NPCs and dormant NPC catch-up:
- * advances age/education stage, handles retirement at 65, applies independent
- * living costs + regional shared shocks, and evaluates regional mortality.
+ * advances age/education stage, handles retirement at 65, updates health &
+ * medical costs, applies independent living costs + shared shocks, and
+ * evaluates regional mortality.
  */
 export function stepNpcSingleMonth(
   npc: Character,
@@ -165,6 +171,7 @@ export function stepNpcSingleMonth(
       organizations,
       diedThisMonth: false,
       retiredThisMonth: false,
+      healthChangedThisMonth: false,
       causeKey: null
     };
   }
@@ -176,6 +183,18 @@ export function stepNpcSingleMonth(
   const ageYears = deriveAgeYears(npc.birthMonth, monthIdx);
   const nextEducation = deriveEducationStageForAge(npc.educationStage, ageMonths);
   let retiredThisMonth = false;
+
+  const healthStep = stepCharacterHealth(
+    updatedNpc.health,
+    ageYears,
+    (updatedNpc.arrearsCents as number) > 0,
+    nextRng
+  );
+  nextRng = healthStep.nextRng;
+  updatedNpc = {
+    ...updatedNpc,
+    health: healthStep.health
+  };
 
   if (ageYears >= NPC_RETIREMENT_AGE_YEARS && updatedNpc.employment.kind === "employed") {
     nextOrgs = releaseNpcOrgSlot(updatedNpc, nextOrgs);
@@ -195,7 +214,7 @@ export function stepNpcSingleMonth(
     updatedNpc.incarceratedMonthsRemaining === 0 &&
     allowEmploymentSearch
   ) {
-    const hireProb = clampUnit(0.06 * Math.max(0.5, regionDemandIndex));
+    const hireProb = clampUnit(0.06 * Math.max(0.5, regionDemandIndex) * updatedNpc.health.functionalCapacity);
     const jobRoll = sampleBernoulli(nextRng, hireProb);
     nextRng = jobRoll.next;
     if (jobRoll.value) {
@@ -266,11 +285,19 @@ export function stepNpcSingleMonth(
   const region = world.regionsById.get(updatedNpc.regionId);
   if (settleIndependentFinances && ageMonths >= 216) {
     const baseCost = region?.adultMonthlyEssentialCostCents ?? 135000;
-    const totalCost = Math.max(0, baseCost + sharedShockCostDeltaCents);
-    const income = calculateCountableMonthlyIncomeCents(updatedNpc);
+    const medCost = calculateOutOfPocketMedicalCostCents(
+      updatedNpc.health,
+      updatedNpc.benefits.healthSubsidyActive
+    ) as number;
+    const totalCost = Math.max(0, baseCost + medCost + sharedShockCostDeltaCents);
+    const baseIncome = calculateCountableMonthlyIncomeCents(updatedNpc) as number;
+    const effectiveIncome =
+      updatedNpc.employment.kind === "employed" && updatedNpc.health.functionalCapacity < 0.7
+        ? Math.round(baseIncome * updatedNpc.health.functionalCapacity)
+        : baseIncome;
     const settled = applyBudgetSettlement(
       updatedNpc.cashCents,
-      income,
+      asCents(effectiveIncome),
       asCents(totalCost),
       updatedNpc.arrearsCents
     );
@@ -287,7 +314,8 @@ export function stepNpcSingleMonth(
     ) ?? region?.annualMortalityByAgeBand[region.annualMortalityByAgeBand.length - 1];
 
   if (band !== undefined) {
-    const monthlyProb = annualToMonthlyProbability(band.annualProbability);
+    const baseMonthlyProb = annualToMonthlyProbability(band.annualProbability);
+    const monthlyProb = clampUnit(baseMonthlyProb * healthMortalityMultiplier(updatedNpc.health));
     const roll = sampleBernoulli(nextRng, monthlyProb);
     nextRng = roll.next;
     if (roll.value) {
@@ -297,6 +325,7 @@ export function stepNpcSingleMonth(
           ...updatedNpc,
           educationStage: nextEducation,
           resolution: "archived",
+          health: { ...DEFAULT_HEALTH_STATE },
           incarceratedMonthsRemaining: 0,
           lastUpdatedMonth: monthIdx,
           survival: {
@@ -309,6 +338,7 @@ export function stepNpcSingleMonth(
         organizations: nextOrgs,
         diedThisMonth: true,
         retiredThisMonth,
+        healthChangedThisMonth: healthStep.changed,
         causeKey: band.causeKey
       };
     }
@@ -324,6 +354,7 @@ export function stepNpcSingleMonth(
     organizations: nextOrgs,
     diedThisMonth: false,
     retiredThisMonth,
+    healthChangedThisMonth: healthStep.changed,
     causeKey: null
   };
 }

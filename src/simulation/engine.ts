@@ -53,14 +53,18 @@ import {
   type ChildhoodActivityFocus
 } from "./development.js";
 import {
+  DEFAULT_HEALTH_STATE,
   DEFAULT_RETIREMENT_PENSION_CENTS,
   applyBudgetSettlement,
   calculateCountableMonthlyIncomeCents,
+  calculateOutOfPocketMedicalCostCents,
   calculateSavingsYieldCents,
   evaluateBenefitsEligibility,
   getHousingMonthlyRentCents,
   hasOutOfHomeCareHistory,
+  healthMortalityMultiplier,
   selectEligibleOccupations,
+  stepCharacterHealth,
   stepDebtContract,
   stepSmallBusinessCashflow,
   sumOutstandingDebtCents
@@ -494,6 +498,7 @@ export function initialize(seed: string, world: LoadedWorld): GameState {
 
   const defaultAdultFields = {
     lastUpdatedMonth: birthMonth,
+    health: { ...DEFAULT_HEALTH_STATE },
     housingTier: "shared-room" as HousingTier,
     savingsAssetsCents: asCents(0),
     debts: [] as readonly DebtContract[],
@@ -961,6 +966,21 @@ function advanceActiveNpcsAndGuardians(params: Readonly<{
       }
     }
 
+    if (stepOut.healthChangedThisMonth && stepOut.character.health.condition !== "healthy") {
+      const hasPlayerTie =
+        isInPlayerHousehold ||
+        nextRelationships.some((r) => r.toId === npc.id || r.fromId === npc.id);
+      if (hasPlayerTie) {
+        emittedEvents.push({
+          kind: "health-changed",
+          month: nextMonth,
+          characterId: stepOut.character.id,
+          characterName: stepOut.character.name,
+          health: stepOut.character.health
+        });
+      }
+    }
+
     if (stepOut.diedThisMonth) {
       const hasPlayerTie =
         isInPlayerHousehold ||
@@ -1163,12 +1183,13 @@ function advanceSingleMonth(
     }
   }
 
-  // 1. Childhood & Adult diminishing-returns activity development
+  // 1. Childhood & Adult diminishing-returns activity development (scaled by functional capacity)
   const developed = applyMonthlyActivityDevelopment(
     player.attributes,
     player.skills,
     state.policy.activityFocus,
-    ageMonths
+    ageMonths,
+    player.health.functionalCapacity
   );
   const nextEducationStage = deriveEducationStageForAge(player.educationStage, ageMonths);
 
@@ -1427,8 +1448,13 @@ function advanceSingleMonth(
   let updatedHousehold = household;
 
   if (ageMonths < ADULTHOOD_MONTHS) {
+    const childMedCost = calculateOutOfPocketMedicalCostCents(
+      updatedPlayer.health,
+      updatedPlayer.benefits.healthSubsidyActive
+    ) as number;
     const effectiveCost = asCents(
       Math.round((household.monthlyEssentialCostCents as number) * costFactor) +
+        childMedCost +
         sharedHouseholdShockCostCents
     );
     const settled = applyBudgetSettlement(
@@ -1457,12 +1483,16 @@ function advanceSingleMonth(
     const savingsYield = calculateSavingsYieldCents(updatedPlayer.savingsAssetsCents);
     let nextSavings = addCents(updatedPlayer.savingsAssetsCents, savingsYield);
 
-    const wageOrPension =
+    const baseWageOrPension =
       updatedPlayer.employment.kind === "employed"
         ? updatedPlayer.employment.monthlyWageCents
         : updatedPlayer.employment.kind === "retired"
           ? updatedPlayer.employment.monthlyPensionCents
           : asCents(0);
+    const wageOrPension =
+      updatedPlayer.employment.kind === "employed" && updatedPlayer.health.functionalCapacity < 0.7
+        ? asCents(Math.round((baseWageOrPension as number) * updatedPlayer.health.functionalCapacity))
+        : baseWageOrPension;
 
     const ilStipend = updatedPlayer.benefits.independentLivingSupportActive ? 45000 : 0;
     const totalIncome = asCents(
@@ -1476,11 +1506,16 @@ function advanceSingleMonth(
     const nonRentBase = Math.round(region.adultMonthlyEssentialCostCents * 0.45 * costFactor);
     const foodDiscount = updatedPlayer.benefits.foodAssistanceActive ? 22000 : 0;
     const healthDiscount = updatedPlayer.benefits.healthSubsidyActive ? 12000 : 0;
+    const medicalCost = calculateOutOfPocketMedicalCostCents(
+      updatedPlayer.health,
+      updatedPlayer.benefits.healthSubsidyActive
+    ) as number;
     const effectiveEssential = asCents(
       Math.max(
         15000,
         (rentCost as number) +
           Math.max(10000, nonRentBase - foodDiscount - healthDiscount) +
+          medicalCost +
           sharedPlayerShockCostCents
       )
     );
@@ -1522,11 +1557,11 @@ function advanceSingleMonth(
       }
     }
 
-    // Monthly training tuition & progress (including final training month)
+    // Monthly training tuition & progress (paused cleanly during acute illness)
     let nextTraining = updatedPlayer.training;
     let nextCredentials = updatedPlayer.credentials;
     let nextSkills = updatedPlayer.skills;
-    if (nextTraining !== null) {
+    if (nextTraining !== null && updatedPlayer.health.condition !== "acute-illness") {
       const prog = world.trainingProgramsById.get(nextTraining.programId);
       const tuition = nextTraining.monthlyTuitionCents as number;
       if ((cashAfterLiving as number) >= tuition) {
@@ -1660,9 +1695,35 @@ function advanceSingleMonth(
     }
   }
 
-  // 10. Mortality check before adulthood milestone (LIFE-04)
+  // 10. Health transition & Mortality check before adulthood milestone (LIFE-04)
+  const playerHealthStep = stepCharacterHealth(
+    updatedPlayer.health,
+    ageYears,
+    (updatedPlayer.arrearsCents as number) > 0,
+    rng.health
+  );
+  rng = { ...rng, health: playerHealthStep.nextRng };
+  updatedPlayer = {
+    ...updatedPlayer,
+    health: playerHealthStep.health
+  };
+  if (playerHealthStep.changed) {
+    const healthEv: DomainEvent = {
+      kind: "health-changed",
+      month: nextMonth,
+      characterId: updatedPlayer.id,
+      characterName: updatedPlayer.name,
+      health: updatedPlayer.health
+    };
+    events.push(healthEv);
+    logAdditions.push(healthEv);
+  }
+
   const band = findMortalityBand(world, player.regionId, ageYears);
-  const monthlyMortalityProb = annualToMonthlyProbability(band.annualProbability);
+  const monthlyMortalityProb = clampUnit(
+    annualToMonthlyProbability(band.annualProbability) *
+      healthMortalityMultiplier(updatedPlayer.health)
+  );
   const deathCheck = sampleBernoulli(rng.health, monthlyMortalityProb);
   rng = { ...rng, health: deathCheck.next };
 
@@ -1698,6 +1759,7 @@ function advanceSingleMonth(
     const deceasedPlayer: Character = {
       ...updatedPlayer,
       resolution: "archived",
+      health: { ...DEFAULT_HEALTH_STATE },
       incarceratedMonthsRemaining: 0,
       survival: {
         kind: "deceased",
@@ -1814,6 +1876,9 @@ function advanceSingleMonth(
           return false;
         }
         if (enc.requiresLegalRecord === true && updatedPlayer.legalRecordCount <= 0) {
+          return false;
+        }
+        if (enc.requiresHealthStrained === true && updatedPlayer.health.condition === "healthy") {
           return false;
         }
         const { availableChoiceIds } = evaluateEncounterChoices(
@@ -2251,6 +2316,28 @@ function handleChoose(
     });
   }
 
+  let nextHealth = player.health;
+  if (outcome.healthEffect !== undefined) {
+    if (outcome.healthEffect.condition === "healthy") {
+      nextHealth = { ...DEFAULT_HEALTH_STATE };
+    } else if (outcome.healthEffect.recoveryMonthsDelta !== undefined && nextHealth.condition !== "healthy") {
+      const rem = Math.max(0, nextHealth.recoveryMonthsRemaining + outcome.healthEffect.recoveryMonthsDelta);
+      nextHealth =
+        rem === 0
+          ? { ...DEFAULT_HEALTH_STATE }
+          : { ...nextHealth, recoveryMonthsRemaining: rem };
+    }
+    if (nextHealth.condition !== player.health.condition) {
+      extraEvents.push({
+        kind: "health-changed",
+        month: state.currentMonth,
+        characterId: player.id,
+        characterName: player.name,
+        health: nextHealth
+      });
+    }
+  }
+
   let updatedPlayer: Character = {
     ...player,
     householdId: nextHouseholdId,
@@ -2265,6 +2352,7 @@ function handleChoose(
     training: nextTraining,
     business: nextBusiness,
     benefits: nextBenefits,
+    health: nextHealth,
     legalRecordCount: nextLegalRecordCount,
     incarceratedMonthsRemaining: nextIncarcerated
   };

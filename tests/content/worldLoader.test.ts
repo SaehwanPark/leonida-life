@@ -74,7 +74,8 @@ describe("World pack & Korean localization validation (LANG-01)", () => {
       { kind: "policy-changed", month: m, savingsFocus: "frugal", activityFocus: "study", careerFocus: "auto-job-search" },
       { kind: "died", month: m, ageMonths: 800, causeKey: "death.cause.aging" },
       { kind: "npc-died", month: m, characterId: asCharacterId("char-guardian-1"), name: "엘레나 고메즈", causeKey: "death.cause.chronic" },
-      { kind: "relationship-updated", month: m, targetId: asCharacterId("char-partner-1"), targetName: "마르코 로페즈", relationshipKind: "spouse" }
+      { kind: "relationship-updated", month: m, targetId: asCharacterId("char-partner-1"), targetName: "마르코 로페즈", relationshipKind: "spouse" },
+      { kind: "health-changed", month: m, characterId: asCharacterId("char-player"), characterName: "에밀리 카터", health: { condition: "acute-illness", functionalCapacity: 0.55, recoveryMonthsRemaining: 3, monthlyMedicalCostCents: asCents(28000) } }
     ];
 
     for (const ev of sampleEvents) {

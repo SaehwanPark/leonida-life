@@ -409,6 +409,14 @@ export function App({ saveStore }: AppProps) {
               <div className={styles.statusValue}>{formatEmployment(catalog, player.employment)}</div>
             </div>
             <div className={styles.detailBox}>
+              <div className={styles.statusLabel}>{formatText(catalog, "ui.healthLabel")}</div>
+              <div className={styles.statusValue}>
+                {`${formatText(catalog, `health.condition.${player.health.condition}`)} (기능 ${String(
+                  Math.round(player.health.functionalCapacity * 100)
+                )}%)`}
+              </div>
+            </div>
+            <div className={styles.detailBox}>
               <div className={styles.statusLabel}>역량 지표</div>
               <div className={styles.statusValue}>
                 {`문제해결 ${String(Math.round(player.attributes.problemSolving * 100))}% · 실용 ${String(

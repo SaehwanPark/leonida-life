@@ -60,26 +60,28 @@ export function applyMonthlyActivityDevelopment(
   attributes: CharacterAttributes,
   skills: Readonly<Record<string, number>>,
   focus: ChildhoodActivityFocus,
-  ageMonths: number
+  ageMonths: number,
+  healthCapacity: number = 1.0
 ): Readonly<{
   attributes: CharacterAttributes;
   skills: Readonly<Record<string, number>>;
 }> {
+  const healthFactor = 0.5 + 0.5 * clampUnit(healthCapacity);
   // Infants/toddlers under 36 months develop primarily through observation/care, not chosen focus
   if (ageMonths < 36) {
     return {
       attributes: {
         ...attributes,
-        physical: applyDiminishingGrowth(attributes.physical, 0.25, 0.015),
-        problemSolving: applyDiminishingGrowth(attributes.problemSolving, 0.2, 0.012),
-        social: applyDiminishingGrowth(attributes.social, 0.2, 0.012)
+        physical: applyDiminishingGrowth(attributes.physical, 0.25, 0.015 * healthFactor),
+        problemSolving: applyDiminishingGrowth(attributes.problemSolving, 0.2, 0.012 * healthFactor),
+        social: applyDiminishingGrowth(attributes.social, 0.2, 0.012 * healthFactor)
       },
       skills
     };
   }
 
   // Age-conditioned learning efficiency peaks in youth and stays non-zero in adulthood
-  const eta = ageMonths < 216 ? 0.018 : 0.01;
+  const eta = (ageMonths < 216 ? 0.018 : 0.01) * healthFactor;
   const nextSkills: Record<string, number> = { ...skills };
 
   switch (focus) {

@@ -236,6 +236,12 @@ export const EncounterOutcomeDefinitionSchema = z.object({
       formJointHousehold: z.boolean().optional(),
       haveChild: z.boolean().optional()
     })
+    .optional(),
+  healthEffect: z
+    .object({
+      condition: z.enum(["healthy", "acute-illness", "chronic-strain"]).optional(),
+      recoveryMonthsDelta: z.number().int().optional()
+    })
     .optional()
 });
 
@@ -272,6 +278,7 @@ export const EncounterDefinitionSchema = z
     requiredLivingRelationshipKind: RelationshipKindSchema.optional(),
     requiresUnemployed: z.boolean().optional(),
     requiresLegalRecord: z.boolean().optional(),
+    requiresHealthStrained: z.boolean().optional(),
     narrativeKey: z.string().min(1),
     choices: z.array(EncounterChoiceDefinitionSchema).min(1),
     classification: EvidenceClassificationSchema

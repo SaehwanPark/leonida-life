@@ -53,12 +53,15 @@ import {
   type ChildhoodActivityFocus
 } from "./development.js";
 import {
+  calculateCountableMonthlyIncomeCents,
   calculateSavingsYieldCents,
   evaluateBenefitsEligibility,
   getHousingMonthlyRentCents,
+  hasOutOfHomeCareHistory,
   selectEligibleOccupations,
   stepDebtContract,
-  stepSmallBusinessCashflow
+  stepSmallBusinessCashflow,
+  sumOutstandingDebtCents
 } from "./economy.js";
 import {
   closeOrganizationAndPropagate,
@@ -129,7 +132,9 @@ export type PerformableAction =
   | "take-loan"
   | "apply-benefits"
   | "upgrade-housing"
-  | "deposit-savings";
+  | "downgrade-housing"
+  | "deposit-savings"
+  | "withdraw-savings";
 
 export type Command =
   | Readonly<{ kind: "advance"; maxMonths: number }>
@@ -146,10 +151,12 @@ export type CommandError =
   | "invalid-advance-months"
   | "forbidden-for-age"
   | "insufficient-cash"
+  | "insufficient-savings"
   | "no-arrears"
   | "already-employed"
   | "loan-limit-reached"
   | "max-housing-reached"
+  | "min-housing-reached"
   | "invalid-route"
   | "incarcerated"
   | "retired"
@@ -166,6 +173,7 @@ export type StepResult =
 
 const ADULTHOOD_MONTHS = 216;
 const DEFAULT_RETIREMENT_PENSION_CENTS = 115000;
+const OWNED_HOME_SALE_PROCEEDS_CENTS = 1200000;
 
 function requirePlayer(state: GameState): Character {
   const player = state.characters[state.playerId];
@@ -183,15 +191,19 @@ function requireHousehold(state: GameState, householdId: Household["id"]): House
   return household;
 }
 
-function buildBirthContext(stratum: BirthStratum, world: LoadedWorld): BirthContext {
+function buildBirthContext(
+  stratum: BirthStratum,
+  world: LoadedWorld,
+  actualFamilySize: number
+): BirthContext {
   if (stratum.originKind === "family") {
-    const fpgThreshold = computeFpgThresholdCents(world.pack.fpgGuidelines, stratum.familySize);
-    const annualIncome = Math.round(fpgThreshold * stratum.annualIncomeRatioToFpg);
+    const fpgThreshold = computeFpgThresholdCents(world.pack.fpgGuidelines, actualFamilySize);
+    const annualIncome = stratum.guardianMonthlyIncomeCents * 12;
     return {
       kind: "family",
       stratumId: stratum.id,
       fpgYear: world.pack.fpgGuidelines.year,
-      familySize: stratum.familySize,
+      familySize: actualFamilySize,
       fpgThresholdCents: asCents(fpgThreshold),
       annualHouseholdIncomeCents: asCents(annualIncome)
     };
@@ -202,16 +214,6 @@ function buildBirthContext(stratum: BirthStratum, world: LoadedWorld): BirthCont
     careType: stratum.careType,
     orphanStatus: stratum.orphanStatus
   };
-}
-
-function sumActiveDebtCents(debts: readonly DebtContract[]): Cents {
-  let sum = 0;
-  for (const debt of debts) {
-    if (debt.status === "active") {
-      sum += debt.remainingCents as number;
-    }
-  }
-  return asCents(sum);
 }
 
 function buildLifeSummary(
@@ -238,7 +240,7 @@ function buildLifeSummary(
     finalEmployment: player.employment,
     finalCashCents: player.cashCents,
     finalSavingsAssetsCents: player.savingsAssetsCents,
-    finalDebtRemainingCents: sumActiveDebtCents(player.debts),
+    finalDebtRemainingCents: sumOutstandingDebtCents(player.debts),
     finalHouseholdCashCents: household.cashCents,
     finalArrearsCents: addCents(player.arrearsCents, household.arrearsCents),
     credentialsCount: player.credentials.length,
@@ -528,7 +530,6 @@ export function initialize(seed: string, world: LoadedWorld): GameState {
   const playerId = asCharacterId("char-player");
   const householdId = asHouseholdId("hh-origin");
   const regionId = asRegionId(region.id);
-  const birthContext = buildBirthContext(stratum, world);
   const carePlacement: CarePlacement =
     stratum.originKind === "family"
       ? { kind: "family" }
@@ -556,6 +557,7 @@ export function initialize(seed: string, world: LoadedWorld): GameState {
     incarceratedMonthsRemaining: 0
   };
 
+  let birthContext: BirthContext;
   if (stratum.originKind === "family") {
     for (let g = 1; g <= stratum.guardianCount; g += 1) {
       const gid = asCharacterId(`char-guardian-${String(g)}`);
@@ -605,6 +607,8 @@ export function initialize(seed: string, world: LoadedWorld): GameState {
       stratum.siblingCountMax
     );
     rng = { ...rng, population: siblingCountSample.next };
+    const actualFamilySize = 1 + stratum.guardianCount + siblingCountSample.value;
+    birthContext = buildBirthContext(stratum, world, actualFamilySize);
     for (let s = 1; s <= siblingCountSample.value; s += 1) {
       const sid = asCharacterId(`char-sibling-${String(s)}`);
       const sGivenSample = sampleIntRange(
@@ -654,6 +658,7 @@ export function initialize(seed: string, world: LoadedWorld): GameState {
       });
     }
   } else {
+    birthContext = buildBirthContext(stratum, world, 2);
     const gid = asCharacterId("char-guardian-1");
     const caregiver = createNpcCharacter({
       id: gid,
@@ -955,10 +960,18 @@ function advanceSingleMonth(
     lastUpdatedMonth: nextMonth,
     attributes: developed.attributes,
     skills: developed.skills,
-    educationStage: nextEducationStage
+    educationStage: nextEducationStage,
+    carePlacement:
+      ageMonths >= ADULTHOOD_MONTHS && player.carePlacement.kind !== "independent-adult"
+        ? {
+            kind: "independent-adult",
+            exitedMonth: nextMonth,
+            hadOutOfHomeCare: hasOutOfHomeCareHistory(player.carePlacement, player.birthContext)
+          }
+        : player.carePlacement
   };
 
-  // 3. Incarceration handling
+  // 3. Incarceration handling (terminates active employment, training, and benefits)
   const isIncarcerated = updatedPlayer.incarceratedMonthsRemaining > 0;
   if (isIncarcerated) {
     const termRes = terminateCharacterEmployment(
@@ -967,19 +980,50 @@ function advanceSingleMonth(
       nextMonth,
       { kind: "unemployed" }
     );
+    const prevTraining = termRes.character.training;
+    const hadBenefits =
+      termRes.character.benefits.foodAssistanceActive ||
+      termRes.character.benefits.healthSubsidyActive ||
+      termRes.character.benefits.independentLivingSupportActive;
+    const nextBenefits = {
+      foodAssistanceActive: false,
+      healthSubsidyActive: false,
+      independentLivingSupportActive: false
+    };
     updatedPlayer = {
       ...termRes.character,
-      incarceratedMonthsRemaining: updatedPlayer.incarceratedMonthsRemaining - 1
+      incarceratedMonthsRemaining: updatedPlayer.incarceratedMonthsRemaining - 1,
+      training: null,
+      benefits: nextBenefits
     };
     nextOrganizations = termRes.organizations;
     if (termRes.event !== null) {
       events.push(termRes.event);
       logAdditions.push(termRes.event);
     }
+    if (prevTraining !== null) {
+      const intEv: DomainEvent = {
+        kind: "training-interrupted",
+        month: nextMonth,
+        programId: prevTraining.programId,
+        reason: "incarcerated"
+      };
+      events.push(intEv);
+      logAdditions.push(intEv);
+    }
+    if (hadBenefits) {
+      const benEv: DomainEvent = {
+        kind: "benefits-updated",
+        month: nextMonth,
+        benefits: nextBenefits
+      };
+      events.push(benEv);
+      logAdditions.push(benEv);
+    }
   }
 
-  // 4. Training progress
-  if (!isIncarcerated && updatedPlayer.training !== null) {
+  // 4. Training progress for minors (adult training tuition & progress runs in budget step 9)
+  if (!isIncarcerated && ageMonths < ADULTHOOD_MONTHS && updatedPlayer.training !== null) {
     const prog = world.trainingProgramsById.get(updatedPlayer.training.programId);
     const remaining = updatedPlayer.training.remainingMonths - 1;
     if (remaining <= 0 && prog !== undefined) {
@@ -1182,8 +1226,18 @@ function advanceSingleMonth(
       )
     );
 
+    // Draw from liquid savings to cover essential living shortfall before incurring arrears
+    let startingCashForLiving = updatedPlayer.cashCents;
+    const preLivingAvailable = (startingCashForLiving as number) + (totalIncome as number);
+    if (preLivingAvailable < (effectiveEssential as number) && nextSavings > 0) {
+      const needed = (effectiveEssential as number) - preLivingAvailable;
+      const savingsDraw = Math.min(nextSavings, needed);
+      startingCashForLiving = asCents((startingCashForLiving as number) + savingsDraw);
+      nextSavings = asCents((nextSavings as number) - savingsDraw);
+    }
+
     const settled = applyBudgetSettlement(
-      updatedPlayer.cashCents,
+      startingCashForLiving,
       totalIncome,
       effectiveEssential,
       updatedPlayer.arrearsCents
@@ -1209,6 +1263,63 @@ function advanceSingleMonth(
       }
     }
 
+    // Monthly training tuition & progress (including final training month)
+    let nextTraining = updatedPlayer.training;
+    let nextCredentials = updatedPlayer.credentials;
+    let nextSkills = updatedPlayer.skills;
+    if (nextTraining !== null) {
+      const prog = world.trainingProgramsById.get(nextTraining.programId);
+      const tuition = nextTraining.monthlyTuitionCents as number;
+      if ((cashAfterLiving as number) >= tuition) {
+        cashAfterLiving = subtractCents(cashAfterLiving, asCents(tuition));
+        const remaining = nextTraining.remainingMonths - 1;
+        if (remaining <= 0 && prog !== undefined) {
+          nextCredentials = nextCredentials.includes(prog.grantedCredential)
+            ? nextCredentials
+            : [...nextCredentials, prog.grantedCredential];
+          const currentSkill = nextSkills[prog.skillId] ?? 0;
+          nextSkills = {
+            ...nextSkills,
+            [prog.skillId]: applyDiminishingGrowth(currentSkill, 1.0, prog.skillGain)
+          };
+          nextTraining = null;
+          const compEv: DomainEvent = {
+            kind: "training-completed",
+            month: nextMonth,
+            programId: prog.id,
+            credentialId: prog.grantedCredential
+          };
+          events.push(compEv);
+          logAdditions.push(compEv);
+        } else {
+          nextTraining = {
+            ...nextTraining,
+            remainingMonths: remaining,
+            missedPaymentMonths: 0
+          };
+        }
+      } else {
+        const missed = (nextTraining.missedPaymentMonths ?? 0) + 1;
+        if (missed >= 2) {
+          const interruptedProgramId = nextTraining.programId;
+          nextTraining = null;
+          const intEv: DomainEvent = {
+            kind: "training-interrupted",
+            month: nextMonth,
+            programId: interruptedProgramId,
+            reason: "unpaid-tuition"
+          };
+          events.push(intEv);
+          logAdditions.push(intEv);
+        } else {
+          nextTraining = {
+            ...nextTraining,
+            missedPaymentMonths: missed
+          };
+        }
+      }
+    }
+
     if (
       state.policy.savingsFocus === "invest-savings" &&
       (cashAfterLiving as number) > 250000 &&
@@ -1225,8 +1336,57 @@ function advanceSingleMonth(
       cashCents: cashAfterLiving,
       savingsAssetsCents: nextSavings,
       arrearsCents: nextArrears,
-      debts: updatedDebts
+      debts: updatedDebts,
+      training: nextTraining,
+      credentials: nextCredentials,
+      skills: nextSkills
     };
+
+    // Re-evaluate active benefits (income, age, care history, training enrollment)
+    if (
+      updatedPlayer.benefits.foodAssistanceActive ||
+      updatedPlayer.benefits.healthSubsidyActive ||
+      updatedPlayer.benefits.independentLivingSupportActive
+    ) {
+      const countableIncome = calculateCountableMonthlyIncomeCents(
+        updatedPlayer,
+        businessDrawCents
+      );
+      const eligible = evaluateBenefitsEligibility(
+        countableIncome,
+        world.pack.fpgGuidelines.baseCents,
+        ageMonths,
+        updatedPlayer.carePlacement,
+        updatedPlayer.training !== null
+      );
+      const nextBenefits = {
+        foodAssistanceActive:
+          updatedPlayer.benefits.foodAssistanceActive && eligible.foodAssistanceActive,
+        healthSubsidyActive:
+          updatedPlayer.benefits.healthSubsidyActive && eligible.healthSubsidyActive,
+        independentLivingSupportActive:
+          updatedPlayer.benefits.independentLivingSupportActive &&
+          eligible.independentLivingSupportActive
+      };
+      if (
+        nextBenefits.foodAssistanceActive !== updatedPlayer.benefits.foodAssistanceActive ||
+        nextBenefits.healthSubsidyActive !== updatedPlayer.benefits.healthSubsidyActive ||
+        nextBenefits.independentLivingSupportActive !==
+          updatedPlayer.benefits.independentLivingSupportActive
+      ) {
+        updatedPlayer = {
+          ...updatedPlayer,
+          benefits: nextBenefits
+        };
+        const benEv: DomainEvent = {
+          kind: "benefits-updated",
+          month: nextMonth,
+          benefits: nextBenefits
+        };
+        events.push(benEv);
+        logAdditions.push(benEv);
+      }
+    }
 
     if ((settled.newShortfallCents as number) > 0 && player.arrearsCents === asCents(0)) {
       const arrearsEv: DomainEvent = {
@@ -1528,15 +1688,56 @@ function handleChoose(
 
   let nextPlayerCash = player.cashCents;
   let nextHouseholdCash = household.cashCents;
-  if (outcome.cashScope === "household") {
-    nextHouseholdCash = asCents(Math.max(0, (household.cashCents as number) + outcome.cashDeltaCents));
-  } else {
-    nextPlayerCash = asCents(Math.max(0, (player.cashCents as number) + outcome.cashDeltaCents));
+  let nextArrears = player.arrearsCents;
+  let nextHouseholdArrears = household.arrearsCents;
+  let realizedCashDeltaCents = outcome.cashDeltaCents;
+
+  if (outcome.cashDeltaCents < 0) {
+    const cost = -outcome.cashDeltaCents;
+    if (outcome.cashScope === "household") {
+      const available = household.cashCents as number;
+      const paid = Math.min(available, cost);
+      const shortfall = cost - paid;
+      nextHouseholdCash = asCents(available - paid);
+      realizedCashDeltaCents = -paid;
+      if (shortfall > 0) {
+        nextHouseholdArrears = asCents((nextHouseholdArrears as number) + shortfall);
+        extraEvents.push({
+          kind: "arrears-incurred",
+          month: state.currentMonth,
+          scope: "household",
+          shortfallCents: asCents(shortfall),
+          totalArrearsCents: nextHouseholdArrears
+        });
+      }
+    } else {
+      const available = player.cashCents as number;
+      const paid = Math.min(available, cost);
+      const shortfall = cost - paid;
+      nextPlayerCash = asCents(available - paid);
+      realizedCashDeltaCents = -paid;
+      if (shortfall > 0) {
+        nextArrears = asCents((nextArrears as number) + shortfall);
+        extraEvents.push({
+          kind: "arrears-incurred",
+          month: state.currentMonth,
+          scope: "personal",
+          shortfallCents: asCents(shortfall),
+          totalArrearsCents: nextArrears
+        });
+      }
+    }
+  } else if (outcome.cashDeltaCents > 0) {
+    if (outcome.cashScope === "household") {
+      nextHouseholdCash = asCents((household.cashCents as number) + outcome.cashDeltaCents);
+    } else {
+      nextPlayerCash = asCents((player.cashCents as number) + outcome.cashDeltaCents);
+    }
   }
 
-  const nextArrears = asCents(
-    Math.max(0, (player.arrearsCents as number) + (outcome.arrearsDeltaCents ?? 0))
-  );
+  if (outcome.arrearsDeltaCents !== undefined && outcome.arrearsDeltaCents !== 0) {
+    nextArrears = asCents(Math.max(0, (nextArrears as number) + outcome.arrearsDeltaCents));
+  }
 
   let nextSkills = player.skills;
   if (outcome.skillDelta !== undefined) {
@@ -1573,7 +1774,8 @@ function handleChoose(
       nextTraining = {
         programId: prog.id,
         remainingMonths: prog.durationMonths,
-        monthlyTuitionCents: asCents(prog.monthlyTuitionCents)
+        monthlyTuitionCents: asCents(prog.monthlyTuitionCents),
+        missedPaymentMonths: 0
       };
       extraEvents.push({
         kind: "training-started",
@@ -1584,7 +1786,7 @@ function handleChoose(
   }
 
   let nextBusiness: SmallBusiness | null = player.business;
-  if (outcome.startBusiness !== undefined) {
+  if (outcome.startBusiness !== undefined && (player.business === null || !player.business.active)) {
     nextBusiness = {
       id: `biz-${String(state.currentMonth)}`,
       nameKey: outcome.startBusiness.nameKey,
@@ -1602,6 +1804,7 @@ function handleChoose(
 
   let nextLegalRecordCount = player.legalRecordCount;
   let nextIncarcerated = player.incarceratedMonthsRemaining;
+  let nextBenefits = player.benefits;
   if (outcome.legalPenalty !== undefined) {
     if (outcome.legalPenalty.addRecord) {
       nextLegalRecordCount += 1;
@@ -1618,6 +1821,31 @@ function handleChoose(
       nextOrganizations = termRes.organizations;
       if (termRes.event !== null) {
         extraEvents.push(termRes.event);
+      }
+      if (nextTraining !== null) {
+        extraEvents.push({
+          kind: "training-interrupted",
+          month: state.currentMonth,
+          programId: nextTraining.programId,
+          reason: "incarcerated"
+        });
+        nextTraining = null;
+      }
+      if (
+        nextBenefits.foodAssistanceActive ||
+        nextBenefits.healthSubsidyActive ||
+        nextBenefits.independentLivingSupportActive
+      ) {
+        nextBenefits = {
+          foodAssistanceActive: false,
+          healthSubsidyActive: false,
+          independentLivingSupportActive: false
+        };
+        extraEvents.push({
+          kind: "benefits-updated",
+          month: state.currentMonth,
+          benefits: nextBenefits
+        });
       }
     }
     extraEvents.push({
@@ -1638,6 +1866,7 @@ function handleChoose(
   nextHouseholds[household.id] = {
     ...household,
     cashCents: nextHouseholdCash,
+    arrearsCents: nextHouseholdArrears,
     monthlyIncomeCents: nextHouseholdIncome
   };
 
@@ -1785,6 +2014,7 @@ function handleChoose(
     employment: nextEmployment,
     training: nextTraining,
     business: nextBusiness,
+    benefits: nextBenefits,
     legalRecordCount: nextLegalRecordCount,
     incarceratedMonthsRemaining: nextIncarcerated
   };
@@ -1797,7 +2027,7 @@ function handleChoose(
     instanceId: active.instanceId,
     choiceId,
     outcomeKey: outcome.outcomeKey,
-    cashDeltaCents: asCents(outcome.cashDeltaCents)
+    cashDeltaCents: asCents(realizedCashDeltaCents)
   };
 
   const emitted = [resolvedEvent, ...extraEvents];
@@ -1949,12 +2179,24 @@ function handleMoveRegion(
     }
   }
 
+  const saleProceedsCents =
+    player.housingTier === "owned-home" ? OWNED_HOME_SALE_PROCEEDS_CENTS : 0;
   const updatedPlayer: Character = {
     ...player,
     regionId: toRegionId,
     householdId: newHouseholdId,
     housingTier: nextHousingTier,
-    cashCents: subtractCents(player.cashCents, asCents(route.moveCostCents)),
+    carePlacement:
+      player.carePlacement.kind === "independent-adult"
+        ? player.carePlacement
+        : {
+            kind: "independent-adult",
+            exitedMonth: state.currentMonth,
+            hadOutOfHomeCare: hasOutOfHomeCareHistory(player.carePlacement, player.birthContext)
+          },
+    cashCents: asCents(
+      (player.cashCents as number) + saleProceedsCents - route.moveCostCents
+    ),
     employment: nextEmployment
   };
   nextCharacters[updatedPlayer.id] = updatedPlayer;
@@ -2124,12 +2366,7 @@ function handlePerformAction(
     }
 
     case "apply-benefits": {
-      const monthlyIncome =
-        player.employment.kind === "employed"
-          ? player.employment.monthlyWageCents
-          : player.employment.kind === "retired"
-            ? player.employment.monthlyPensionCents
-            : asCents(0);
+      const monthlyIncome = calculateCountableMonthlyIncomeCents(player);
       const nextBenefits = evaluateBenefitsEligibility(
         monthlyIncome,
         world.pack.fpgGuidelines.baseCents,
@@ -2225,7 +2462,73 @@ function handlePerformAction(
         ...player,
         householdId: nextHouseholdId,
         housingTier: nextTierInfo.tier,
+        carePlacement:
+          player.carePlacement.kind === "independent-adult"
+            ? player.carePlacement
+            : {
+                kind: "independent-adult",
+                exitedMonth: state.currentMonth,
+                hadOutOfHomeCare: hasOutOfHomeCareHistory(
+                  player.carePlacement,
+                  player.birthContext
+                )
+              },
         cashCents: subtractCents(player.cashCents, asCents(nextTierInfo.depositCents))
+      };
+      return {
+        kind: "accepted",
+        transition: {
+          state: {
+            ...state,
+            characters: {
+              ...state.characters,
+              [updatedPlayer.id]: updatedPlayer
+            },
+            households: nextHouseholds,
+            lifeLog: [...state.lifeLog, houseEv]
+          },
+          events: [houseEv]
+        }
+      };
+    }
+
+    case "downgrade-housing": {
+      const prevTierInfo: Readonly<{ tier: HousingTier; proceedsCents: number }> | null = (() => {
+        switch (player.housingTier) {
+          case "owned-home":
+            return { tier: "one-bedroom", proceedsCents: OWNED_HOME_SALE_PROCEEDS_CENTS };
+          case "one-bedroom":
+            return { tier: "studio-rental", proceedsCents: 0 };
+          case "studio-rental":
+            return { tier: "shared-room", proceedsCents: 0 };
+          case "shared-room":
+            return null;
+        }
+      })();
+      if (prevTierInfo === null) {
+        return { kind: "rejected", reason: "min-housing-reached" };
+      }
+      const currentHousehold = requireHousehold(state, player.householdId);
+      const nextHouseholds =
+        currentHousehold.memberIds.length === 1 && currentHousehold.guardianIds.length === 0
+          ? {
+              ...state.households,
+              [currentHousehold.id]: {
+                ...currentHousehold,
+                housingTypeKey: `housingTier.${prevTierInfo.tier}`
+              }
+            }
+          : state.households;
+
+      const houseEv: DomainEvent = {
+        kind: "housing-changed",
+        month: state.currentMonth,
+        tier: prevTierInfo.tier
+      };
+      const updatedPlayer: Character = {
+        ...player,
+        housingTier: prevTierInfo.tier,
+        cashCents: addCents(player.cashCents, asCents(prevTierInfo.proceedsCents))
       };
       return {
         kind: "accepted",
@@ -2253,6 +2556,31 @@ function handlePerformAction(
         ...player,
         cashCents: subtractCents(player.cashCents, deposit),
         savingsAssetsCents: addCents(player.savingsAssetsCents, deposit)
+      };
+      return {
+        kind: "accepted",
+        transition: {
+          state: {
+            ...state,
+            characters: {
+              ...state.characters,
+              [updatedPlayer.id]: updatedPlayer
+            }
+          },
+          events: []
+        }
+      };
+    }
+
+    case "withdraw-savings": {
+      if ((player.savingsAssetsCents as number) <= 0) {
+        return { kind: "rejected", reason: "insufficient-savings" };
+      }
+      const withdrawal = asCents(Math.min(50000, player.savingsAssetsCents));
+      const updatedPlayer: Character = {
+        ...player,
+        cashCents: addCents(player.cashCents, withdrawal),
+        savingsAssetsCents: subtractCents(player.savingsAssetsCents, withdrawal)
       };
       return {
         kind: "accepted",

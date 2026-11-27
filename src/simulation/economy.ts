@@ -1,6 +1,12 @@
-import type { OccupationDefinition } from "../content/worldSchema.js";
+import {
+  computeFpgThresholdCents,
+  type FpgGuidelineSchema,
+  type OccupationDefinition
+} from "../content/worldSchema.js";
+import type { z } from "zod";
 import type {
   BenefitsState,
+  BirthContext,
   CarePlacement,
   Character,
   DebtContract,
@@ -8,6 +14,61 @@ import type {
   SmallBusiness
 } from "../domain/character.js";
 import { asCents, type Cents } from "../domain/types.js";
+
+export function isEligibleFamilyBirth(
+  annualHouseholdIncomeCents: number,
+  familySize: number,
+  fpgGuidelines: z.infer<typeof FpgGuidelineSchema>
+): boolean {
+  const threshold = computeFpgThresholdCents(fpgGuidelines, familySize);
+  return annualHouseholdIncomeCents < threshold;
+}
+
+export function hasOutOfHomeCareHistory(
+  carePlacement: CarePlacement,
+  birthContext?: BirthContext
+): boolean {
+  if (carePlacement.kind === "out-of-home-care") {
+    return true;
+  }
+  if (carePlacement.kind === "independent-adult") {
+    return carePlacement.hadOutOfHomeCare;
+  }
+  return birthContext?.kind === "out-of-home-care";
+}
+
+export function calculateCountableMonthlyIncomeCents(
+  player: Character,
+  realizedBusinessDrawCents?: Cents
+): Cents {
+  const wageOrPension =
+    player.employment.kind === "employed"
+      ? (player.employment.monthlyWageCents as number)
+      : player.employment.kind === "retired"
+        ? (player.employment.monthlyPensionCents as number)
+        : 0;
+  const businessIncome =
+    realizedBusinessDrawCents !== undefined
+      ? (realizedBusinessDrawCents as number)
+      : player.business !== null && player.business.active
+        ? Math.max(
+            0,
+            (player.business.monthlyBaseRevenueCents as number) -
+              (player.business.monthlyOperatingCostCents as number)
+          )
+        : 0;
+  return asCents(wageOrPension + businessIncome);
+}
+
+export function sumOutstandingDebtCents(debts: readonly DebtContract[]): Cents {
+  let sum = 0;
+  for (const debt of debts) {
+    if (debt.status === "active" || debt.status === "defaulted") {
+      sum += debt.remainingCents as number;
+    }
+  }
+  return asCents(sum);
+}
 
 export function getHousingMonthlyRentCents(
   tier: HousingTier,
@@ -45,7 +106,42 @@ export function stepDebtContract(
   paidCents: Cents;
   newlyDefaulted: boolean;
 }> {
-  if (debt.status !== "active" || (debt.remainingCents as number) <= 0) {
+  if (debt.status === "paid") {
+    return {
+      updatedDebt: { ...debt, remainingCents: asCents(0), status: "paid" },
+      paidCents: asCents(0),
+      newlyDefaulted: false
+    };
+  }
+
+  // Defaulted debt retains its unpaid balance and default record until repaid;
+  // it never vanishes silently into "paid" on the next month.
+  if (debt.status === "defaulted") {
+    const remaining = Math.max(0, debt.remainingCents);
+    if (remaining === 0 || availableCashCents <= 0) {
+      return {
+        updatedDebt: { ...debt, remainingCents: asCents(remaining), status: "defaulted" },
+        paidCents: asCents(0),
+        newlyDefaulted: false
+      };
+    }
+    const payment = Math.min(
+      availableCashCents,
+      debt.minimumMonthlyPaymentCents,
+      remaining
+    );
+    return {
+      updatedDebt: {
+        ...debt,
+        remainingCents: asCents(remaining - payment),
+        status: "defaulted"
+      },
+      paidCents: asCents(payment),
+      newlyDefaulted: false
+    };
+  }
+
+  if ((debt.remainingCents as number) <= 0) {
     return {
       updatedDebt: { ...debt, remainingCents: asCents(0), status: "paid" },
       paidCents: asCents(0),
@@ -136,7 +232,7 @@ export function evaluateBenefitsEligibility(
   monthlyIncomeCents: Cents,
   annualFpgSingleCents: number,
   ageMonths: number,
-  carePlacement: CarePlacement,
+  carePlacementOrHistory: CarePlacement | boolean,
   enrolledInTraining: boolean
 ): BenefitsState {
   const monthlyFpg = annualFpgSingleCents / 12;
@@ -146,9 +242,14 @@ export function evaluateBenefitsEligibility(
   const foodAssistanceActive = income <= monthlyFpg * 1.3;
   const healthSubsidyActive = income <= monthlyFpg * 1.38;
 
+  const hadOutOfHomeCare =
+    typeof carePlacementOrHistory === "boolean"
+      ? carePlacementOrHistory
+      : hasOutOfHomeCareHistory(carePlacementOrHistory);
+
   // Independent Living (age 18-21) applies to youth with out-of-home care history who stay in training/transition
   const independentLivingSupportActive =
-    carePlacement.kind === "out-of-home-care" &&
+    hadOutOfHomeCare &&
     ageMonths >= 216 &&
     ageMonths < 252 &&
     enrolledInTraining;

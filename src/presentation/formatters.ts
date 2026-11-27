@@ -108,6 +108,14 @@ export function formatCarePlacement(catalog: KoreanCatalog, care: CarePlacement)
   if (care.kind === "family") {
     return formatText(catalog, "carePlacement.family");
   }
+  if (care.kind === "independent-adult") {
+    return formatText(
+      catalog,
+      care.hadOutOfHomeCare
+        ? "carePlacement.independent-adult-from-care"
+        : "carePlacement.independent-adult"
+    );
+  }
   return formatText(catalog, "carePlacement.out-of-home-care", {
     careType: formatText(catalog, `care.type.${care.careType}`)
   });
@@ -185,7 +193,9 @@ export function formatDomainEvent(
       const careTypeLabel =
         event.carePlacement.kind === "family"
           ? formatText(world.catalog, "carePlacement.family")
-          : formatText(world.catalog, `care.type.${event.carePlacement.careType}`);
+          : event.carePlacement.kind === "independent-adult"
+            ? formatText(world.catalog, "carePlacement.independent-adult")
+            : formatText(world.catalog, `care.type.${event.carePlacement.careType}`);
       return `[${dateLabel}] ${formatText(world.catalog, "carePlacement.changed.log", {
         careType: careTypeLabel,
         careParticle: selectParticle(careTypeLabel, "으로/로")
@@ -225,6 +235,16 @@ export function formatDomainEvent(
       return `[${dateLabel}] ${formatText(world.catalog, "training.completed.log", {
         program: formatText(world.catalog, `training.${event.programId}`),
         credential: formatText(world.catalog, `credential.${event.credentialId}`)
+      })}`;
+    case "training-interrupted":
+      return `[${dateLabel}] ${formatText(world.catalog, "training.interrupted.log", {
+        program: formatText(world.catalog, `training.${event.programId}`),
+        reason: formatText(
+          world.catalog,
+          event.reason === "incarcerated"
+            ? "training.interrupted.reason.incarcerated"
+            : "training.interrupted.reason.unpaidTuition"
+        )
       })}`;
     case "debt-taken":
       return `[${dateLabel}] ${formatText(world.catalog, "debt.taken.log", {
@@ -313,6 +333,8 @@ export function formatCommandError(catalog: KoreanCatalog, reason: CommandError)
       return formatText(catalog, "error.commandRejected.forbiddenForAge");
     case "insufficient-cash":
       return formatText(catalog, "error.commandRejected.insufficientCash");
+    case "insufficient-savings":
+      return formatText(catalog, "error.commandRejected.insufficientSavings");
     case "no-arrears":
       return formatText(catalog, "error.commandRejected.noArrears");
     case "already-employed":
@@ -321,6 +343,8 @@ export function formatCommandError(catalog: KoreanCatalog, reason: CommandError)
       return formatText(catalog, "error.commandRejected.loanLimitReached");
     case "max-housing-reached":
       return formatText(catalog, "error.commandRejected.maxHousingReached");
+    case "min-housing-reached":
+      return formatText(catalog, "error.commandRejected.minHousingReached");
     case "invalid-route":
       return formatText(catalog, "error.commandRejected.invalidRoute");
     case "incarcerated":

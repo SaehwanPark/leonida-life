@@ -155,6 +155,26 @@ export function formatDomainEvent(
     }
     case "household-shock":
       return `[${dateLabel}] ${formatText(world.catalog, `household.shock.${event.shockType}`)}`;
+    case "shared-shock":
+      return `[${dateLabel}] ${formatText(world.catalog, `shock.${event.shockKind}`, {
+        region: formatRegionName(world, event.regionId)
+      })}`;
+    case "region-moved":
+      return `[${dateLabel}] ${formatText(world.catalog, "region.moved.log", {
+        fromRegion: formatRegionName(world, event.fromRegionId),
+        toRegion: formatRegionName(world, event.toRegionId),
+        cost: formatUsdCents(event.moveCostCents)
+      })}`;
+    case "organization-closed": {
+      const orgName = formatText(world.catalog, event.nameKey);
+      return `[${dateLabel}] ${formatText(world.catalog, "organization.closed.log", {
+        orgName,
+        orgParticle: selectParticle(orgName, "이/가"),
+        impactNote: event.affectedPlayer
+          ? formatText(world.catalog, "organization.closed.affectedPlayer")
+          : ""
+      })}`;
+    }
     case "care-placement-changed": {
       const careTypeLabel =
         event.carePlacement.kind === "family"
@@ -291,5 +311,7 @@ export function formatCommandError(catalog: KoreanCatalog, reason: CommandError)
       return formatText(catalog, "error.commandRejected.loanLimitReached");
     case "max-housing-reached":
       return formatText(catalog, "error.commandRejected.maxHousingReached");
+    case "invalid-route":
+      return formatText(catalog, "error.commandRejected.invalidRoute");
   }
 }

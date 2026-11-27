@@ -20,6 +20,7 @@ import type {
   Relationship
 } from "../domain/character.js";
 import type { DomainEvent, LifeSummary } from "../domain/events.js";
+import type { Organization, RegionState, SharedShockRecord } from "../domain/world.js";
 import type { GamePhase, GameState } from "../simulation/engine.js";
 import {
   RNG_ALGORITHM_VERSION,
@@ -27,7 +28,7 @@ import {
   serializeRngStreams
 } from "../simulation/prng.js";
 
-export const SAVE_SCHEMA_VERSION = 4 as const;
+export const SAVE_SCHEMA_VERSION = 5 as const;
 
 const SerializedPcg32Schema = z.object({
   state: z.string().regex(/^[0-9a-f]+$/i),
@@ -83,6 +84,7 @@ const EmploymentStatusSchema = z.discriminatedUnion("kind", [
     kind: z.literal("employed"),
     occupationId: z.string().min(1),
     employerNameKey: z.string().min(1),
+    employerOrgId: z.string().min(1).optional(),
     monthlyWageCents: z.number().int().nonnegative(),
     startedMonth: z.number().int().nonnegative()
   }),
@@ -129,7 +131,7 @@ const RelationshipSchema = z.object({
   id: z.string().min(1),
   fromId: z.string().min(1),
   toId: z.string().min(1),
-  kind: z.enum(["parent", "guardian", "sibling", "friend", "mentor"]),
+  kind: z.enum(["parent", "guardian", "sibling", "friend", "mentor", "acquaintance"]),
   closeness: z.number().min(0).max(1),
   trust: z.number().min(0).max(1),
   lastInteractionMonth: z.number().int().nonnegative().default(0)
@@ -141,6 +143,7 @@ const CharacterSchema = z.object({
   birthMonth: z.number().int().nonnegative(),
   origin: z.enum(["canonical", "authored", "procedural"]),
   resolution: z.enum(["aggregate", "active", "dormant", "archived"]),
+  lastUpdatedMonth: z.number().int().nonnegative().default(0),
   survival: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("alive") }),
     z.object({
@@ -192,6 +195,33 @@ const HouseholdSchema = z.object({
   arrearsCents: z.number().int().nonnegative().default(0),
   monthlyIncomeCents: z.number().int().nonnegative(),
   monthlyEssentialCostCents: z.number().int().nonnegative()
+});
+
+const RegionStateSchema = z.object({
+  regionId: z.string().min(1),
+  backgroundPopulation: z.number().int().positive(),
+  economyDemandIndex: z.number().positive()
+});
+
+const OrganizationSchema = z.object({
+  id: z.string().min(1),
+  nameKey: z.string().min(1),
+  regionId: z.string().min(1),
+  origin: z.enum(["canonical", "authored", "procedural"]),
+  resolution: z.enum(["aggregate", "active", "dormant", "archived"]),
+  status: z.enum(["operating", "closed"]),
+  capacity: z.number().int().positive(),
+  knownMemberIds: z.array(z.string().min(1)),
+  anonymousMemberCount: z.number().int().min(0),
+  classification: z.enum(["canon", "inferred", "empirical", "designed"])
+});
+
+const SharedShockRecordSchema = z.object({
+  shockId: z.string().min(1),
+  kind: z.enum(["hurricane", "recession", "tourism-boom"]),
+  regionId: z.string().min(1),
+  month: z.number().int().nonnegative(),
+  householdCostDeltaCents: z.number().int()
 });
 
 const NotableChoiceSchema = z.object({
@@ -251,6 +281,28 @@ const DomainEventSchema = z.discriminatedUnion("kind", [
     shockType: z.enum(["guardian-job-loss", "guardian-rehired", "rent-increase"]),
     incomeDeltaCents: z.number().int(),
     costDeltaCents: z.number().int()
+  }),
+  z.object({
+    kind: z.literal("shared-shock"),
+    month: z.number().int().nonnegative(),
+    shockId: z.string().min(1),
+    shockKind: z.enum(["hurricane", "recession", "tourism-boom"]),
+    regionId: z.string().min(1),
+    householdCostDeltaCents: z.number().int()
+  }),
+  z.object({
+    kind: z.literal("region-moved"),
+    month: z.number().int().nonnegative(),
+    fromRegionId: z.string().min(1),
+    toRegionId: z.string().min(1),
+    moveCostCents: z.number().int()
+  }),
+  z.object({
+    kind: z.literal("organization-closed"),
+    month: z.number().int().nonnegative(),
+    organizationId: z.string().min(1),
+    nameKey: z.string().min(1),
+    affectedPlayer: z.boolean()
   }),
   z.object({
     kind: z.literal("care-placement-changed"),
@@ -424,6 +476,9 @@ export const SaveEnvelopeSchema = z.object({
     playerId: z.string().min(1),
     characters: z.record(z.string(), CharacterSchema),
     households: z.record(z.string(), HouseholdSchema),
+    worldRegions: z.record(z.string(), RegionStateSchema).default({}),
+    organizations: z.record(z.string(), OrganizationSchema).default({}),
+    appliedShocks: z.array(SharedShockRecordSchema).default([]),
     relationships: z.array(RelationshipSchema).default([]),
     adulthoodSummaryEmitted: z.boolean().default(false),
     triggeredEncounterIds: z.array(z.string().min(1)),
@@ -498,6 +553,7 @@ function toEmploymentStatus(raw: z.infer<typeof EmploymentStatusSchema>): Employ
         kind: "employed",
         occupationId: raw.occupationId,
         employerNameKey: raw.employerNameKey,
+        ...(raw.employerOrgId !== undefined ? { employerOrgId: raw.employerOrgId } : {}),
         monthlyWageCents: asCents(raw.monthlyWageCents),
         startedMonth: asMonthIndex(raw.startedMonth)
       };
@@ -568,6 +624,31 @@ function toDomainEvent(raw: z.infer<typeof DomainEventSchema>): DomainEvent {
         shockType: raw.shockType,
         incomeDeltaCents: asCents(raw.incomeDeltaCents),
         costDeltaCents: asCents(raw.costDeltaCents)
+      };
+    case "shared-shock":
+      return {
+        kind: "shared-shock",
+        month: asMonthIndex(raw.month),
+        shockId: raw.shockId,
+        shockKind: raw.shockKind,
+        regionId: asRegionId(raw.regionId),
+        householdCostDeltaCents: asCents(raw.householdCostDeltaCents)
+      };
+    case "region-moved":
+      return {
+        kind: "region-moved",
+        month: asMonthIndex(raw.month),
+        fromRegionId: asRegionId(raw.fromRegionId),
+        toRegionId: asRegionId(raw.toRegionId),
+        moveCostCents: asCents(raw.moveCostCents)
+      };
+    case "organization-closed":
+      return {
+        kind: "organization-closed",
+        month: asMonthIndex(raw.month),
+        organizationId: raw.organizationId,
+        nameKey: raw.nameKey,
+        affectedPlayer: raw.affectedPlayer
       };
     case "care-placement-changed":
       return {
@@ -744,6 +825,19 @@ export function createSaveEnvelope(
     };
   }
 
+  const organizations: SerializedSaveEnvelope["state"]["organizations"] = {};
+  for (const [id, org] of Object.entries(state.organizations)) {
+    organizations[id] = {
+      ...org,
+      knownMemberIds: [...org.knownMemberIds]
+    };
+  }
+
+  const worldRegions: SerializedSaveEnvelope["state"]["worldRegions"] = {};
+  for (const [id, reg] of Object.entries(state.worldRegions)) {
+    worldRegions[id] = { ...reg };
+  }
+
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
     engineVersion: state.engineVersion,
@@ -762,6 +856,9 @@ export function createSaveEnvelope(
       playerId: state.playerId,
       characters,
       households,
+      worldRegions,
+      organizations,
+      appliedShocks: state.appliedShocks.map((s) => ({ ...s })),
       relationships: state.relationships.map((r) => ({ ...r })),
       adulthoodSummaryEmitted: state.adulthoodSummaryEmitted,
       triggeredEncounterIds: [...state.triggeredEncounterIds],
@@ -833,6 +930,7 @@ export function restoreGameStateFromEnvelope(
       birthMonth: asMonthIndex(char.birthMonth),
       origin: char.origin,
       resolution: char.resolution,
+      lastUpdatedMonth: asMonthIndex(char.lastUpdatedMonth),
       survival:
         char.survival.kind === "alive"
           ? { kind: "alive" }
@@ -898,6 +996,39 @@ export function restoreGameStateFromEnvelope(
       monthlyEssentialCostCents: asCents(hh.monthlyEssentialCostCents)
     };
   }
+
+  const worldRegions: Record<string, RegionState> = {};
+  for (const [id, reg] of Object.entries(rawState.worldRegions)) {
+    worldRegions[id] = {
+      regionId: asRegionId(reg.regionId),
+      backgroundPopulation: reg.backgroundPopulation,
+      economyDemandIndex: reg.economyDemandIndex
+    };
+  }
+
+  const organizations: Record<string, Organization> = {};
+  for (const [id, org] of Object.entries(rawState.organizations)) {
+    organizations[id] = {
+      id: org.id,
+      nameKey: org.nameKey,
+      regionId: asRegionId(org.regionId),
+      origin: org.origin,
+      resolution: org.resolution,
+      status: org.status,
+      capacity: org.capacity,
+      knownMemberIds: org.knownMemberIds.map(asCharacterId),
+      anonymousMemberCount: org.anonymousMemberCount,
+      classification: org.classification
+    };
+  }
+
+  const appliedShocks: SharedShockRecord[] = rawState.appliedShocks.map((s) => ({
+    shockId: s.shockId,
+    kind: s.kind,
+    regionId: asRegionId(s.regionId),
+    month: asMonthIndex(s.month),
+    householdCostDeltaCents: asCents(s.householdCostDeltaCents)
+  }));
 
   const relationships: Relationship[] = rawState.relationships.map((r) => ({
     id: r.id,
@@ -982,6 +1113,9 @@ export function restoreGameStateFromEnvelope(
     playerId: asCharacterId(rawState.playerId),
     characters,
     households,
+    worldRegions,
+    organizations,
+    appliedShocks,
     relationships,
     adulthoodSummaryEmitted: rawState.adulthoodSummaryEmitted,
     triggeredEncounterIds: rawState.triggeredEncounterIds,

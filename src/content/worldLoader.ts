@@ -7,7 +7,9 @@ import {
   type EncounterDefinition,
   type KoreanCatalog,
   type OccupationDefinition,
+  type OrganizationDefinition,
   type RegionDefinition,
+  type RegionRouteDefinition,
   type TrainingProgramDefinition,
   type WorldPackData
 } from "./worldSchema.js";
@@ -16,6 +18,8 @@ export type LoadedWorld = Readonly<{
   pack: WorldPackData;
   catalog: KoreanCatalog;
   regionsById: ReadonlyMap<string, RegionDefinition>;
+  routesFromRegion: ReadonlyMap<string, readonly RegionRouteDefinition[]>;
+  organizationsById: ReadonlyMap<string, OrganizationDefinition>;
   occupationsById: ReadonlyMap<string, OccupationDefinition>;
   trainingProgramsById: ReadonlyMap<string, TrainingProgramDefinition>;
   encountersById: ReadonlyMap<string, EncounterDefinition>;
@@ -43,6 +47,7 @@ export const REQUIRED_UI_KEYS = [
   "relationship.sibling",
   "relationship.friend",
   "relationship.mentor",
+  "relationship.acquaintance",
   "carePlacement.family",
   "carePlacement.out-of-home-care",
   "birth.family.log",
@@ -61,6 +66,12 @@ export const REQUIRED_UI_KEYS = [
   "household.shock.guardian-job-loss",
   "household.shock.guardian-rehired",
   "household.shock.rent-increase",
+  "shock.hurricane",
+  "shock.recession",
+  "shock.tourism-boom",
+  "region.moved.log",
+  "organization.closed.log",
+  "organization.closed.affectedPlayer",
   "carePlacement.changed.log",
   "mentor.met.log",
   "employment.hired.log",
@@ -103,6 +114,7 @@ export const REQUIRED_UI_KEYS = [
   "ui.tab.character",
   "ui.tab.household",
   "ui.tab.finance",
+  "ui.tab.world",
   "ui.newLife",
   "ui.seedLabel",
   "ui.randomSeed",
@@ -116,6 +128,8 @@ export const REQUIRED_UI_KEYS = [
   "ui.applyBenefits",
   "ui.upgradeHousing",
   "ui.depositSavings",
+  "ui.moveRegion",
+  "ui.unknownFact",
   "ui.ageFormat",
   "ui.personalCash",
   "ui.savingsAssets",
@@ -158,7 +172,8 @@ export const REQUIRED_UI_KEYS = [
   "error.commandRejected.noArrears",
   "error.commandRejected.alreadyEmployed",
   "error.commandRejected.loanLimitReached",
-  "error.commandRejected.maxHousingReached"
+  "error.commandRejected.maxHousingReached",
+  "error.commandRejected.invalidRoute"
 ] as const;
 
 export function validateWorldAndCatalog(
@@ -173,8 +188,8 @@ export function validateWorldAndCatalog(
     if (regionsById.has(region.id)) {
       throw new Error(`Duplicate region ID: ${region.id}`);
     }
-    if (!(region.nameKey in catalog)) {
-      throw new Error(`Missing Korean key for region name: ${region.nameKey}`);
+    if (!(region.nameKey in catalog) || !(region.descriptionKey in catalog)) {
+      throw new Error(`Missing Korean key for region: ${region.id}`);
     }
     for (const band of region.annualMortalityByAgeBand) {
       if (!(band.causeKey in catalog)) {
@@ -182,6 +197,51 @@ export function validateWorldAndCatalog(
       }
     }
     regionsById.set(region.id, region);
+  }
+
+  const routesFromRegion = new Map<string, RegionRouteDefinition[]>();
+  for (const route of pack.routes) {
+    if (!regionsById.has(route.fromRegionId) || !regionsById.has(route.toRegionId)) {
+      throw new Error(`Route ${route.id} references unknown region`);
+    }
+    const existing = routesFromRegion.get(route.fromRegionId) ?? [];
+    existing.push(route);
+    routesFromRegion.set(route.fromRegionId, existing);
+  }
+
+  const organizationsById = new Map<string, OrganizationDefinition>();
+  for (const org of pack.organizations) {
+    if (organizationsById.has(org.id)) {
+      throw new Error(`Duplicate organization ID: ${org.id}`);
+    }
+    if (!regionsById.has(org.regionId)) {
+      throw new Error(`Organization ${org.id} references unknown region ${org.regionId}`);
+    }
+    if (!(org.nameKey in catalog)) {
+      throw new Error(`Missing Korean key for organization: ${org.nameKey}`);
+    }
+    organizationsById.set(org.id, org);
+  }
+
+  for (const npc of pack.authoredNpcs) {
+    if (!regionsById.has(npc.regionId)) {
+      throw new Error(`Authored NPC ${npc.id} references unknown region ${npc.regionId}`);
+    }
+    if (!(npc.preCampaignFactKey in catalog)) {
+      throw new Error(`Missing Korean key for authored NPC fact: ${npc.preCampaignFactKey}`);
+    }
+  }
+
+  for (const shock of pack.sharedShocks) {
+    for (const rid of shock.regionIds) {
+      if (!regionsById.has(rid)) {
+        throw new Error(`Shared shock ${shock.id} references unknown region ${rid}`);
+      }
+    }
+    const shockKey = `shock.${shock.kind}`;
+    if (!(shockKey in catalog)) {
+      throw new Error(`Missing Korean key for shock: ${shockKey}`);
+    }
   }
 
   let totalBirthWeight = 0;
@@ -203,11 +263,11 @@ export function validateWorldAndCatalog(
     if (occupationsById.has(occ.id)) {
       throw new Error(`Duplicate occupation ID: ${occ.id}`);
     }
-    if (!(occ.titleKey in catalog)) {
-      throw new Error(`Missing Korean key for occupation title: ${occ.titleKey}`);
+    if (!(occ.titleKey in catalog) || !(occ.employerNameKey in catalog)) {
+      throw new Error(`Missing Korean key for occupation: ${occ.id}`);
     }
-    if (!(occ.employerNameKey in catalog)) {
-      throw new Error(`Missing Korean key for occupation employer: ${occ.employerNameKey}`);
+    if (occ.employerOrgId !== undefined && !organizationsById.has(occ.employerOrgId)) {
+      throw new Error(`Occupation ${occ.id} references unknown org ${occ.employerOrgId}`);
     }
     occupationsById.set(occ.id, occ);
   }
@@ -234,6 +294,13 @@ export function validateWorldAndCatalog(
     }
     if (!(encounter.narrativeKey in catalog)) {
       throw new Error(`Missing Korean key for encounter narrative: ${encounter.narrativeKey}`);
+    }
+    if (encounter.regionIds !== undefined) {
+      for (const rid of encounter.regionIds) {
+        if (!regionsById.has(rid)) {
+          throw new Error(`Encounter ${encounter.id} references unknown region ${rid}`);
+        }
+      }
     }
     for (const choice of encounter.choices) {
       if (!(choice.labelKey in catalog)) {
@@ -287,6 +354,8 @@ export function validateWorldAndCatalog(
     pack,
     catalog,
     regionsById,
+    routesFromRegion,
+    organizationsById,
     occupationsById,
     trainingProgramsById,
     encountersById

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createSessionController, type SessionController } from "../application/session.js";
 import { loadDefaultWorld } from "../content/worldLoader.js";
-import { deriveAgeMonths, deriveAgeYears } from "../domain/types.js";
+import { asCents, asRegionId, deriveAgeMonths, deriveAgeYears } from "../domain/types.js";
+import type { CareerFocus, SavingsFocus } from "../domain/events.js";
 import type { SaveSlotRecord } from "../persistence/saveEnvelope.js";
 import { createBrowserSaveStore, type SaveStore } from "../persistence/storage.js";
 import {
@@ -15,16 +16,16 @@ import {
   formatText,
   formatUsdCents
 } from "../presentation/formatters.js";
-import type { CareerFocus, SavingsFocus } from "../domain/events.js";
 import type { ChildhoodActivityFocus } from "../simulation/development.js";
 import type { Command, GameState } from "../simulation/engine.js";
+import { getRegionPopulationTotal, getTotalOccupiedSlots } from "../simulation/population.js";
 import styles from "./App.module.css";
 
 type AppProps = Readonly<{
   saveStore?: SaveStore;
 }>;
 
-type ViewTab = "log" | "character" | "household" | "finance";
+type ViewTab = "log" | "character" | "household" | "finance" | "world";
 
 function cx(...parts: readonly (string | false | undefined)[]): string {
   return parts.filter((part): part is string => typeof part === "string" && part.length > 0).join(" ");
@@ -219,6 +220,13 @@ export function App({ saveStore }: AppProps) {
     setSelectedChoiceIdx(0);
   };
 
+  const currentRegionDef =
+    player !== undefined ? controller.world.regionsById.get(player.regionId) : undefined;
+  const currentRegionState =
+    player !== undefined ? gameState.worldRegions[player.regionId] : undefined;
+  const availableRoutes =
+    player !== undefined ? (controller.world.routesFromRegion.get(player.regionId) ?? []) : [];
+
   return (
     <main className={styles.shell}>
       <header className={styles.header}>
@@ -266,7 +274,8 @@ export function App({ saveStore }: AppProps) {
             ["log", "ui.tab.log"],
             ["character", "ui.tab.character"],
             ["household", "ui.tab.household"],
-            ["finance", "ui.tab.finance"]
+            ["finance", "ui.tab.finance"],
+            ["world", "ui.tab.world"]
           ] as const
         ).map(([tabKey, labelKey]) => (
           <button
@@ -426,6 +435,72 @@ export function App({ saveStore }: AppProps) {
               <div className={styles.statusValue}>{formatUsdCents(household.arrearsCents)}</div>
             </div>
           </div>
+        </section>
+      )}
+
+      {activeTab === "world" && player !== undefined && (
+        <section className={styles.card} aria-label={formatText(catalog, "ui.tab.world")}>
+          <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.tab.world")}</h2>
+          {currentRegionDef !== undefined && currentRegionState !== undefined && (
+            <>
+              <p className={styles.encounterBody}>
+                {`${formatRegionName(controller.world, player.regionId)} — ${formatText(
+                  catalog,
+                  currentRegionDef.descriptionKey
+                )}`}
+              </p>
+              <div className={styles.detailGrid}>
+                <div className={styles.detailBox}>
+                  <div className={styles.statusLabel}>지역 배경 인구(추정)</div>
+                  <div className={styles.statusValue}>
+                    {`${getRegionPopulationTotal(currentRegionState).toLocaleString("ko-KR")}명`}
+                  </div>
+                </div>
+                <div className={styles.detailBox}>
+                  <div className={styles.statusLabel}>지역 경기 지수</div>
+                  <div className={styles.statusValue}>
+                    {currentRegionState.economyDemandIndex.toFixed(2)}
+                  </div>
+                </div>
+                <div className={styles.detailBox}>
+                  <div className={styles.statusLabel}>알려진 지역 기관</div>
+                  <div className={styles.statusValue}>
+                    {Object.values(gameState.organizations)
+                      .filter((o) => o.regionId === player.regionId)
+                      .map(
+                        (o) =>
+                          `${formatText(catalog, o.nameKey)} (${String(
+                            getTotalOccupiedSlots(o)
+                          )}/${String(o.capacity)}명)`
+                      )
+                      .join(", ") || formatText(catalog, "ui.unknownFact")}
+                  </div>
+                </div>
+              </div>
+              {ageYears >= 18 && gameState.phase.kind === "advancing" && (
+                <div className={styles.buttonRow}>
+                  {availableRoutes.map((route) => (
+                    <button
+                      key={route.id}
+                      type="button"
+                      className={styles.button}
+                      onClick={() => {
+                        dispatchCommand({
+                          kind: "move-region",
+                          toRegionId: asRegionId(route.toRegionId)
+                        });
+                      }}
+                    >
+                      {formatText(catalog, "ui.moveRegion", {
+                        region: formatRegionName(controller.world, route.toRegionId),
+                        cost: formatUsdCents(asCents(route.moveCostCents))
+                      })}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
         </section>
       )}
 
@@ -658,8 +733,8 @@ export function App({ saveStore }: AppProps) {
             <p className={styles.hint}>
               {`${formatText(catalog, "ui.personalCash")}: ${formatUsdCents(
                 gameState.phase.summary.finalCashCents
-              )} · ${formatText(catalog, "ui.householdCash")}: ${formatUsdCents(
-                gameState.phase.summary.finalHouseholdCashCents
+              )} · ${formatText(catalog, "ui.savingsAssets")}: ${formatUsdCents(
+                gameState.phase.summary.finalSavingsAssetsCents
               )} · ${formatText(catalog, "ui.personalArrears")}: ${formatUsdCents(
                 gameState.phase.summary.finalArrearsCents
               )}`}

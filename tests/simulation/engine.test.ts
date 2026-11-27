@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { loadDefaultWorld, validateWorldAndCatalog } from "../../src/content/worldLoader.js";
-import { asCents, asChoiceId, asEncounterId, asEncounterInstanceId } from "../../src/domain/types.js";
+import { asCents, asChoiceId, asEncounterId, asEncounterInstanceId, asRegionId } from "../../src/domain/types.js";
 import { exportSaveJson, importSaveJson } from "../../src/persistence/saveEnvelope.js";
 import { initialize, step, type GameState } from "../../src/simulation/engine.js";
 import { runHeadlessLife } from "../../tools/simulate.js";
@@ -131,27 +131,25 @@ describe("Simulation engine contracts (M1)", () => {
     const highChildMortalityWorld = validateWorldAndCatalog(
       {
         ...worldPackJson,
-        regions: [
-          {
-            ...worldPackJson.regions[0],
-            annualMortalityByAgeBand: [
-              {
-                minAgeYears: 0,
-                maxAgeYearsInclusive: 17,
-                annualProbability: 0.999999,
-                causeKey: "death.cause.accident",
-                classification: "designed"
-              },
-              {
-                minAgeYears: 18,
-                maxAgeYearsInclusive: 120,
-                annualProbability: 1.0,
-                causeKey: "death.cause.aging",
-                classification: "designed"
-              }
-            ]
-          }
-        ]
+        regions: worldPackJson.regions.map((region) => ({
+          ...region,
+          annualMortalityByAgeBand: [
+            {
+              minAgeYears: 0,
+              maxAgeYearsInclusive: 17,
+              annualProbability: 0.999999,
+              causeKey: "death.cause.accident",
+              classification: "designed"
+            },
+            {
+              minAgeYears: 18,
+              maxAgeYearsInclusive: 120,
+              annualProbability: 1.0,
+              causeKey: "death.cause.aging",
+              classification: "designed"
+            }
+          ]
+        }))
       },
       koCatalogJson
     );
@@ -447,6 +445,65 @@ describe("Simulation engine contracts (M1)", () => {
 
     const benRes = step(state, { kind: "perform-action", action: "apply-benefits" }, world);
     expect(benRes.kind).toBe("accepted");
+  });
+
+  it("M4: supports adult regional migration along valid routes and reactivates dormant authored NPCs", () => {
+    let state = advanceToAgeMonths(initialize("m4-move-seed", world), 220);
+    if (state.phase.kind === "awaiting-choice") {
+      const choice = state.phase.encounter.availableChoiceIds[0];
+      if (choice !== undefined) {
+        const res = step(
+          state,
+          { kind: "choose", encounterId: state.phase.encounter.encounterId, choiceId: choice },
+          world
+        );
+        if (res.kind === "accepted") {
+          state = res.transition.state;
+        }
+      }
+    }
+    if (state.phase.kind !== "advancing") {
+      return;
+    }
+
+    const player = state.characters[state.playerId];
+    if (player === undefined) {
+      return;
+    }
+
+    // Invalid direct route from Port Gellhorn to Mount Kalaga should be rejected cleanly
+    const invalidMove = step(
+      state,
+      { kind: "move-region", toRegionId: asRegionId("mount-kalaga") },
+      world
+    );
+    expect(invalidMove).toEqual({ kind: "rejected", reason: "invalid-route" });
+
+    // Fund move to Vice City and execute migration
+    const fundedState: GameState = {
+      ...state,
+      characters: {
+        ...state.characters,
+        [player.id]: {
+          ...player,
+          regionId: asRegionId("port-gellhorn"),
+          cashCents: asCents(150000)
+        }
+      }
+    };
+    const validMove = step(
+      fundedState,
+      { kind: "move-region", toRegionId: asRegionId("vice-city") },
+      world
+    );
+    expect(validMove.kind).toBe("accepted");
+    if (validMove.kind !== "accepted") {
+      return;
+    }
+    const movedPlayer = validMove.transition.state.characters[player.id];
+    expect(movedPlayer?.regionId).toBe("vice-city");
+    const vcNpc = validMove.transition.state.characters["char-authored-vc-supervisor"];
+    expect(vcNpc?.resolution).not.toBe("dormant");
   });
 
   it("END-01 & DET-01: terminal state blocks advance and matches headless CLI deterministically", () => {

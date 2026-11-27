@@ -326,6 +326,7 @@
   "ui.educationLabel": "학력 상태",
   "ui.employmentLabel": "고용 상태",
   "ui.healthLabel": "건강 상태",
+  "ui.timeBudgetLabel": "월간 활동 시간",
   "ui.housingLabel": "주거 형태",
   "ui.carePlacementLabel": "양육·보호 상태",
   "ui.policyLabel": "생활 방침",

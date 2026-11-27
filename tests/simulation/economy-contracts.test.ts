@@ -7,6 +7,7 @@ import {
   asEncounterInstanceId
 } from "../../src/domain/types.js";
 import { exportSaveJson, importSaveJson } from "../../src/persistence/saveEnvelope.js";
+import { calculateMonthlyTimeBudget } from "../../src/simulation/economy.js";
 import { initialize, step, type GameState } from "../../src/simulation/engine.js";
 import { validateGameState } from "../../src/simulation/invariants.js";
 import { terminateCharacterEmployment } from "../../src/simulation/transitions.js";
@@ -546,5 +547,186 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
       expect(downgraded.transition.state.characters[player.id]?.housingTier).toBe("one-bedroom");
       expect(downgraded.transition.state.characters[player.id]?.cashCents).toBe(asCents(1210000));
     }
+  });
+
+  it("C1: enforces competing monthly time budget across work, business, training, care, and recovery", () => {
+    const adult = makeHealthyAdult("c1-time-budget", 252);
+    const p = adult.characters[adult.playerId];
+    const hh = p !== undefined ? adult.households[p.householdId] : undefined;
+    if (p === undefined || hh === undefined) {
+      return;
+    }
+
+    const unemployedP = { ...p, employment: { kind: "unemployed" as const } };
+    const freeBudget = calculateMonthlyTimeBudget(unemployedP, hh, adult.characters, adult.currentMonth);
+    expect(freeBudget.usedHours).toBe(0);
+    expect(freeBudget.remainingHours).toBe(240);
+    expect(freeBudget.discretionaryFactor).toBe(1);
+
+    const releasedOrg = terminateCharacterEmployment(p, adult.organizations, adult.currentMonth, {
+      kind: "unemployed"
+    });
+    const busyPlayer = {
+      ...releasedOrg.character,
+      cashCents: asCents(150000),
+      employment: {
+        kind: "employed" as const,
+        occupationId: "port-part-time",
+        employerNameKey: "employer.pg.harbor-mart",
+        monthlyWageCents: asCents(145000),
+        startedMonth: adult.currentMonth
+      },
+      business: {
+        id: "biz-c1",
+        nameKey: "business.pg.harbor-repair",
+        cashCents: asCents(50000),
+        monthlyBaseRevenueCents: asCents(120000),
+        monthlyOperatingCostCents: asCents(90000),
+        active: true
+      },
+      training: {
+        programId: "prog.auto-tech",
+        remainingMonths: 6,
+        monthlyTuitionCents: asCents(25000),
+        missedPaymentMonths: 0
+      },
+      health: {
+        condition: "chronic-strain" as const,
+        functionalCapacity: 0.72,
+        recoveryMonthsRemaining: 4,
+        monthlyMedicalCostCents: asCents(18000)
+      }
+    };
+    const busyBudget = calculateMonthlyTimeBudget(busyPlayer, hh, adult.characters, adult.currentMonth);
+    expect(busyBudget.workHours).toBe(160);
+    expect(busyBudget.businessHours).toBe(50);
+    expect(busyBudget.trainingHours).toBe(60);
+    expect(busyBudget.recoveryHours).toBe(30);
+    expect(busyBudget.usedHours).toBe(300);
+    expect(busyBudget.overbookedHours).toBe(60);
+    expect(busyBudget.businessCapacityFactor).toBeLessThan(0.7);
+    expect(busyBudget.discretionaryFactor).toBe(0);
+
+    // Overbooked training progresses half as fast across consecutive months (odd month paused)
+    const busyState: GameState = {
+      ...adult,
+      organizations: releasedOrg.organizations,
+      characters: { ...adult.characters, [p.id]: busyPlayer }
+    };
+    let pausedMonths = 0;
+    let cur = busyState;
+    for (let m = 0; m < 2; m += 1) {
+      if (cur.phase.kind === "advancing") {
+        const beforeRem = cur.characters[p.id]?.training?.remainingMonths;
+        const r = step(cur, { kind: "advance", maxMonths: 1 }, world);
+        if (r.kind === "accepted") {
+          cur = r.transition.state;
+          const afterRem = cur.characters[p.id]?.training?.remainingMonths;
+          if (beforeRem !== undefined && afterRem === beforeRem) {
+            pausedMonths += 1;
+          }
+        }
+      }
+    }
+    expect(pausedMonths).toBeGreaterThanOrEqual(1);
+    expect(validateGameState(cur, world)).toEqual([]);
+  });
+
+  it("C1: prioritize-training trades short-term tuition & foregone wages for credentialed skilled employment", () => {
+    const start = makeHealthyAdult("c1-prioritize-training", 220);
+    const p = start.characters[start.playerId];
+    if (p === undefined) {
+      return;
+    }
+    const termed = terminateCharacterEmployment(p, start.organizations, start.currentMonth, {
+      kind: "unemployed"
+    });
+
+    const prepared: GameState = {
+      ...start,
+      organizations: termed.organizations,
+      characters: {
+        ...start.characters,
+        [p.id]: {
+          ...termed.character,
+          cashCents: asCents(800000),
+          arrearsCents: asCents(0),
+          training: null,
+          credentials: [],
+          skills: { mechanics: 0.2, literacy: 0.1 }
+        }
+      }
+    };
+
+    const trainPolicy = step(
+      prepared,
+      {
+        kind: "set-policy",
+        policy: { savingsFocus: "balanced", activityFocus: "balanced", careerFocus: "prioritize-training" }
+      },
+      world
+    );
+    const jobPolicy = step(
+      prepared,
+      {
+        kind: "set-policy",
+        policy: { savingsFocus: "balanced", activityFocus: "balanced", careerFocus: "auto-job-search" }
+      },
+      world
+    );
+    expect(trainPolicy.kind).toBe("accepted");
+    expect(jobPolicy.kind).toBe("accepted");
+    if (trainPolicy.kind !== "accepted" || jobPolicy.kind !== "accepted") {
+      return;
+    }
+
+    const advanceMonths = (initial: GameState, months: number): GameState => {
+      let s = initial;
+      const targetMonth = (initial.currentMonth as number) + months;
+      let guard = 0;
+      while ((s.currentMonth as number) < targetMonth && s.phase.kind !== "ended" && guard < 100) {
+        guard += 1;
+        if (s.phase.kind === "awaiting-choice") {
+          const c = s.phase.encounter.availableChoiceIds[0];
+          if (c !== undefined) {
+            const r = step(
+              s,
+              { kind: "choose", encounterId: s.phase.encounter.encounterId, choiceId: c },
+              world
+            );
+            if (r.kind === "accepted") {
+              s = r.transition.state;
+            }
+          }
+        } else {
+          const r = step(s, { kind: "advance", maxMonths: 1 }, world);
+          if (r.kind === "accepted") {
+            s = r.transition.state;
+          }
+        }
+      }
+      return s;
+    };
+
+    // Short horizon (3 simulated months): training pays tuition without wages, so auto-job-search holds more cash
+    const trainShort = advanceMonths(trainPolicy.transition.state, 3);
+    const jobShort = advanceMonths(jobPolicy.transition.state, 3);
+    const trainCashShort = trainShort.characters[p.id]?.cashCents ?? asCents(0);
+    const jobCashShort = jobShort.characters[p.id]?.cashCents ?? asCents(0);
+    expect(jobCashShort).toBeGreaterThan(trainCashShort);
+    expect(trainShort.characters[p.id]?.training).not.toBeNull();
+
+    // Longer horizon (10 total simulated months): training finishes credential & unlocks higher-wage job
+    const trainLong = advanceMonths(trainShort, 7);
+    const jobLong = advanceMonths(jobShort, 7);
+    const trainedP = trainLong.characters[p.id];
+    const jobP = jobLong.characters[p.id];
+    expect(trainedP?.credentials.length ?? 0).toBeGreaterThan(jobP?.credentials.length ?? 0);
+    if (trainedP?.employment.kind === "employed" && jobP?.employment.kind === "employed") {
+      expect(trainedP.employment.monthlyWageCents).toBeGreaterThanOrEqual(
+        jobP.employment.monthlyWageCents
+      );
+    }
+    expect(validateGameState(trainLong, world)).toEqual([]);
   });
 });

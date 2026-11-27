@@ -11,10 +11,11 @@ import type {
   Character,
   DebtContract,
   HealthState,
+  Household,
   HousingTier,
   SmallBusiness
 } from "../domain/character.js";
-import { asCents, type Cents } from "../domain/types.js";
+import { asCents, clampUnit, deriveAgeYears, type Cents, type MonthIndex } from "../domain/types.js";
 import { sampleBernoulli, type Pcg32State } from "./prng.js";
 
 export const DEFAULT_RETIREMENT_PENSION_CENTS = 115000;
@@ -56,7 +57,8 @@ export function stepCharacterHealth(
   health: HealthState,
   ageYears: number,
   hasArrears: boolean,
-  rng: Pcg32State
+  rng: Pcg32State,
+  overbookedHours: number = 0
 ): Readonly<{ health: HealthState; nextRng: Pcg32State; changed: boolean }> {
   if (health.condition !== "healthy") {
     const nextRemaining = Math.max(0, health.recoveryMonthsRemaining - 1);
@@ -74,7 +76,8 @@ export function stepCharacterHealth(
   }
 
   const baseProb = ageYears < 18 ? 0.002 : ageYears < 55 ? 0.004 : 0.007;
-  const onsetProb = hasArrears ? baseProb + 0.002 : baseProb;
+  const onsetProb =
+    baseProb + (hasArrears ? 0.002 : 0) + (overbookedHours > 20 ? 0.002 : 0);
   const roll = sampleBernoulli(rng, onsetProb);
   if (!roll.value) {
     return { health, nextRng: roll.next, changed: false };
@@ -405,4 +408,104 @@ export function selectEligibleOccupations(
       return true;
     })
     .sort((a, b) => b.monthlyWageCents - a.monthlyWageCents || a.id.localeCompare(b.id));
+}
+
+export const MONTHLY_ACTIVE_TIME_HOURS = 240;
+
+export type MonthlyTimeBudget = Readonly<{
+  totalHours: number;
+  workHours: number;
+  businessHours: number;
+  trainingHours: number;
+  childcareHours: number;
+  recoveryHours: number;
+  usedHours: number;
+  remainingHours: number;
+  overbookedHours: number;
+  discretionaryFactor: number;
+  businessCapacityFactor: number;
+}>;
+
+/**
+ * Computes competing monthly time commitments across paid work, business operation,
+ * vocational training, dependent childcare, and illness recovery.
+ */
+export function calculateMonthlyTimeBudget(
+  player: Character,
+  household: Household,
+  characters: Readonly<Record<string, Character>>,
+  month: MonthIndex
+): MonthlyTimeBudget {
+  if (player.incarceratedMonthsRemaining > 0 || player.survival.kind === "deceased") {
+    return {
+      totalHours: MONTHLY_ACTIVE_TIME_HOURS,
+      workHours: 0,
+      businessHours: 0,
+      trainingHours: 0,
+      childcareHours: 0,
+      recoveryHours: 0,
+      usedHours: 0,
+      remainingHours: 0,
+      overbookedHours: 0,
+      discretionaryFactor: 0.2,
+      businessCapacityFactor: 0
+    };
+  }
+
+  const playerAgeYears = deriveAgeYears(player.birthMonth, month);
+  const workHours = player.employment.kind === "employed" ? 160 : 0;
+  const businessHours =
+    player.business !== null && player.business.active ? (workHours > 0 ? 50 : 90) : 0;
+  const trainingHours =
+    player.training !== null && player.health.condition !== "acute-illness" ? 60 : 0;
+
+  let dependentChildCount = 0;
+  let adultCoPartnerCount = 0;
+  if (playerAgeYears >= 18) {
+    for (const mid of household.memberIds) {
+      if (mid === player.id) {
+        continue;
+      }
+      const member = characters[mid];
+      if (member === undefined || member.survival.kind !== "alive") {
+        continue;
+      }
+      const mAge = deriveAgeYears(member.birthMonth, month);
+      if (mAge < 18 && !household.guardianIds.includes(member.id) && (member.birthMonth as number) >= (player.birthMonth as number)) {
+        dependentChildCount += 1;
+      } else if (mAge >= 18 && !household.guardianIds.includes(member.id)) {
+        adultCoPartnerCount += 1;
+      }
+    }
+  }
+
+  const hoursPerChild = adultCoPartnerCount > 0 ? 25 : 45;
+  const childcareHours = dependentChildCount * hoursPerChild;
+  const recoveryHours =
+    player.health.condition === "acute-illness"
+      ? 60
+      : player.health.condition === "chronic-strain"
+        ? 30
+        : 0;
+
+  const usedHours = workHours + businessHours + trainingHours + childcareHours + recoveryHours;
+  const remainingHours = Math.max(0, MONTHLY_ACTIVE_TIME_HOURS - usedHours);
+  const overbookedHours = Math.max(0, usedHours - MONTHLY_ACTIVE_TIME_HOURS);
+  const discretionaryFactor = clampUnit(remainingHours / 120);
+  const businessCapacityFactor =
+    workHours > 0 ? (overbookedHours > 0 ? 0.55 : 0.72) : 1.0;
+
+  return {
+    totalHours: MONTHLY_ACTIVE_TIME_HOURS,
+    workHours,
+    businessHours,
+    trainingHours,
+    childcareHours,
+    recoveryHours,
+    usedHours,
+    remainingHours,
+    overbookedHours,
+    discretionaryFactor,
+    businessCapacityFactor
+  };
 }

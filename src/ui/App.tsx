@@ -21,6 +21,7 @@ import {
   formatUsdCents
 } from "../presentation/formatters.js";
 import type { ChildhoodActivityFocus } from "../simulation/development.js";
+import { calculateMonthlyTimeBudget } from "../simulation/economy.js";
 import type { Command, GameState } from "../simulation/engine.js";
 import { getRegionPopulationTotal, getTotalOccupiedSlots } from "../simulation/population.js";
 import styles from "./App.module.css";
@@ -394,49 +395,69 @@ export function App({ saveStore }: AppProps) {
         </section>
       )}
 
-      {activeTab === "character" && player !== undefined && (
+      {activeTab === "character" && player !== undefined && household !== undefined && (
         <section className={styles.card} aria-label={formatText(catalog, "ui.tab.character")}>
           <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.tab.character")}</h2>
-          <div className={styles.detailGrid}>
-            <div className={styles.detailBox}>
-              <div className={styles.statusLabel}>{formatText(catalog, "ui.educationLabel")}</div>
-              <div className={styles.statusValue}>
-                {formatText(catalog, `education.${player.educationStage}`)}
+          {(() => {
+            const timeBudget = calculateMonthlyTimeBudget(
+              player,
+              household,
+              gameState.characters,
+              gameState.currentMonth
+            );
+            return (
+              <div className={styles.detailGrid}>
+                <div className={styles.detailBox}>
+                  <div className={styles.statusLabel}>{formatText(catalog, "ui.educationLabel")}</div>
+                  <div className={styles.statusValue}>
+                    {formatText(catalog, `education.${player.educationStage}`)}
+                  </div>
+                </div>
+                <div className={styles.detailBox}>
+                  <div className={styles.statusLabel}>{formatText(catalog, "ui.employmentLabel")}</div>
+                  <div className={styles.statusValue}>{formatEmployment(catalog, player.employment)}</div>
+                </div>
+                <div className={styles.detailBox}>
+                  <div className={styles.statusLabel}>{formatText(catalog, "ui.healthLabel")}</div>
+                  <div className={styles.statusValue}>
+                    {`${formatText(catalog, `health.condition.${player.health.condition}`)} (기능 ${String(
+                      Math.round(player.health.functionalCapacity * 100)
+                    )}%)`}
+                  </div>
+                </div>
+                <div className={styles.detailBox}>
+                  <div className={styles.statusLabel}>{formatText(catalog, "ui.timeBudgetLabel")}</div>
+                  <div className={styles.statusValue}>
+                    {`${String(timeBudget.usedHours)}h / ${String(timeBudget.totalHours)}h (근로 ${String(
+                      timeBudget.workHours
+                    )}h · 훈련 ${String(timeBudget.trainingHours)}h · 돌봄 ${String(
+                      timeBudget.childcareHours
+                    )}h · 여력 ${String(timeBudget.remainingHours)}h)`}
+                  </div>
+                </div>
+                <div className={styles.detailBox}>
+                  <div className={styles.statusLabel}>역량 지표</div>
+                  <div className={styles.statusValue}>
+                    {`문제해결 ${String(Math.round(player.attributes.problemSolving * 100))}% · 실용 ${String(
+                      Math.round(player.attributes.practical * 100)
+                    )}% · 사회성 ${String(Math.round(player.attributes.social * 100))}% · 자기조절 ${String(
+                      Math.round(player.attributes.selfRegulation * 100)
+                    )}%`}
+                  </div>
+                </div>
+                <div className={styles.detailBox}>
+                  <div className={styles.statusLabel}>보유 기술</div>
+                  <div className={styles.statusValue}>
+                    {Object.keys(player.skills).length === 0
+                      ? "아직 익힌 기술 없음"
+                      : Object.entries(player.skills)
+                          .map(([k, v]) => `${catalog[`skill.${k}`] ?? k}: ${String(Math.round(v * 100))}%`)
+                          .join(", ")}
+                  </div>
+                </div>
               </div>
-            </div>
-            <div className={styles.detailBox}>
-              <div className={styles.statusLabel}>{formatText(catalog, "ui.employmentLabel")}</div>
-              <div className={styles.statusValue}>{formatEmployment(catalog, player.employment)}</div>
-            </div>
-            <div className={styles.detailBox}>
-              <div className={styles.statusLabel}>{formatText(catalog, "ui.healthLabel")}</div>
-              <div className={styles.statusValue}>
-                {`${formatText(catalog, `health.condition.${player.health.condition}`)} (기능 ${String(
-                  Math.round(player.health.functionalCapacity * 100)
-                )}%)`}
-              </div>
-            </div>
-            <div className={styles.detailBox}>
-              <div className={styles.statusLabel}>역량 지표</div>
-              <div className={styles.statusValue}>
-                {`문제해결 ${String(Math.round(player.attributes.problemSolving * 100))}% · 실용 ${String(
-                  Math.round(player.attributes.practical * 100)
-                )}% · 사회성 ${String(Math.round(player.attributes.social * 100))}% · 자기조절 ${String(
-                  Math.round(player.attributes.selfRegulation * 100)
-                )}%`}
-              </div>
-            </div>
-            <div className={styles.detailBox}>
-              <div className={styles.statusLabel}>보유 기술</div>
-              <div className={styles.statusValue}>
-                {Object.keys(player.skills).length === 0
-                  ? "아직 익힌 기술 없음"
-                  : Object.entries(player.skills)
-                      .map(([k, v]) => `${catalog[`skill.${k}`] ?? k}: ${String(Math.round(v * 100))}%`)
-                      .join(", ")}
-              </div>
-            </div>
-          </div>
+            );
+          })()}
           <p className={styles.hint}>{formatText(catalog, "ui.keyboardHint")}</p>
         </section>
       )}

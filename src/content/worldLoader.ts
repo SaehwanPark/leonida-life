@@ -166,6 +166,8 @@ export const REQUIRED_UI_KEYS = [
   "ui.debtRemaining",
   "ui.educationLabel",
   "ui.employmentLabel",
+  "ui.healthLabel",
+  "ui.timeBudgetLabel",
   "ui.housingLabel",
   "ui.carePlacementLabel",
   "ui.policyLabel",

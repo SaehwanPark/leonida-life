@@ -49,14 +49,16 @@ import {
 import {
   applyDiminishingGrowth,
   applyMonthlyActivityDevelopment,
-  deriveEducationStageForAge,
+  evaluateYouthHighSchoolRetention,
   type ChildhoodActivityFocus
 } from "./development.js";
 import {
   DEFAULT_HEALTH_STATE,
   DEFAULT_RETIREMENT_PENSION_CENTS,
   applyBudgetSettlement,
+  calculateCoResidentSupportCents,
   calculateCountableMonthlyIncomeCents,
+  calculateDynamicOccupationWageCents,
   calculateMonthlyTimeBudget,
   calculateOutOfPocketMedicalCostCents,
   calculateSavingsYieldCents,
@@ -74,6 +76,7 @@ import {
   closeOrganizationAndPropagate,
   reactivateNpc,
   setNpcDormant,
+  stepNonPlayerOrganizationLifecycle,
   stepNpcSingleMonth
 } from "./population.js";
 import {
@@ -376,16 +379,37 @@ function attemptAdultJobSearch(
   month: MonthIndex,
   rng: RngStreams,
   world: LoadedWorld,
-  organizations: Readonly<Record<string, Organization>>
+  organizations: Readonly<Record<string, Organization>>,
+  regionalDemandIndex: number = 1.0,
+  options?: Readonly<{ requireCredentialUpgradeFromWageCents?: number }>
 ): Readonly<{
   updatedPlayer: Character;
   organizations: Readonly<Record<string, Organization>>;
   event: DomainEvent;
   nextRng: RngStreams;
 }> {
-  const eligible = selectEligibleOccupations(world.pack.occupations, player).filter((occ) =>
-    checkEmploymentEligibility(
-      player,
+  const upgradeBaselineWage = options?.requireCredentialUpgradeFromWageCents;
+  const eligibilityProbePlayer =
+    upgradeBaselineWage !== undefined && player.employment.kind === "employed"
+      ? { ...player, employment: { kind: "unemployed" as const } }
+      : player;
+
+  const eligible = selectEligibleOccupations(world.pack.occupations, player).filter((occ) => {
+    if (upgradeBaselineWage !== undefined) {
+      if (occ.requiredCredential === undefined) {
+        return false;
+      }
+      const dynWage = calculateDynamicOccupationWageCents(
+        occ.monthlyWageCents,
+        regionalDemandIndex,
+        player
+      );
+      if ((dynWage as number) < Math.round(upgradeBaselineWage * 1.25)) {
+        return false;
+      }
+    }
+    return checkEmploymentEligibility(
+      eligibilityProbePlayer,
       {
         occupationId: occ.id,
         employerNameKey: occ.employerNameKey,
@@ -395,8 +419,8 @@ function attemptAdultJobSearch(
       month,
       world,
       organizations
-    ).ok
-  );
+    ).ok;
+  });
   const targetOcc = eligible[0];
   if (targetOcc === undefined) {
     return {
@@ -412,8 +436,14 @@ function attemptAdultJobSearch(
       (player.skills["retail"] ?? 0) +
       (player.skills["literacy"] ?? 0)) *
     0.2;
+  const demandHireDelta = (regionalDemandIndex - 1.0) * 0.2;
+  const eduBonus =
+    player.educationStage === "graduated" || player.credentials.includes("cred.ged") ? 0.04 : -0.05;
   const recordPenalty = player.legalRecordCount > 0 ? 0.15 : 0;
-  const hireProb = Math.max(0.25, Math.min(0.85, 0.5 + skillBonus - recordPenalty));
+  const hireProb = Math.max(
+    0.2,
+    Math.min(0.9, 0.5 + skillBonus + demandHireDelta + eduBonus - recordPenalty)
+  );
   const roll = sampleBernoulli(rng.economy, hireProb);
   const nextRng: RngStreams = { ...rng, economy: roll.next };
 
@@ -426,17 +456,26 @@ function attemptAdultJobSearch(
     };
   }
 
+  const dynamicWageCents = calculateDynamicOccupationWageCents(
+    targetOcc.monthlyWageCents,
+    regionalDemandIndex,
+    player
+  );
+  const basePlayerAndOrgs =
+    player.employment.kind === "employed"
+      ? terminateCharacterEmployment(player, organizations, month, { kind: "unemployed" })
+      : { character: player, organizations };
   const hired = assignCharacterEmployment(
-    player,
+    basePlayerAndOrgs.character,
     {
       occupationId: targetOcc.id,
       employerNameKey: targetOcc.employerNameKey,
       ...(targetOcc.employerOrgId !== undefined ? { employerOrgId: targetOcc.employerOrgId } : {}),
-      monthlyWageCents: targetOcc.monthlyWageCents
+      monthlyWageCents: dynamicWageCents
     },
     month,
     world,
-    organizations
+    basePlayerAndOrgs.organizations
   );
   if (!hired.ok) {
     return {
@@ -1197,7 +1236,25 @@ function advanceSingleMonth(
     ageMonths,
     activityCapacity
   );
-  const nextEducationStage = deriveEducationStageForAge(player.educationStage, ageMonths);
+  const eduRetention = evaluateYouthHighSchoolRetention(
+    player.educationStage,
+    ageMonths,
+    household.arrearsCents,
+    player.health.condition,
+    rng.economy
+  );
+  rng = { ...rng, economy: eduRetention.nextRng };
+  const nextEducationStage = eduRetention.nextStage;
+  if (nextEducationStage !== player.educationStage && eduRetention.reason !== null) {
+    const eduEv: DomainEvent = {
+      kind: "education-changed",
+      month: nextMonth,
+      stage: nextEducationStage,
+      reason: eduRetention.reason
+    };
+    events.push(eduEv);
+    logAdditions.push(eduEv);
+  }
 
   // 2. Household economic fluctuations during childhood (family care only)
   if (ageMonths < ADULTHOOD_MONTHS && player.carePlacement.kind === "family") {
@@ -1332,6 +1389,20 @@ function advanceSingleMonth(
       };
       events.push(compEv);
       logAdditions.push(compEv);
+      if (prog.grantedCredential === "cred.ged" && updatedPlayer.educationStage === "left-early") {
+        updatedPlayer = {
+          ...updatedPlayer,
+          educationStage: "graduated"
+        };
+        const gedEv: DomainEvent = {
+          kind: "education-changed",
+          month: nextMonth,
+          stage: "graduated",
+          reason: "ged-completed"
+        };
+        events.push(gedEv);
+        logAdditions.push(gedEv);
+      }
     } else {
       updatedPlayer = {
         ...updatedPlayer,
@@ -1379,11 +1450,19 @@ function advanceSingleMonth(
     updatedPlayer.employment.kind === "unemployed"
   ) {
     if (state.policy.careerFocus === "prioritize-training" && updatedPlayer.training === null) {
-      if (updatedPlayer.health.condition !== "acute-illness" && (updatedPlayer.cashCents as number) >= 40000) {
-        const preferredProgId =
-          (updatedPlayer.skills["mechanics"] ?? 0) >= (updatedPlayer.skills["literacy"] ?? 0)
-            ? "prog.auto-tech"
-            : "prog.office-admin";
+      const needsGed =
+        updatedPlayer.educationStage === "left-early" &&
+        !updatedPlayer.credentials.includes("cred.ged");
+      const preferredProgId = needsGed
+        ? "prog.ged"
+        : (updatedPlayer.skills["mechanics"] ?? 0) >= (updatedPlayer.skills["literacy"] ?? 0)
+          ? "prog.auto-tech"
+          : "prog.office-admin";
+      const minCashThreshold = needsGed ? 15000 : 40000;
+      if (
+        updatedPlayer.health.condition !== "acute-illness" &&
+        (updatedPlayer.cashCents as number) >= minCashThreshold
+      ) {
         const candidateProg =
           world.trainingProgramsById.get(preferredProgId) ?? world.pack.trainingPrograms[0];
         if (
@@ -1416,12 +1495,14 @@ function advanceSingleMonth(
         updatedPlayer.training === null &&
         updatedPlayer.credentials.length > 0)
     ) {
+      const currentDemand = nextWorldRegions[updatedPlayer.regionId]?.economyDemandIndex ?? 1.0;
       const jobRes = attemptAdultJobSearch(
         updatedPlayer,
         nextMonth,
         rng,
         world,
-        nextOrganizations
+        nextOrganizations,
+        currentDemand
       );
       updatedPlayer = jobRes.updatedPlayer;
       nextOrganizations = jobRes.organizations;
@@ -1432,15 +1513,64 @@ function advanceSingleMonth(
         logAdditions.push(jobRes.event);
       }
     }
+  } else if (
+    !isIncarcerated &&
+    ageMonths >= ADULTHOOD_MONTHS &&
+    ageYears < RETIREMENT_AGE_YEARS &&
+    state.policy.careerFocus === "prioritize-training" &&
+    updatedPlayer.employment.kind === "employed" &&
+    updatedPlayer.training === null &&
+    updatedPlayer.credentials.length > 0 &&
+    updatedPlayer.health.condition !== "acute-illness"
+  ) {
+    const currentDemand = nextWorldRegions[updatedPlayer.regionId]?.economyDemandIndex ?? 1.0;
+    const upgradeRes = attemptAdultJobSearch(
+      updatedPlayer,
+      nextMonth,
+      rng,
+      world,
+      nextOrganizations,
+      currentDemand,
+      { requireCredentialUpgradeFromWageCents: updatedPlayer.employment.monthlyWageCents }
+    );
+    rng = upgradeRes.nextRng;
+    if (upgradeRes.event.kind === "employment-changed") {
+      updatedPlayer = upgradeRes.updatedPlayer;
+      nextOrganizations = upgradeRes.organizations;
+      nextLastJobSearchMonth = nextMonth;
+      events.push(upgradeRes.event);
+      logAdditions.push(upgradeRes.event);
+    }
   }
 
-  // 7. Organization closure risk across all operating world organizations (independent of player)
+  // 7. Organization closure, reopening, and non-player staffing fluctuation across all world orgs
   for (const orgId of Object.keys(nextOrganizations).sort()) {
     const empOrg = nextOrganizations[orgId];
-    if (empOrg === undefined || empOrg.status !== "operating") {
+    if (empOrg === undefined) {
       continue;
     }
     const regDemand = nextWorldRegions[empOrg.regionId]?.economyDemandIndex ?? 1.0;
+    if (empOrg.status === "closed") {
+      const reopenStep = stepNonPlayerOrganizationLifecycle(empOrg, regDemand, rng.npc);
+      rng = { ...rng, npc: reopenStep.nextRng };
+      if (reopenStep.reopenedThisMonth) {
+        nextOrganizations = {
+          ...nextOrganizations,
+          [empOrg.id]: reopenStep.organization
+        };
+        if (empOrg.regionId === updatedPlayer.regionId) {
+          const reopenEv: DomainEvent = {
+            kind: "organization-reopened",
+            month: nextMonth,
+            organizationId: empOrg.id,
+            nameKey: empOrg.nameKey
+          };
+          events.push(reopenEv);
+          logAdditions.push(reopenEv);
+        }
+      }
+      continue;
+    }
     const closureProb = regDemand < 0.9 ? 0.002 : 0.0003;
     const closeRoll = sampleBernoulli(rng.npc, closureProb);
     rng = { ...rng, npc: closeRoll.next };
@@ -1467,6 +1597,15 @@ function advanceSingleMonth(
         };
         events.push(orgCloseEv);
         logAdditions.push(orgCloseEv);
+      }
+    } else {
+      const staffStep = stepNonPlayerOrganizationLifecycle(empOrg, regDemand, rng.npc);
+      rng = { ...rng, npc: staffStep.nextRng };
+      if (staffStep.organization !== empOrg) {
+        nextOrganizations = {
+          ...nextOrganizations,
+          [empOrg.id]: staffStep.organization
+        };
       }
     }
   }
@@ -1557,14 +1696,19 @@ function advanceSingleMonth(
       updatedPlayer.health,
       updatedPlayer.benefits.healthSubsidyActive
     ) as number;
+    const baseEssentialBeforeSupport =
+      (rentCost as number) +
+      Math.max(10000, nonRentBase - foodDiscount - healthDiscount) +
+      medicalCost +
+      sharedPlayerShockCostCents;
+    const coResidentSupport = calculateCoResidentSupportCents(
+      updatedPlayer,
+      household,
+      nextCharacters,
+      baseEssentialBeforeSupport
+    ) as number;
     const effectiveEssential = asCents(
-      Math.max(
-        15000,
-        (rentCost as number) +
-          Math.max(10000, nonRentBase - foodDiscount - healthDiscount) +
-          medicalCost +
-          sharedPlayerShockCostCents
-      )
+      Math.max(15000, baseEssentialBeforeSupport - coResidentSupport)
     );
 
     // Draw from liquid savings to cover essential living shortfall before incurring arrears
@@ -1614,6 +1758,7 @@ function advanceSingleMonth(
     let nextTraining = updatedPlayer.training;
     let nextCredentials = updatedPlayer.credentials;
     let nextSkills = updatedPlayer.skills;
+    let nextAdultEducationStage = updatedPlayer.educationStage;
     if (nextTraining !== null && updatedPlayer.health.condition !== "acute-illness") {
       const prog = world.trainingProgramsById.get(nextTraining.programId);
       const tuition = nextTraining.monthlyTuitionCents as number;
@@ -1640,6 +1785,17 @@ function advanceSingleMonth(
           };
           events.push(compEv);
           logAdditions.push(compEv);
+          if (prog.grantedCredential === "cred.ged" && nextAdultEducationStage === "left-early") {
+            nextAdultEducationStage = "graduated";
+            const gedEv: DomainEvent = {
+              kind: "education-changed",
+              month: nextMonth,
+              stage: "graduated",
+              reason: "ged-completed"
+            };
+            events.push(gedEv);
+            logAdditions.push(gedEv);
+          }
         } else {
           nextTraining = {
             ...nextTraining,
@@ -1680,11 +1836,36 @@ function advanceSingleMonth(
       nextSavings = asCents((nextSavings as number) + transfer);
     }
 
+    // Involuntary rental eviction when sustained arrears exceed 3x regional essential cost
+    let nextHousingTier = updatedPlayer.housingTier;
+    if (
+      (nextArrears as number) > region.adultMonthlyEssentialCostCents * 3 &&
+      (nextHousingTier === "one-bedroom" || nextHousingTier === "studio-rental")
+    ) {
+      nextHousingTier = nextHousingTier === "one-bedroom" ? "studio-rental" : "shared-room";
+      if (updatedHousehold.memberIds.length === 1 && updatedHousehold.guardianIds.length === 0) {
+        updatedHousehold = {
+          ...updatedHousehold,
+          housingTypeKey: `housingTier.${nextHousingTier}`
+        };
+      }
+      const evictEv: DomainEvent = {
+        kind: "housing-changed",
+        month: nextMonth,
+        tier: nextHousingTier,
+        reason: "eviction"
+      };
+      events.push(evictEv);
+      logAdditions.push(evictEv);
+    }
+
     updatedPlayer = {
       ...updatedPlayer,
       cashCents: cashAfterLiving,
       savingsAssetsCents: nextSavings,
       arrearsCents: nextArrears,
+      housingTier: nextHousingTier,
+      educationStage: nextAdultEducationStage,
       debts: updatedDebts,
       training: nextTraining,
       credentials: nextCredentials,
@@ -2854,12 +3035,14 @@ function handlePerformAction(
       if (state.lastJobSearchMonth === state.currentMonth) {
         return { kind: "rejected", reason: "job-search-limit-reached" };
       }
+      const currentDemand = state.worldRegions[player.regionId]?.economyDemandIndex ?? 1.0;
       const jobRes = attemptAdultJobSearch(
         player,
         state.currentMonth,
         state.rng,
         world,
-        state.organizations
+        state.organizations,
+        currentDemand
       );
       return {
         kind: "accepted",

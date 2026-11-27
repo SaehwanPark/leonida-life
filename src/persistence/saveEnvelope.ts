@@ -346,6 +346,18 @@ const DomainEventSchema = z.discriminatedUnion("kind", [
     affectedPlayer: z.boolean()
   }),
   z.object({
+    kind: z.literal("organization-reopened"),
+    month: z.number().int().nonnegative(),
+    organizationId: z.string().min(1),
+    nameKey: z.string().min(1)
+  }),
+  z.object({
+    kind: z.literal("education-changed"),
+    month: z.number().int().nonnegative(),
+    stage: EducationStageSchema,
+    reason: z.enum(["household-hardship", "health-strain", "ged-completed"])
+  }),
+  z.object({
     kind: z.literal("care-placement-changed"),
     month: z.number().int().nonnegative(),
     carePlacement: CarePlacementSchema,
@@ -399,7 +411,8 @@ const DomainEventSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("housing-changed"),
     month: z.number().int().nonnegative(),
-    tier: HousingTierSchema
+    tier: HousingTierSchema,
+    reason: z.enum(["voluntary", "eviction"]).optional()
   }),
   z.object({
     kind: z.literal("benefits-updated"),
@@ -750,6 +763,20 @@ function toDomainEvent(raw: z.infer<typeof DomainEventSchema>): DomainEvent {
         nameKey: raw.nameKey,
         affectedPlayer: raw.affectedPlayer
       };
+    case "organization-reopened":
+      return {
+        kind: "organization-reopened",
+        month: asMonthIndex(raw.month),
+        organizationId: raw.organizationId,
+        nameKey: raw.nameKey
+      };
+    case "education-changed":
+      return {
+        kind: "education-changed",
+        month: asMonthIndex(raw.month),
+        stage: raw.stage,
+        reason: raw.reason
+      };
     case "care-placement-changed":
       return {
         kind: "care-placement-changed",
@@ -814,7 +841,8 @@ function toDomainEvent(raw: z.infer<typeof DomainEventSchema>): DomainEvent {
       return {
         kind: "housing-changed",
         month: asMonthIndex(raw.month),
-        tier: raw.tier
+        tier: raw.tier,
+        ...(raw.reason !== undefined ? { reason: raw.reason } : {})
       };
     case "benefits-updated":
       return {

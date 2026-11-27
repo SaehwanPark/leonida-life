@@ -139,7 +139,9 @@ export const OccupationDefinitionSchema = z.object({
   titleKey: z.string().min(1),
   employerNameKey: z.string().min(1),
   employerOrgId: z.string().min(1).optional(),
+  regionIds: z.array(z.string().min(1)).min(1).optional(),
   monthlyWageCents: z.number().int().positive(),
+  requiresHighSchool: z.boolean().optional(),
   requiredCredential: z.string().min(1).optional(),
   requiredSkill: z
     .object({

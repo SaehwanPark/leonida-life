@@ -189,6 +189,24 @@
       "capacity": 14,
       "initialAnonymousCount": 9,
       "classification": "designed"
+    },
+    {
+      "id": "org-grassrivers-airboat",
+      "nameKey": "employer.gr.airboat",
+      "regionId": "grassrivers",
+      "origin": "authored",
+      "capacity": 16,
+      "initialAnonymousCount": 10,
+      "classification": "designed"
+    },
+    {
+      "id": "org-kalaga-lumber",
+      "nameKey": "employer.mk.kalaga-lumber",
+      "regionId": "mount-kalaga",
+      "origin": "authored",
+      "capacity": 20,
+      "initialAnonymousCount": 13,
+      "classification": "designed"
     }
   ],
   "authoredNpcs": [
@@ -365,6 +383,7 @@
       "employerNameKey": "employer.pg.gulf-depot",
       "employerOrgId": "org-gulf-depot",
       "monthlyWageCents": 285000,
+      "requiresHighSchool": true,
       "requiredCredential": "cred.office-admin",
       "barredByLegalRecord": true,
       "classification": "designed"
@@ -384,6 +403,7 @@
       "employerNameKey": "employer.vc.ocean-hotel",
       "employerOrgId": "org-ocean-view-hotel",
       "monthlyWageCents": 265000,
+      "requiresHighSchool": true,
       "requiredSkill": { "skillId": "retail", "level": 0.05 },
       "classification": "designed"
     },
@@ -394,9 +414,46 @@
       "employerOrgId": "org-allied-crystal",
       "monthlyWageCents": 215000,
       "classification": "designed"
+    },
+    {
+      "id": "keys-marina-crew",
+      "titleKey": "occupation.keys-marina-crew",
+      "employerNameKey": "employer.keys.marina",
+      "employerOrgId": "org-keys-marina",
+      "monthlyWageCents": 255000,
+      "requiredSkill": { "skillId": "mechanics", "level": 0.05 },
+      "classification": "designed"
+    },
+    {
+      "id": "gr-tour-guide",
+      "titleKey": "occupation.gr-tour-guide",
+      "employerNameKey": "employer.gr.airboat",
+      "employerOrgId": "org-grassrivers-airboat",
+      "monthlyWageCents": 220000,
+      "requiredSkill": { "skillId": "retail", "level": 0.04 },
+      "classification": "designed"
+    },
+    {
+      "id": "mk-forestry-crew",
+      "titleKey": "occupation.mk-forestry-crew",
+      "employerNameKey": "employer.mk.kalaga-lumber",
+      "employerOrgId": "org-kalaga-lumber",
+      "monthlyWageCents": 205000,
+      "requiredSkill": { "skillId": "mechanics", "level": 0.04 },
+      "classification": "designed"
     }
   ],
   "trainingPrograms": [
+    {
+      "id": "prog.ged",
+      "titleKey": "training.prog.ged",
+      "durationMonths": 4,
+      "monthlyTuitionCents": 2500,
+      "grantedCredential": "cred.ged",
+      "skillId": "literacy",
+      "skillGain": 0.12,
+      "classification": "designed"
+    },
     {
       "id": "prog.auto-tech",
       "titleKey": "training.prog.auto-tech",

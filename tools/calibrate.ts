@@ -698,10 +698,22 @@ export function generateCalibrationReport(
     "frugal-only",
     { savingsFocus: "frugal", activityFocus: "balanced", careerFocus: "steady" }
   );
+  const trainingExp = runPairedExperiment(
+    world,
+    "career-steady-vs-prioritize-training",
+    "careerFocus (steady -> prioritize-training)",
+    pairedSeedPrefix,
+    sampleCount,
+    "steady-only",
+    { savingsFocus: "balanced", activityFocus: "balanced", careerFocus: "steady" },
+    "prioritize-training-only",
+    { savingsFocus: "balanced", activityFocus: "balanced", careerFocus: "prioritize-training" }
+  );
   const pairedSingleFactorExperiments: readonly PairedExperimentComparison[] = [
     activityExp,
     careerExp,
-    savingsExp
+    savingsExp,
+    trainingExp
   ];
 
   // 1. Mathematical & Implementation Verification Checks
@@ -763,6 +775,11 @@ export function generateCalibrationReport(
       name: "paired-savings-frugal-net-worth",
       passed: savingsExp.deltaNetWorthAt50Dollars > 0,
       detail: `deltaNetWorthAt50=$${String(savingsExp.deltaNetWorthAt50Dollars)}, deltaArrearsMonths=${String(savingsExp.deltaArrearsMonths)}`
+    },
+    {
+      name: "paired-career-training-credentials",
+      passed: trainingExp.deltaMeanCredentialsAt30 > 0,
+      detail: `deltaMeanCredentialsAt30=${String(trainingExp.deltaMeanCredentialsAt30)}, deltaEmployedRateAt30=${String(trainingExp.deltaEmployedRateAt30)}`
     }
   ];
 

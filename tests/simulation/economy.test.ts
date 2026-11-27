@@ -128,6 +128,7 @@ describe("Socioeconomic domain contracts (M3)", () => {
     }
     const cleanGrad = {
       ...player,
+      educationStage: "graduated" as const,
       credentials: ["cred.office-admin", "cred.auto-tech"],
       legalRecordCount: 0
     };

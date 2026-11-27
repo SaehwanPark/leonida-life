@@ -189,6 +189,18 @@ export function formatDomainEvent(
           : ""
       })}`;
     }
+    case "organization-reopened": {
+      const orgName = formatText(world.catalog, event.nameKey);
+      return `[${dateLabel}] ${formatText(world.catalog, "organization.reopened.log", {
+        orgName,
+        orgParticle: selectParticle(orgName, "이/가")
+      })}`;
+    }
+    case "education-changed":
+      return `[${dateLabel}] ${formatText(world.catalog, "education.changed.log", {
+        stage: formatText(world.catalog, `education.${event.stage}`),
+        reason: formatText(world.catalog, `education.reason.${event.reason}`)
+      })}`;
     case "care-placement-changed": {
       const careTypeLabel =
         event.carePlacement.kind === "family"
@@ -258,7 +270,8 @@ export function formatDomainEvent(
       })}`;
     case "housing-changed": {
       const tier = formatText(world.catalog, `housingTier.${event.tier}`);
-      return `[${dateLabel}] ${formatText(world.catalog, "housing.changed.log", {
+      const key = event.reason === "eviction" ? "housing.changed.eviction.log" : "housing.changed.log";
+      return `[${dateLabel}] ${formatText(world.catalog, key, {
         tier,
         tierParticle: selectParticle(tier, "으로/로")
       })}`;

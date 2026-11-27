@@ -2,6 +2,14 @@
 
 완료된 제품 변경을 최신 버전부터 기록한다. 버전 증가 및 기록 기준은 [버전 관리 정책](docs/VERSIONING.md)을 따른다.
 
+## 0.8.1 - 2026-11-27
+
+### 추가
+- 정규 교육 중퇴·회복 규칙 추가: 가구 장기 연체 및 건강 악화 시 고교 중퇴(`left-early`, `education-changed`) 위험이 발생해 고졸 요건(`requiresHighSchool`) 직종이 제한되며, 성인 검정고시 과정(`prog.ged`) 이수를 통해 학력(`graduated`)과 자격을 회복 가능 (#17)
+- 장기 임대료 연체(지역 성인 기초생활비 3배 초과) 시 비자발적 주거 하향 퇴거(`housing-changed` `eviction`) 모델, 동거 성인 가구원 근로 소득을 통한 가구 생활비 분담(`calculateCoResidentSupportCents`), 현금·저축·자가 자산과 미납·부채를 분리한 순자산(`calculateNetWorthCents`) UI/결산 표시 추가 (#17)
+- 리오나이다 6개 전 지역 고용 기관 및 직종(`org-grassrivers-airboat`, `org-kalaga-lumber`, `keys-marina-crew`, `gr-tour-guide`, `mk-forestry-crew`) 보완, 지역 경기 지수 기반 동적 임금·채용 확률 및 비플레이어 조직의 인력 변동·폐업 후 재개장(`organization-reopened`) 동태 구현 (#17)
+- `tools/calibrate.ts`에 `prioritize-training` 단일 요인 쌍둥이 비교(`paired-career-training-credentials`)를 추가하고 [벤치마크 문서](docs/BENCHMARKS.md)에 고정값·실증값·설계값 및 명목 기준연도 계약 정리 (#17)
+
 ## 0.8.0 - 2026-11-27
 
 ### 추가

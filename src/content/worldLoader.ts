@@ -431,14 +431,14 @@ export function validateCalibrationAlignment(world: LoadedWorld): void {
     }
     if (region.adultMonthlyEssentialCostCents !== baseline.calibratedAdultMonthlyCostCents) {
       throw new Error(
-        `Region ${baseline.regionId} essential cost ${region.adultMonthlyEssentialCostCents} diverges from calibration ${baseline.calibratedAdultMonthlyCostCents}`
+        `Region ${baseline.regionId} essential cost ${String(region.adultMonthlyEssentialCostCents)} diverges from calibration ${String(baseline.calibratedAdultMonthlyCostCents)}`
       );
     }
     const actualShare =
       totalBirthWeight > 0 ? (weightByRegion.get(baseline.regionId) ?? 0) / totalBirthWeight : 0;
     if (Math.abs(actualShare - baseline.birthShare) > 1e-6) {
       throw new Error(
-        `Region ${baseline.regionId} birth share ${actualShare.toFixed(6)} diverges from calibration ${baseline.birthShare}`
+        `Region ${baseline.regionId} birth share ${actualShare.toFixed(6)} diverges from calibration ${String(baseline.birthShare)}`
       );
     }
   }
@@ -461,7 +461,7 @@ export function validateCalibrationAlignment(world: LoadedWorld): void {
       actual.maxAgeYearsInclusive !== expected.maxAgeYearsInclusive ||
       Math.abs(actual.annualProbability - expected.calibratedAnnualProb) > 1e-9
     ) {
-      throw new Error(`port-gellhorn mortality band ${i} diverges from calibration artifact`);
+      throw new Error(`port-gellhorn mortality band ${String(i)} diverges from calibration artifact`);
     }
   }
 }

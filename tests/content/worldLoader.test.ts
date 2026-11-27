@@ -118,7 +118,9 @@ describe("World pack & Korean localization validation (LANG-01)", () => {
 
   it("verifies runtime world pack aligns with empirical calibration baselines", () => {
     const world = loadDefaultWorld();
-    expect(() => validateCalibrationAlignment(world)).not.toThrow();
+    expect(() => {
+      validateCalibrationAlignment(world);
+    }).not.toThrow();
 
     const driftedCostWorld = validateWorldAndCatalog(
       {
@@ -131,7 +133,9 @@ describe("World pack & Korean localization validation (LANG-01)", () => {
       },
       koCatalogJson
     );
-    expect(() => validateCalibrationAlignment(driftedCostWorld)).toThrow(/essential cost/i);
+    expect(() => {
+      validateCalibrationAlignment(driftedCostWorld);
+    }).toThrow(/essential cost/i);
 
     const driftedMortalityWorld = validateWorldAndCatalog(
       {
@@ -149,6 +153,8 @@ describe("World pack & Korean localization validation (LANG-01)", () => {
       },
       koCatalogJson
     );
-    expect(() => validateCalibrationAlignment(driftedMortalityWorld)).toThrow(/mortality band/i);
+    expect(() => {
+      validateCalibrationAlignment(driftedMortalityWorld);
+    }).toThrow(/mortality band/i);
   });
 });

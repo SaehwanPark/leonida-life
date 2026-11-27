@@ -1,5 +1,5 @@
-import type { KoreanCatalog } from "../content/worldSchema.js";
 import type { LoadedWorld } from "../content/worldLoader.js";
+import type { EmploymentStatus } from "../domain/character.js";
 import type { DomainEvent } from "../domain/events.js";
 import { fromMonthIndex, type Cents, type MonthIndex } from "../domain/types.js";
 import type { CommandError } from "../simulation/engine.js";
@@ -25,6 +25,8 @@ export function formatText(
   });
 }
 
+type KoreanCatalog = LoadedWorld["catalog"];
+
 export function formatUsdCents(cents: Cents): string {
   const dollars = Math.round((cents as number) / 100);
   return USD_FORMATTER.format(dollars);
@@ -47,6 +49,20 @@ export function formatRegionName(world: LoadedWorld, regionId: string): string {
     return regionId;
   }
   return formatText(world.catalog, region.nameKey);
+}
+
+export function formatEmployment(catalog: KoreanCatalog, status: EmploymentStatus): string {
+  switch (status.kind) {
+    case "unemployed":
+      return formatText(catalog, "employment.unemployed");
+    case "employed":
+      return `${formatText(catalog, status.employerNameKey)} · ${formatText(
+        catalog,
+        `occupation.${status.occupationId}`
+      )}`;
+    case "retired":
+      return formatText(catalog, "employment.retired");
+  }
 }
 
 export function formatDomainEvent(
@@ -74,6 +90,34 @@ export function formatDomainEvent(
     }
     case "month-advanced":
       return `[${dateLabel}] ${formatAge(world.catalog, event.ageMonths)}`;
+    case "adulthood-reached":
+      return `[${dateLabel}] ${formatText(world.catalog, "adulthood.reached.log", {
+        education: formatText(world.catalog, `education.${event.educationStage}`),
+        personalCash: formatUsdCents(event.personalCashCents),
+        householdCash: formatUsdCents(event.householdCashCents)
+      })}`;
+    case "arrears-incurred":
+      return `[${dateLabel}] ${formatText(world.catalog, "arrears.incurred.log", {
+        scope: formatText(world.catalog, `arrears.scope.${event.scope}`),
+        shortfall: formatUsdCents(event.shortfallCents),
+        totalArrears: formatUsdCents(event.totalArrearsCents)
+      })}`;
+    case "employment-changed":
+      if (event.status.kind === "employed") {
+        return `[${dateLabel}] ${formatText(world.catalog, "employment.hired.log", {
+          employer: formatText(world.catalog, event.status.employerNameKey),
+          occupation: formatText(world.catalog, `occupation.${event.status.occupationId}`),
+          wage: formatUsdCents(event.status.monthlyWageCents)
+        })}`;
+      }
+      if (event.status.kind === "retired") {
+        return `[${dateLabel}] ${formatText(world.catalog, "employment.retired.log", {
+          pension: formatUsdCents(event.status.monthlyPensionCents)
+        })}`;
+      }
+      return `[${dateLabel}] ${formatText(world.catalog, "employment.unemployed")}`;
+    case "job-search-failed":
+      return `[${dateLabel}] ${formatText(world.catalog, "employment.searchFailed.log")}`;
     case "encounter-presented":
       return `[${dateLabel}] ${formatText(world.catalog, event.narrativeKey)}`;
     case "choice-resolved":
@@ -107,5 +151,11 @@ export function formatCommandError(catalog: KoreanCatalog, reason: CommandError)
       return formatText(catalog, "error.commandRejected.invalidAdvanceMonths");
     case "forbidden-for-age":
       return formatText(catalog, "error.commandRejected.forbiddenForAge");
+    case "insufficient-cash":
+      return formatText(catalog, "error.commandRejected.insufficientCash");
+    case "no-arrears":
+      return formatText(catalog, "error.commandRejected.noArrears");
+    case "already-employed":
+      return formatText(catalog, "error.commandRejected.alreadyEmployed");
   }
 }

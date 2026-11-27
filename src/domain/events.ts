@@ -8,7 +8,7 @@ import type {
   MonthIndex,
   RegionId
 } from "./types.js";
-import type { BirthContext } from "./character.js";
+import type { BirthContext, EducationStage, EmploymentStatus } from "./character.js";
 
 export type DomainEvent =
   | Readonly<{
@@ -24,6 +24,32 @@ export type DomainEvent =
       month: MonthIndex;
       ageMonths: number;
       householdCashCents: Cents;
+      personalCashCents: Cents;
+    }>
+  | Readonly<{
+      kind: "adulthood-reached";
+      month: MonthIndex;
+      ageMonths: number;
+      educationStage: EducationStage;
+      personalCashCents: Cents;
+      householdCashCents: Cents;
+      skillsSnapshot: Readonly<Record<string, number>>;
+    }>
+  | Readonly<{
+      kind: "arrears-incurred";
+      month: MonthIndex;
+      scope: "household" | "personal";
+      shortfallCents: Cents;
+      totalArrearsCents: Cents;
+    }>
+  | Readonly<{
+      kind: "employment-changed";
+      month: MonthIndex;
+      status: EmploymentStatus;
+    }>
+  | Readonly<{
+      kind: "job-search-failed";
+      month: MonthIndex;
     }>
   | Readonly<{
       kind: "encounter-presented";
@@ -53,6 +79,11 @@ export type DomainEvent =
       causeKey: string;
     }>;
 
+export type UnavailableChoice = Readonly<{
+  choiceId: ChoiceId;
+  reasonKey: string;
+}>;
+
 export type ActiveEncounter = Readonly<{
   instanceId: EncounterInstanceId;
   encounterId: EncounterId;
@@ -60,6 +91,7 @@ export type ActiveEncounter = Readonly<{
   narrativeKey: string;
   participantIds: readonly CharacterId[];
   availableChoiceIds: readonly ChoiceId[];
+  unavailableChoices: readonly UnavailableChoice[];
 }>;
 
 export type LifeSummary = Readonly<{
@@ -71,8 +103,13 @@ export type LifeSummary = Readonly<{
   causeKey: string;
   regionId: RegionId;
   birthContext: BirthContext;
+  reachedAdulthood: boolean;
+  finalEducationStage: EducationStage;
+  finalEmployment: EmploymentStatus;
   finalCashCents: Cents;
   finalHouseholdCashCents: Cents;
+  finalArrearsCents: Cents;
+  relationshipCount: number;
   resolvedEncounterCount: number;
   notableChoices: readonly Readonly<{
     month: MonthIndex;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createSessionController, type SessionController } from "../application/session.js";
 import { loadDefaultWorld } from "../content/worldLoader.js";
-import { deriveAgeMonths } from "../domain/types.js";
+import { deriveAgeMonths, deriveAgeYears } from "../domain/types.js";
 import type { SaveSlotRecord } from "../persistence/saveEnvelope.js";
 import { createBrowserSaveStore, type SaveStore } from "../persistence/storage.js";
 import {
@@ -9,6 +9,7 @@ import {
   formatCalendarMonth,
   formatCommandError,
   formatDomainEvent,
+  formatEmployment,
   formatRegionName,
   formatText,
   formatUsdCents
@@ -19,6 +20,8 @@ import styles from "./App.module.css";
 type AppProps = Readonly<{
   saveStore?: SaveStore;
 }>;
+
+type ViewTab = "log" | "character" | "household" | "finance";
 
 function cx(...parts: readonly (string | false | undefined)[]): string {
   return parts.filter((part): part is string => typeof part === "string" && part.length > 0).join(" ");
@@ -36,6 +39,7 @@ export function App({ saveStore }: AppProps) {
   const [gameState, setGameState] = useState<GameState>(() =>
     controller.startNewLife("leonida-001")
   );
+  const [activeTab, setActiveTab] = useState<ViewTab>("log");
   const [selectedChoiceIdx, setSelectedChoiceIdx] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [slotNameInput, setSlotNameInput] = useState("slot-1");
@@ -75,6 +79,7 @@ export function App({ saveStore }: AppProps) {
     setErrorMessage(null);
     setGameState(controller.startNewLife(trimmed));
     setSelectedChoiceIdx(0);
+    setActiveTab("log");
   }, [catalog, controller, seedInput]);
 
   const handleRandomSeed = useCallback(() => {
@@ -83,6 +88,7 @@ export function App({ saveStore }: AppProps) {
     setErrorMessage(null);
     setGameState(controller.startNewLife(randomSeed));
     setSelectedChoiceIdx(0);
+    setActiveTab("log");
   }, [controller]);
 
   const activeEncounter =
@@ -101,6 +107,11 @@ export function App({ saveStore }: AppProps) {
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT")
       ) {
+        return;
+      }
+      if (event.key === "Escape" && activeTab !== "log") {
+        event.preventDefault();
+        setActiveTab("log");
         return;
       }
       if (activeEncounter === null) {
@@ -137,12 +148,14 @@ export function App({ saveStore }: AppProps) {
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [activeEncounter, dispatchCommand, selectedChoiceIdx]);
+  }, [activeEncounter, activeTab, dispatchCommand, selectedChoiceIdx]);
 
   const player = gameState.characters[gameState.playerId];
   const household = player !== undefined ? gameState.households[player.householdId] : undefined;
   const ageMonths =
     player !== undefined ? deriveAgeMonths(player.birthMonth, gameState.currentMonth) : 0;
+  const ageYears =
+    player !== undefined ? deriveAgeYears(player.birthMonth, gameState.currentMonth) : 0;
 
   const handleSaveSlot = async () => {
     const slotName = slotNameInput.trim() || "slot-1";
@@ -229,6 +242,10 @@ export function App({ saveStore }: AppProps) {
               </span>
             </div>
             <div className={styles.statusItem}>
+              <span className={styles.statusLabel}>{formatText(catalog, "ui.employmentLabel")}</span>
+              <span className={styles.statusValue}>{formatEmployment(catalog, player.employment)}</span>
+            </div>
+            <div className={styles.statusItem}>
               <span className={styles.statusLabel}>{formatText(catalog, "ui.personalCash")}</span>
               <span className={styles.statusValue}>{formatUsdCents(player.cashCents)}</span>
             </div>
@@ -240,23 +257,137 @@ export function App({ saveStore }: AppProps) {
         )}
       </header>
 
+      <nav className={styles.tabBar} aria-label="정보 탐색">
+        {(
+          [
+            ["log", "ui.tab.log"],
+            ["character", "ui.tab.character"],
+            ["household", "ui.tab.household"],
+            ["finance", "ui.tab.finance"]
+          ] as const
+        ).map(([tabKey, labelKey]) => (
+          <button
+            key={tabKey}
+            type="button"
+            className={cx(styles.tabButton, activeTab === tabKey && styles.tabButtonActive)}
+            onClick={() => {
+              setActiveTab(tabKey);
+            }}
+          >
+            {formatText(catalog, labelKey)}
+          </button>
+        ))}
+      </nav>
+
       {errorMessage !== null && (
         <div role="alert" className={styles.errorBanner}>
           {errorMessage}
         </div>
       )}
 
-      <section className={styles.card} aria-label={formatText(catalog, "ui.lifeLogTitle")}>
-        <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.lifeLogTitle")}</h2>
-        <ul className={styles.logList}>
-          {player !== undefined &&
-            gameState.lifeLog.map((ev, index) => (
-              <li key={`${ev.kind}-${String(ev.month)}-${String(index)}`} className={styles.logEntry}>
-                {formatDomainEvent(ev, player.birthMonth, controller.world)}
-              </li>
-            ))}
-        </ul>
-      </section>
+      {activeTab === "log" && (
+        <section className={styles.card} aria-label={formatText(catalog, "ui.lifeLogTitle")}>
+          <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.lifeLogTitle")}</h2>
+          <ul className={styles.logList}>
+            {player !== undefined &&
+              gameState.lifeLog.map((ev, index) => (
+                <li
+                  key={`${ev.kind}-${String(ev.month)}-${String(index)}`}
+                  className={styles.logEntry}
+                >
+                  {formatDomainEvent(ev, player.birthMonth, controller.world)}
+                </li>
+              ))}
+          </ul>
+        </section>
+      )}
+
+      {activeTab === "character" && player !== undefined && (
+        <section className={styles.card} aria-label={formatText(catalog, "ui.tab.character")}>
+          <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.tab.character")}</h2>
+          <div className={styles.detailGrid}>
+            <div className={styles.detailBox}>
+              <div className={styles.statusLabel}>{formatText(catalog, "ui.educationLabel")}</div>
+              <div className={styles.statusValue}>
+                {formatText(catalog, `education.${player.educationStage}`)}
+              </div>
+            </div>
+            <div className={styles.detailBox}>
+              <div className={styles.statusLabel}>{formatText(catalog, "ui.employmentLabel")}</div>
+              <div className={styles.statusValue}>{formatEmployment(catalog, player.employment)}</div>
+            </div>
+            <div className={styles.detailBox}>
+              <div className={styles.statusLabel}>보유 기술</div>
+              <div className={styles.statusValue}>
+                {Object.keys(player.skills).length === 0
+                  ? "아직 익힌 기술 없음"
+                  : Object.entries(player.skills)
+                      .map(([k, v]) => `${k}: ${String(Math.round(v * 100))}%`)
+                      .join(", ")}
+              </div>
+            </div>
+          </div>
+          <p className={styles.hint}>{formatText(catalog, "ui.keyboardHint")}</p>
+        </section>
+      )}
+
+      {activeTab === "household" && household !== undefined && (
+        <section className={styles.card} aria-label={formatText(catalog, "ui.tab.household")}>
+          <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.tab.household")}</h2>
+          <div className={styles.detailGrid}>
+            <div className={styles.detailBox}>
+              <div className={styles.statusLabel}>{formatText(catalog, "ui.housingLabel")}</div>
+              <div className={styles.statusValue}>
+                {formatText(catalog, household.housingTypeKey)}
+              </div>
+            </div>
+            <div className={styles.detailBox}>
+              <div className={styles.statusLabel}>가구 구성원</div>
+              <div className={styles.statusValue}>
+                {household.memberIds
+                  .map((id) => gameState.characters[id]?.name ?? id)
+                  .join(", ")}
+              </div>
+            </div>
+            <div className={styles.detailBox}>
+              <div className={styles.statusLabel}>관계 목록</div>
+              <div className={styles.statusValue}>
+                {gameState.relationships
+                  .map((rel) => {
+                    const target = gameState.characters[rel.toId]?.name ?? rel.toId;
+                    const kindLabel = formatText(catalog, `relationship.${rel.kind}`);
+                    return `${target}(${kindLabel})`;
+                  })
+                  .join(", ")}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {activeTab === "finance" && player !== undefined && household !== undefined && (
+        <section className={styles.card} aria-label={formatText(catalog, "ui.tab.finance")}>
+          <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.tab.finance")}</h2>
+          <div className={styles.detailGrid}>
+            <div className={styles.detailBox}>
+              <div className={styles.statusLabel}>{formatText(catalog, "ui.personalCash")}</div>
+              <div className={styles.statusValue}>{formatUsdCents(player.cashCents)}</div>
+            </div>
+            <div className={styles.detailBox}>
+              <div className={styles.statusLabel}>{formatText(catalog, "ui.personalArrears")}</div>
+              <div className={styles.statusValue}>{formatUsdCents(player.arrearsCents)}</div>
+            </div>
+            <div className={styles.detailBox}>
+              <div className={styles.statusLabel}>{formatText(catalog, "ui.householdCash")}</div>
+              <div className={styles.statusValue}>{formatUsdCents(household.cashCents)}</div>
+            </div>
+            <div className={styles.detailBox}>
+              <div className={styles.statusLabel}>{formatText(catalog, "ui.householdArrears")}</div>
+              <div className={styles.statusValue}>{formatUsdCents(household.arrearsCents)}</div>
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className={styles.card} aria-label={formatText(catalog, "ui.currentActionTitle")}>
         {gameState.phase.kind === "awaiting-choice" && activeEncounter !== null && (
@@ -287,6 +418,18 @@ export function App({ saveStore }: AppProps) {
                   >
                     {`${String(idx + 1)}. ${label}`}
                   </button>
+                );
+              })}
+              {activeEncounter.unavailableChoices.map((locked) => {
+                const choiceDef = encounterDef?.choices.find((c) => c.id === locked.choiceId);
+                const label =
+                  choiceDef !== undefined
+                    ? formatText(catalog, choiceDef.labelKey)
+                    : locked.choiceId;
+                return (
+                  <div key={locked.choiceId} className={styles.choiceLocked} aria-disabled="true">
+                    {`${label} (${formatText(catalog, locked.reasonKey)})`}
+                  </div>
                 );
               })}
             </div>
@@ -345,6 +488,28 @@ export function App({ saveStore }: AppProps) {
               >
                 {formatText(catalog, "ui.advanceToChoice")}
               </button>
+              {ageYears >= 18 && player?.employment.kind === "unemployed" && (
+                <button
+                  type="button"
+                  className={styles.button}
+                  onClick={() => {
+                    dispatchCommand({ kind: "perform-action", action: "seek-adult-employment" });
+                  }}
+                >
+                  {formatText(catalog, "ui.seekEmployment")}
+                </button>
+              )}
+              {ageYears >= 18 && player !== undefined && (player.arrearsCents as number) > 0 && (
+                <button
+                  type="button"
+                  className={styles.button}
+                  onClick={() => {
+                    dispatchCommand({ kind: "perform-action", action: "pay-arrears" });
+                  }}
+                >
+                  {formatText(catalog, "ui.payArrears")}
+                </button>
+              )}
             </div>
           </>
         )}
@@ -359,10 +524,21 @@ export function App({ saveStore }: AppProps) {
               )} (${formatText(catalog, gameState.phase.summary.causeKey)})`}
             </p>
             <p className={styles.hint}>
+              {`${formatText(catalog, "ui.educationLabel")}: ${formatText(
+                catalog,
+                `education.${gameState.phase.summary.finalEducationStage}`
+              )} · ${formatText(catalog, "ui.employmentLabel")}: ${formatEmployment(
+                catalog,
+                gameState.phase.summary.finalEmployment
+              )}`}
+            </p>
+            <p className={styles.hint}>
               {`${formatText(catalog, "ui.personalCash")}: ${formatUsdCents(
                 gameState.phase.summary.finalCashCents
               )} · ${formatText(catalog, "ui.householdCash")}: ${formatUsdCents(
                 gameState.phase.summary.finalHouseholdCashCents
+              )} · ${formatText(catalog, "ui.personalArrears")}: ${formatUsdCents(
+                gameState.phase.summary.finalArrearsCents
               )}`}
             </p>
             <div className={styles.buttonRow}>

@@ -1,0 +1,93 @@
+{
+  "engineVersion": "0.4.0",
+  "worldPackVersion": "0.4.0-m4",
+  "calibrationVersion": "0.5.0-m5",
+  "seedPrefix": "cal-holdout",
+  "sampleCount": 200,
+  "policies": [
+    {
+      "policy": "first-choice",
+      "sampleCount": 200,
+      "ineligibleFamilyStarts": 0,
+      "fosterCareStarts": 20,
+      "earlyDeathsBefore18": 4,
+      "meanLifespanYears": 73.39,
+      "medianLifespanYears": 77.83,
+      "meanPersonalCashDollars": 112364,
+      "meanSavingsDollars": 0,
+      "meanArrearsDollars": 276889,
+      "meanMechanicsSkill": 0.3393,
+      "meanLiteracySkill": 0,
+      "elapsedMs": 278.5,
+      "msPerLife": 1.39
+    },
+    {
+      "policy": "frugal-first",
+      "sampleCount": 200,
+      "ineligibleFamilyStarts": 0,
+      "fosterCareStarts": 20,
+      "earlyDeathsBefore18": 4,
+      "meanLifespanYears": 73.39,
+      "medianLifespanYears": 77.83,
+      "meanPersonalCashDollars": 576289,
+      "meanSavingsDollars": 0,
+      "meanArrearsDollars": 10175,
+      "meanMechanicsSkill": 0.3483,
+      "meanLiteracySkill": 0,
+      "elapsedMs": 247.1,
+      "msPerLife": 1.24
+    },
+    {
+      "policy": "study-focused",
+      "sampleCount": 200,
+      "ineligibleFamilyStarts": 0,
+      "fosterCareStarts": 20,
+      "earlyDeathsBefore18": 4,
+      "meanLifespanYears": 73.39,
+      "medianLifespanYears": 77.83,
+      "meanPersonalCashDollars": 22888,
+      "meanSavingsDollars": 1008318,
+      "meanArrearsDollars": 46036,
+      "meanMechanicsSkill": 0.1725,
+      "meanLiteracySkill": 0.9974,
+      "elapsedMs": 241.2,
+      "msPerLife": 1.21
+    },
+    {
+      "policy": "workshop-focused",
+      "sampleCount": 200,
+      "ineligibleFamilyStarts": 0,
+      "fosterCareStarts": 20,
+      "earlyDeathsBefore18": 4,
+      "meanLifespanYears": 73.39,
+      "medianLifespanYears": 77.83,
+      "meanPersonalCashDollars": 25145,
+      "meanSavingsDollars": 1155487,
+      "meanArrearsDollars": 42437,
+      "meanMechanicsSkill": 0.9973,
+      "meanLiteracySkill": 0,
+      "elapsedMs": 228.3,
+      "msPerLife": 1.14
+    }
+  ],
+  "validation": {
+    "passed": true,
+    "checks": [
+      {
+        "name": "zero-ineligible-family-starts",
+        "passed": true,
+        "detail": "ineligible=0"
+      },
+      {
+        "name": "lifespan-within-tolerance",
+        "passed": true,
+        "detail": "observed=73.39y vs target=73.13y"
+      },
+      {
+        "name": "policy-skill-divergence",
+        "passed": true,
+        "detail": "studyLit=0.9974, workshopMech=0.9973"
+      }
+    ]
+  }
+}

@@ -19,7 +19,7 @@ GTA VI의 리오나이다를 배경으로, 통계 기반 인생 시뮬레이터�
 
 ## 개발 상태
 
-**초기 구현 진행 중 (`0.4.0`, M4 살아 있는 리오나이다 완료).** GTA VI 기반 6개 지역(포트 겔혼·바이스 시티·리오나이다 키스·앰브로시아·그래스리버스·칼라가산)과 지역 이동 경로, 혼합 해상도 배경 모집단(`POP-01`), 정원 보존 조직(`ORG-01`), 휴면 NPC 재등장(`NPC-01`), 지역 단위 공유 충격(`EVT-01`), 세계관 근거 분류(`canon`/`empirical`/`designed`) 및 UI `세계` 탭을 지원한다.
+**초기 구현 진행 중 (`0.5.0`, M5 실증적 보정 및 연구 파이프라인 완료).** 오프라인 Python(`uv`, Polars, NumPy/SciPy) 출처 매니페스트 및 보정 산출물(`world/leonida/empirical-calibration.json`)을 생성하고, 헤드리스 시뮬레이션 실험실(`npm run calibrate`)로 출생 적격성·수명 기대값·정책 분기 및 처리량을 검증한다.
 
 주요 명령:
 
@@ -27,11 +27,12 @@ GTA VI의 리오나이다를 배경으로, 통계 기반 인생 시뮬레이터�
 - `npm run build` — 타입 검사 및 프로덕션 정적 빌드
 - `npm run lint` — ESLint 검사
 - `npm run typecheck` — TypeScript strict 검사
-- `npm run validate:world` — World Pack 및 한국어 카탈로그 검증
+- `npm run validate:world` — World Pack, 보정 산출물 및 한국어 카탈로그 검증
 - `npm test` — Vitest 단위·속성·통합 테스트 실행
 - `npm run simulate -- --seed <시드>` — 헤드리스 생애 시뮬레이션 CLI 실행
+- `npm run calibrate -- --count 200 --check` — 홀드아웃 시드 코호트 보정 및 정책 비교 검증
 
-구현 기술스택: TypeScript(strict), React, Vite, CSS Modules, Zod, IndexedDB, Vitest, fast-check. Python(uv, Polars, NumPy/SciPy)은 M5 오프라인 데이터 연구와 모델 보정에 활용한다.
+구현 기술스택: TypeScript(strict), React, Vite, CSS Modules, Zod, IndexedDB, Vitest, fast-check. Python(uv, Polars, NumPy/SciPy)은 `research/` 오프라인 데이터 연구와 모델 보정에 활용한다.
 
 ## 프로젝트 문서
 

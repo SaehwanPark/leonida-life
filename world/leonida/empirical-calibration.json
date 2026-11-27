@@ -1,0 +1,169 @@
+{
+  "calibrationVersion": "0.5.0-m5",
+  "sourceManifestSha256": "4731574195f75cb44428a094aebcb75714fcc0aa6153b8a84ec33863616c7a24",
+  "fpgGuidelines": {
+    "year": 2008,
+    "baseCents": 1040000,
+    "perAdditionalPersonCents": 360000,
+    "classification": "empirical",
+    "thresholdsByFamilySize": [
+      {
+        "familySize": 1,
+        "fpgThresholdCents": 1040000,
+        "classification": "empirical"
+      },
+      {
+        "familySize": 2,
+        "fpgThresholdCents": 1400000,
+        "classification": "empirical"
+      },
+      {
+        "familySize": 3,
+        "fpgThresholdCents": 1760000,
+        "classification": "empirical"
+      },
+      {
+        "familySize": 4,
+        "fpgThresholdCents": 2120000,
+        "classification": "empirical"
+      },
+      {
+        "familySize": 5,
+        "fpgThresholdCents": 2480000,
+        "classification": "empirical"
+      },
+      {
+        "familySize": 6,
+        "fpgThresholdCents": 2840000,
+        "classification": "empirical"
+      },
+      {
+        "familySize": 7,
+        "fpgThresholdCents": 3200000,
+        "classification": "empirical"
+      },
+      {
+        "familySize": 8,
+        "fpgThresholdCents": 3560000,
+        "classification": "empirical"
+      }
+    ]
+  },
+  "mortalityBaseline": {
+    "classification": "empirical",
+    "analyticalLifeExpectancyYears": 73.13,
+    "bands": [
+      {
+        "minAgeYears": 0,
+        "maxAgeYearsInclusive": 0,
+        "empiricalAnnualProb": 0.0065,
+        "leonidaAdjustment": -0.0005,
+        "causeKey": "death.cause.infant",
+        "calibratedAnnualProb": 0.006
+      },
+      {
+        "minAgeYears": 1,
+        "maxAgeYearsInclusive": 17,
+        "empiricalAnnualProb": 0.00045,
+        "leonidaAdjustment": 5e-05,
+        "causeKey": "death.cause.accident",
+        "calibratedAnnualProb": 0.0005
+      },
+      {
+        "minAgeYears": 18,
+        "maxAgeYearsInclusive": 44,
+        "empiricalAnnualProb": 0.0018,
+        "leonidaAdjustment": 0.0002,
+        "causeKey": "death.cause.illness",
+        "calibratedAnnualProb": 0.002
+      },
+      {
+        "minAgeYears": 45,
+        "maxAgeYearsInclusive": 64,
+        "empiricalAnnualProb": 0.0075,
+        "leonidaAdjustment": 0.0005,
+        "causeKey": "death.cause.chronic",
+        "calibratedAnnualProb": 0.008
+      },
+      {
+        "minAgeYears": 65,
+        "maxAgeYearsInclusive": 84,
+        "empiricalAnnualProb": 0.044,
+        "leonidaAdjustment": 0.001,
+        "causeKey": "death.cause.aging",
+        "calibratedAnnualProb": 0.045
+      },
+      {
+        "minAgeYears": 85,
+        "maxAgeYearsInclusive": 99,
+        "empiricalAnnualProb": 0.215,
+        "leonidaAdjustment": 0.005,
+        "causeKey": "death.cause.aging",
+        "calibratedAnnualProb": 0.22
+      },
+      {
+        "minAgeYears": 100,
+        "maxAgeYearsInclusive": 120,
+        "empiricalAnnualProb": 1.0,
+        "leonidaAdjustment": 0.0,
+        "causeKey": "death.cause.aging",
+        "calibratedAnnualProb": 1.0
+      }
+    ]
+  },
+  "regionalBaselines": [
+    {
+      "regionId": "port-gellhorn",
+      "empiricalAdultMonthlyCostCents": 132000,
+      "leonidaAdjustmentCents": 3000,
+      "birthShare": 0.8,
+      "calibratedAdultMonthlyCostCents": 135000
+    },
+    {
+      "regionId": "vice-city",
+      "empiricalAdultMonthlyCostCents": 188000,
+      "leonidaAdjustmentCents": 7000,
+      "birthShare": 0.15,
+      "calibratedAdultMonthlyCostCents": 195000
+    },
+    {
+      "regionId": "leonida-keys",
+      "empiricalAdultMonthlyCostCents": 175000,
+      "leonidaAdjustmentCents": 3000,
+      "birthShare": 0.0,
+      "calibratedAdultMonthlyCostCents": 178000
+    },
+    {
+      "regionId": "ambrosia",
+      "empiricalAdultMonthlyCostCents": 120000,
+      "leonidaAdjustmentCents": 4000,
+      "birthShare": 0.05,
+      "calibratedAdultMonthlyCostCents": 124000
+    },
+    {
+      "regionId": "grassrivers",
+      "empiricalAdultMonthlyCostCents": 115000,
+      "leonidaAdjustmentCents": 3000,
+      "birthShare": 0.0,
+      "calibratedAdultMonthlyCostCents": 118000
+    },
+    {
+      "regionId": "mount-kalaga",
+      "empiricalAdultMonthlyCostCents": 112000,
+      "leonidaAdjustmentCents": 3000,
+      "birthShare": 0.0,
+      "calibratedAdultMonthlyCostCents": 115000
+    }
+  ],
+  "validationTargets": {
+    "cohortSampleSize": 200,
+    "maxIneligibleFamilyStarts": 0,
+    "fosterStratumTargetWeight": 0.1,
+    "fosterStratum99PctCountRange": [
+      10,
+      32
+    ],
+    "expectedLifeExpectancyYears": 73.13,
+    "lifeExpectancyToleranceYears": 6.0
+  }
+}

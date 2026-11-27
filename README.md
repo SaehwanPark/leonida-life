@@ -19,7 +19,7 @@ GTA VI의 리오나이다를 배경으로, 통계 기반 인생 시뮬레이터�
 
 ## 개발 상태
 
-**설계 단계.** 현재 저장소에는 기획 및 설계 문서가 있으며, 실행 가능한 게임은 아직 없다. 설치 명령, 스크린샷, 릴리즈 배지, 빌드 상태는 실제 구현 이후 추가한다.
+**설계 단계.** 현재 저장소에는 기획 및 설계 문서가 있으며, 실행 가능한 게임은 아직 없다. 설치 명령, 실제 게임 스크린샷, 릴리즈 배지, 빌드 상태는 구현 이후 추가한다. [목표 플레이 경험](docs/EXPERIENCE.md)에는 디자인 참고용 목업과 시연이 있다.
 
 예정 기술스택: TypeScript(strict), React, Vite, CSS Modules, Zod, IndexedDB, Vitest, fast-check, Playwright. Python(uv, Polars, NumPy/SciPy)은 오프라인 데이터 연구와 모델 보정에만 활용한다.
 
@@ -29,6 +29,7 @@ GTA VI의 리오나이다를 배경으로, 통계 기반 인생 시뮬레이터�
 | --- | --- |
 | [프로젝트 제안서](docs/PROPOSAL.md) | 비전, 범위, 우선순위, 위험 요소, 개발 전략 |
 | [게임 명세](docs/SPECIFICATION.md) | 게임 규칙, 시뮬레이션 계약 및 인수 조건 |
+| [목표 플레이 경험](docs/EXPERIENCE.md) | UI 목업, 인터랙션 시연, 대표 생애 및 UX 방향 |
 | [모델링 문서](docs/modeling/README.md) | 세계, 모집단, 집단, 인물, 사건의 개념적·수학적 계약 |
 | [기술설계](docs/TECHNICAL_DESIGN.md) | 아키텍처, 모델링, 콘텐츠, 저장, 검증 |
 | [벤치마크 조사](docs/BENCHMARKS.md) | 레퍼런스 게임, 공개 데이터, 연구 및 검증 계획 |

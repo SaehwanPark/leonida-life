@@ -4,11 +4,13 @@ import koCatalogJson from "../../world/leonida/ko-KR.json" with { type: "json" }
 import { loadDefaultWorld, validateWorldAndCatalog } from "../../src/content/worldLoader.js";
 
 describe("World pack & Korean localization validation (LANG-01)", () => {
-  it("loads M2 childhood & household world pack and complete Korean catalog", () => {
+  it("loads M3 socioeconomic world pack and complete Korean catalog", () => {
     const world = loadDefaultWorld();
-    expect(world.pack.version).toBe("0.2.0-m2");
-    expect(world.pack.encounters.length).toBeGreaterThanOrEqual(14);
-    expect(Object.keys(world.catalog).length).toBeGreaterThan(150);
+    expect(world.pack.version).toBe("0.3.0-m3");
+    expect(world.pack.occupations.length).toBeGreaterThanOrEqual(7);
+    expect(world.pack.trainingPrograms.length).toBeGreaterThanOrEqual(2);
+    expect(world.pack.encounters.length).toBeGreaterThanOrEqual(18);
+    expect(Object.keys(world.catalog).length).toBeGreaterThan(240);
   });
 
   it("rejects family birth strata with income >= 100% FPG", () => {

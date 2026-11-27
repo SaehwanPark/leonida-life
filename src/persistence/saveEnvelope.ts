@@ -14,6 +14,7 @@ import type {
   BirthContext,
   CarePlacement,
   Character,
+  DebtContract,
   EmploymentStatus,
   Household,
   Relationship
@@ -26,7 +27,7 @@ import {
   serializeRngStreams
 } from "../simulation/prng.js";
 
-export const SAVE_SCHEMA_VERSION = 3 as const;
+export const SAVE_SCHEMA_VERSION = 4 as const;
 
 const SerializedPcg32Schema = z.object({
   state: z.string().regex(/^[0-9a-f]+$/i),
@@ -69,6 +70,13 @@ const EducationStageSchema = z.enum([
   "left-early"
 ]);
 
+const HousingTierSchema = z.enum([
+  "shared-room",
+  "studio-rental",
+  "one-bedroom",
+  "owned-home"
+]);
+
 const EmploymentStatusSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("unemployed") }),
   z.object({
@@ -84,6 +92,38 @@ const EmploymentStatusSchema = z.discriminatedUnion("kind", [
     monthlyPensionCents: z.number().int().nonnegative()
   })
 ]);
+
+const DebtContractSchema = z.object({
+  id: z.string().min(1),
+  lenderKey: z.string().min(1),
+  principalCents: z.number().int().nonnegative(),
+  remainingCents: z.number().int().nonnegative(),
+  monthlyInterestBps: z.number().int().nonnegative(),
+  minimumMonthlyPaymentCents: z.number().int().nonnegative(),
+  missedMonths: z.number().int().nonnegative(),
+  status: z.enum(["active", "paid", "defaulted"])
+});
+
+const TrainingEnrollmentSchema = z.object({
+  programId: z.string().min(1),
+  remainingMonths: z.number().int().nonnegative(),
+  monthlyTuitionCents: z.number().int().nonnegative()
+});
+
+const SmallBusinessSchema = z.object({
+  id: z.string().min(1),
+  nameKey: z.string().min(1),
+  cashCents: z.number().int().nonnegative(),
+  monthlyBaseRevenueCents: z.number().int().nonnegative(),
+  monthlyOperatingCostCents: z.number().int().nonnegative(),
+  active: z.boolean()
+});
+
+const BenefitsStateSchema = z.object({
+  foodAssistanceActive: z.boolean(),
+  healthSubsidyActive: z.boolean(),
+  independentLivingSupportActive: z.boolean()
+});
 
 const RelationshipSchema = z.object({
   id: z.string().min(1),
@@ -114,9 +154,22 @@ const CharacterSchema = z.object({
   birthContext: BirthContextSchema,
   carePlacement: CarePlacementSchema.default({ kind: "family" }),
   educationStage: EducationStageSchema.default("none"),
+  housingTier: HousingTierSchema.default("shared-room"),
   employment: EmploymentStatusSchema.default({ kind: "unemployed" }),
   cashCents: z.number().int().nonnegative(),
+  savingsAssetsCents: z.number().int().nonnegative().default(0),
   arrearsCents: z.number().int().nonnegative().default(0),
+  debts: z.array(DebtContractSchema).default([]),
+  credentials: z.array(z.string()).default([]),
+  training: TrainingEnrollmentSchema.nullable().default(null),
+  business: SmallBusinessSchema.nullable().default(null),
+  benefits: BenefitsStateSchema.default({
+    foodAssistanceActive: false,
+    healthSubsidyActive: false,
+    independentLivingSupportActive: false
+  }),
+  legalRecordCount: z.number().int().nonnegative().default(0),
+  incarceratedMonthsRemaining: z.number().int().nonnegative().default(0),
   attributes: z.object({
     problemSolving: z.number().min(0).max(1),
     practical: z.number().min(0).max(1),
@@ -155,6 +208,9 @@ const ActivityFocusSchema = z.enum([
   "social",
   "household-help"
 ]);
+
+const SavingsFocusSchema = z.enum(["balanced", "frugal", "invest-savings"]);
+const CareerFocusSchema = z.enum(["steady", "auto-job-search", "prioritize-training"]);
 
 const DomainEventSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -219,6 +275,55 @@ const DomainEventSchema = z.discriminatedUnion("kind", [
     month: z.number().int().nonnegative()
   }),
   z.object({
+    kind: z.literal("training-started"),
+    month: z.number().int().nonnegative(),
+    programId: z.string().min(1)
+  }),
+  z.object({
+    kind: z.literal("training-completed"),
+    month: z.number().int().nonnegative(),
+    programId: z.string().min(1),
+    credentialId: z.string().min(1)
+  }),
+  z.object({
+    kind: z.literal("debt-taken"),
+    month: z.number().int().nonnegative(),
+    debtId: z.string().min(1),
+    principalCents: z.number().int()
+  }),
+  z.object({
+    kind: z.literal("debt-defaulted"),
+    month: z.number().int().nonnegative(),
+    debtId: z.string().min(1),
+    remainingCents: z.number().int()
+  }),
+  z.object({
+    kind: z.literal("housing-changed"),
+    month: z.number().int().nonnegative(),
+    tier: HousingTierSchema
+  }),
+  z.object({
+    kind: z.literal("benefits-updated"),
+    month: z.number().int().nonnegative(),
+    benefits: BenefitsStateSchema
+  }),
+  z.object({
+    kind: z.literal("business-started"),
+    month: z.number().int().nonnegative(),
+    nameKey: z.string().min(1)
+  }),
+  z.object({
+    kind: z.literal("business-closed"),
+    month: z.number().int().nonnegative(),
+    nameKey: z.string().min(1)
+  }),
+  z.object({
+    kind: z.literal("legal-outcome"),
+    month: z.number().int().nonnegative(),
+    incarceratedMonths: z.number().int().nonnegative(),
+    recordAdded: z.boolean()
+  }),
+  z.object({
     kind: z.literal("encounter-presented"),
     month: z.number().int().nonnegative(),
     encounterId: z.string().min(1),
@@ -237,8 +342,9 @@ const DomainEventSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("policy-changed"),
     month: z.number().int().nonnegative(),
-    savingsFocus: z.enum(["balanced", "frugal"]),
-    activityFocus: ActivityFocusSchema.default("balanced")
+    savingsFocus: SavingsFocusSchema,
+    activityFocus: ActivityFocusSchema.default("balanced"),
+    careerFocus: CareerFocusSchema.default("steady")
   }),
   z.object({
     kind: z.literal("died"),
@@ -276,10 +382,15 @@ const LifeSummarySchema = z.object({
   birthContext: BirthContextSchema,
   reachedAdulthood: z.boolean().default(false),
   finalEducationStage: EducationStageSchema.default("none"),
+  finalHousingTier: HousingTierSchema.default("shared-room"),
   finalEmployment: EmploymentStatusSchema.default({ kind: "unemployed" }),
   finalCashCents: z.number().int(),
+  finalSavingsAssetsCents: z.number().int().default(0),
+  finalDebtRemainingCents: z.number().int().default(0),
   finalHouseholdCashCents: z.number().int(),
   finalArrearsCents: z.number().int().default(0),
+  credentialsCount: z.number().int().nonnegative().default(0),
+  legalRecordCount: z.number().int().nonnegative().default(0),
   relationshipCount: z.number().int().nonnegative().default(0),
   resolvedEncounterCount: z.number().int().nonnegative(),
   notableChoices: z.array(NotableChoiceSchema)
@@ -306,8 +417,9 @@ export const SaveEnvelopeSchema = z.object({
     currentMonth: z.number().int().nonnegative(),
     phase: GamePhaseSchema,
     policy: z.object({
-      savingsFocus: z.enum(["balanced", "frugal"]),
-      activityFocus: ActivityFocusSchema.default("balanced")
+      savingsFocus: SavingsFocusSchema,
+      activityFocus: ActivityFocusSchema.default("balanced"),
+      careerFocus: CareerFocusSchema.default("steady")
     }),
     playerId: z.string().min(1),
     characters: z.record(z.string(), CharacterSchema),
@@ -398,6 +510,19 @@ function toEmploymentStatus(raw: z.infer<typeof EmploymentStatusSchema>): Employ
   }
 }
 
+function toDebtContract(raw: z.infer<typeof DebtContractSchema>): DebtContract {
+  return {
+    id: raw.id,
+    lenderKey: raw.lenderKey,
+    principalCents: asCents(raw.principalCents),
+    remainingCents: asCents(raw.remainingCents),
+    monthlyInterestBps: raw.monthlyInterestBps,
+    minimumMonthlyPaymentCents: asCents(raw.minimumMonthlyPaymentCents),
+    missedMonths: raw.missedMonths,
+    status: raw.status
+  };
+}
+
 function toDomainEvent(raw: z.infer<typeof DomainEventSchema>): DomainEvent {
   switch (raw.kind) {
     case "born":
@@ -470,6 +595,64 @@ function toDomainEvent(raw: z.infer<typeof DomainEventSchema>): DomainEvent {
         kind: "job-search-failed",
         month: asMonthIndex(raw.month)
       };
+    case "training-started":
+      return {
+        kind: "training-started",
+        month: asMonthIndex(raw.month),
+        programId: raw.programId
+      };
+    case "training-completed":
+      return {
+        kind: "training-completed",
+        month: asMonthIndex(raw.month),
+        programId: raw.programId,
+        credentialId: raw.credentialId
+      };
+    case "debt-taken":
+      return {
+        kind: "debt-taken",
+        month: asMonthIndex(raw.month),
+        debtId: raw.debtId,
+        principalCents: asCents(raw.principalCents)
+      };
+    case "debt-defaulted":
+      return {
+        kind: "debt-defaulted",
+        month: asMonthIndex(raw.month),
+        debtId: raw.debtId,
+        remainingCents: asCents(raw.remainingCents)
+      };
+    case "housing-changed":
+      return {
+        kind: "housing-changed",
+        month: asMonthIndex(raw.month),
+        tier: raw.tier
+      };
+    case "benefits-updated":
+      return {
+        kind: "benefits-updated",
+        month: asMonthIndex(raw.month),
+        benefits: raw.benefits
+      };
+    case "business-started":
+      return {
+        kind: "business-started",
+        month: asMonthIndex(raw.month),
+        nameKey: raw.nameKey
+      };
+    case "business-closed":
+      return {
+        kind: "business-closed",
+        month: asMonthIndex(raw.month),
+        nameKey: raw.nameKey
+      };
+    case "legal-outcome":
+      return {
+        kind: "legal-outcome",
+        month: asMonthIndex(raw.month),
+        incarceratedMonths: raw.incarceratedMonths,
+        recordAdded: raw.recordAdded
+      };
     case "encounter-presented":
       return {
         kind: "encounter-presented",
@@ -493,7 +676,8 @@ function toDomainEvent(raw: z.infer<typeof DomainEventSchema>): DomainEvent {
         kind: "policy-changed",
         month: asMonthIndex(raw.month),
         savingsFocus: raw.savingsFocus,
-        activityFocus: raw.activityFocus
+        activityFocus: raw.activityFocus,
+        careerFocus: raw.careerFocus
       };
     case "died":
       return {
@@ -541,6 +725,11 @@ export function createSaveEnvelope(
   for (const [id, char] of Object.entries(state.characters)) {
     characters[id] = {
       ...char,
+      debts: char.debts.map((d) => ({ ...d })),
+      credentials: [...char.credentials],
+      training: char.training !== null ? { ...char.training } : null,
+      business: char.business !== null ? { ...char.business } : null,
+      benefits: { ...char.benefits },
       skills: { ...char.skills },
       guardianIds: [...char.guardianIds]
     };
@@ -611,7 +800,8 @@ export function restoreGameStateFromEnvelope(
   }
   const env = parsed.data;
   if (
-    (env.schemaVersion < 1 || env.schemaVersion > SAVE_SCHEMA_VERSION) ||
+    env.schemaVersion < 1 ||
+    env.schemaVersion > SAVE_SCHEMA_VERSION ||
     env.rngAlgorithm !== RNG_ALGORITHM_VERSION
   ) {
     return { kind: "error", reason: "unsupported-version" };
@@ -656,9 +846,35 @@ export function restoreGameStateFromEnvelope(
       birthContext: toBirthContext(char.birthContext),
       carePlacement: toCarePlacement(char.carePlacement),
       educationStage: char.educationStage,
+      housingTier: char.housingTier,
       employment: toEmploymentStatus(char.employment),
       cashCents: asCents(char.cashCents),
+      savingsAssetsCents: asCents(char.savingsAssetsCents),
       arrearsCents: asCents(char.arrearsCents),
+      debts: char.debts.map(toDebtContract),
+      credentials: char.credentials,
+      training:
+        char.training !== null
+          ? {
+              programId: char.training.programId,
+              remainingMonths: char.training.remainingMonths,
+              monthlyTuitionCents: asCents(char.training.monthlyTuitionCents)
+            }
+          : null,
+      business:
+        char.business !== null
+          ? {
+              id: char.business.id,
+              nameKey: char.business.nameKey,
+              cashCents: asCents(char.business.cashCents),
+              monthlyBaseRevenueCents: asCents(char.business.monthlyBaseRevenueCents),
+              monthlyOperatingCostCents: asCents(char.business.monthlyOperatingCostCents),
+              active: char.business.active
+            }
+          : null,
+      benefits: char.benefits,
+      legalRecordCount: char.legalRecordCount,
+      incarceratedMonthsRemaining: char.incarceratedMonthsRemaining,
       attributes: char.attributes,
       skills: char.skills,
       guardianIds: char.guardianIds.map(asCharacterId)
@@ -735,10 +951,15 @@ export function restoreGameStateFromEnvelope(
       birthContext: toBirthContext(s.birthContext),
       reachedAdulthood: s.reachedAdulthood,
       finalEducationStage: s.finalEducationStage,
+      finalHousingTier: s.finalHousingTier,
       finalEmployment: toEmploymentStatus(s.finalEmployment),
       finalCashCents: asCents(s.finalCashCents),
+      finalSavingsAssetsCents: asCents(s.finalSavingsAssetsCents),
+      finalDebtRemainingCents: asCents(s.finalDebtRemainingCents),
       finalHouseholdCashCents: asCents(s.finalHouseholdCashCents),
       finalArrearsCents: asCents(s.finalArrearsCents),
+      credentialsCount: s.credentialsCount,
+      legalRecordCount: s.legalRecordCount,
       relationshipCount: s.relationshipCount,
       resolvedEncounterCount: s.resolvedEncounterCount,
       notableChoices: s.notableChoices.map((c) => ({

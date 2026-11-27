@@ -15,8 +15,9 @@ import {
   formatText,
   formatUsdCents
 } from "../presentation/formatters.js";
+import type { CareerFocus, SavingsFocus } from "../domain/events.js";
 import type { ChildhoodActivityFocus } from "../simulation/development.js";
-import type { Command, GameState, PlayerPolicy } from "../simulation/engine.js";
+import type { Command, GameState } from "../simulation/engine.js";
 import styles from "./App.module.css";
 
 type AppProps = Readonly<{
@@ -392,8 +393,29 @@ export function App({ saveStore }: AppProps) {
               <div className={styles.statusValue}>{formatUsdCents(player.cashCents)}</div>
             </div>
             <div className={styles.detailBox}>
+              <div className={styles.statusLabel}>{formatText(catalog, "ui.savingsAssets")}</div>
+              <div className={styles.statusValue}>{formatUsdCents(player.savingsAssetsCents)}</div>
+            </div>
+            <div className={styles.detailBox}>
               <div className={styles.statusLabel}>{formatText(catalog, "ui.personalArrears")}</div>
               <div className={styles.statusValue}>{formatUsdCents(player.arrearsCents)}</div>
+            </div>
+            <div className={styles.detailBox}>
+              <div className={styles.statusLabel}>{formatText(catalog, "ui.debtRemaining")}</div>
+              <div className={styles.statusValue}>
+                {formatUsdCents(
+                  player.debts.reduce(
+                    (acc, d) => (d.status === "active" ? acc + d.remainingCents : acc),
+                    0
+                  ) as typeof player.cashCents
+                )}
+              </div>
+            </div>
+            <div className={styles.detailBox}>
+              <div className={styles.statusLabel}>{formatText(catalog, "ui.housingLabel")}</div>
+              <div className={styles.statusValue}>
+                {formatText(catalog, `housingTier.${player.housingTier}`)}
+              </div>
             </div>
             <div className={styles.detailBox}>
               <div className={styles.statusLabel}>{formatText(catalog, "ui.householdCash")}</div>
@@ -467,7 +489,7 @@ export function App({ saveStore }: AppProps) {
                 className={styles.select}
                 value={gameState.policy.savingsFocus}
                 onChange={(e) => {
-                  const nextFocus = e.target.value as PlayerPolicy["savingsFocus"];
+                  const nextFocus = e.target.value as SavingsFocus;
                   dispatchCommand({
                     kind: "set-policy",
                     policy: { ...gameState.policy, savingsFocus: nextFocus }
@@ -476,6 +498,7 @@ export function App({ saveStore }: AppProps) {
               >
                 <option value="balanced">{formatText(catalog, "policy.balanced")}</option>
                 <option value="frugal">{formatText(catalog, "policy.frugal")}</option>
+                <option value="invest-savings">{formatText(catalog, "policy.invest-savings")}</option>
               </select>
 
               <label htmlFor="activity-select">{formatText(catalog, "ui.activityFocusLabel")}</label>
@@ -497,6 +520,28 @@ export function App({ saveStore }: AppProps) {
                 <option value="social">{formatText(catalog, "activity.social")}</option>
                 <option value="household-help">{formatText(catalog, "activity.household-help")}</option>
               </select>
+
+              {ageYears >= 18 && (
+                <>
+                  <label htmlFor="career-select">{formatText(catalog, "ui.careerFocusLabel")}</label>
+                  <select
+                    id="career-select"
+                    className={styles.select}
+                    value={gameState.policy.careerFocus}
+                    onChange={(e) => {
+                      const nextCareer = e.target.value as CareerFocus;
+                      dispatchCommand({
+                        kind: "set-policy",
+                        policy: { ...gameState.policy, careerFocus: nextCareer }
+                      });
+                    }}
+                  >
+                    <option value="steady">{formatText(catalog, "career.steady")}</option>
+                    <option value="auto-job-search">{formatText(catalog, "career.auto-job-search")}</option>
+                    <option value="prioritize-training">{formatText(catalog, "career.prioritize-training")}</option>
+                  </select>
+                </>
+              )}
             </div>
             <div className={styles.buttonRow}>
               <button
@@ -547,6 +592,46 @@ export function App({ saveStore }: AppProps) {
                 >
                   {formatText(catalog, "ui.payArrears")}
                 </button>
+              )}
+              {ageYears >= 18 && (
+                <>
+                  <button
+                    type="button"
+                    className={styles.button}
+                    onClick={() => {
+                      dispatchCommand({ kind: "perform-action", action: "apply-benefits" });
+                    }}
+                  >
+                    {formatText(catalog, "ui.applyBenefits")}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.button}
+                    onClick={() => {
+                      dispatchCommand({ kind: "perform-action", action: "take-loan" });
+                    }}
+                  >
+                    {formatText(catalog, "ui.takeLoan")}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.button}
+                    onClick={() => {
+                      dispatchCommand({ kind: "perform-action", action: "upgrade-housing" });
+                    }}
+                  >
+                    {formatText(catalog, "ui.upgradeHousing")}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.button}
+                    onClick={() => {
+                      dispatchCommand({ kind: "perform-action", action: "deposit-savings" });
+                    }}
+                  >
+                    {formatText(catalog, "ui.depositSavings")}
+                  </button>
+                </>
               )}
             </div>
           </>

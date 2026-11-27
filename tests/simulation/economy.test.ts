@@ -1,0 +1,132 @@
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { loadDefaultWorld } from "../../src/content/worldLoader.js";
+import type { DebtContract, SmallBusiness } from "../../src/domain/character.js";
+import { asCents } from "../../src/domain/types.js";
+import {
+  calculateSavingsYieldCents,
+  evaluateBenefitsEligibility,
+  getHousingMonthlyRentCents,
+  selectEligibleOccupations,
+  stepDebtContract,
+  stepSmallBusinessCashflow
+} from "../../src/simulation/economy.js";
+import { initialize } from "../../src/simulation/engine.js";
+
+const world = loadDefaultWorld();
+
+describe("Socioeconomic domain contracts (M3)", () => {
+  it("computes explicit debt amortization and defaults after 3 missed months", () => {
+    let debt: DebtContract = {
+      id: "debt-1",
+      lenderKey: "lender.pg.credit-union",
+      principalCents: asCents(100000),
+      remainingCents: asCents(100000),
+      monthlyInterestBps: 100,
+      minimumMonthlyPaymentCents: asCents(10000),
+      missedMonths: 0,
+      status: "active"
+    };
+
+    const paidStep = stepDebtContract(debt, asCents(20000));
+    expect(paidStep.paidCents).toBe(asCents(10000));
+    expect(paidStep.updatedDebt.remainingCents).toBe(asCents(91000));
+    expect(paidStep.newlyDefaulted).toBe(false);
+
+    debt = paidStep.updatedDebt;
+    const miss1 = stepDebtContract(debt, asCents(0));
+    const miss2 = stepDebtContract(miss1.updatedDebt, asCents(0));
+    const miss3 = stepDebtContract(miss2.updatedDebt, asCents(0));
+    expect(miss1.newlyDefaulted).toBe(false);
+    expect(miss2.newlyDefaulted).toBe(false);
+    expect(miss3.newlyDefaulted).toBe(true);
+    expect(miss3.updatedDebt.status).toBe("defaulted");
+  });
+
+  it("enforces cashflow conservation and closure on negative cash for small businesses", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 500000 }),
+        fc.integer({ min: 50000, max: 400000 }),
+        fc.integer({ min: 50000, max: 400000 }),
+        (initialCash, revenue, cost) => {
+          const biz: SmallBusiness = {
+            id: "biz-prop",
+            nameKey: "business.pg.harbor-repair",
+            cashCents: asCents(initialCash),
+            monthlyBaseRevenueCents: asCents(revenue),
+            monthlyOperatingCostCents: asCents(cost),
+            active: true
+          };
+          const out = stepSmallBusinessCashflow(biz, 1.0);
+          if (initialCash + revenue - cost < 0) {
+            expect(out.closedThisMonth).toBe(true);
+            expect(out.updatedBusiness.active).toBe(false);
+            expect(out.ownerDrawCents).toBe(asCents(0));
+          } else {
+            expect(out.closedThisMonth).toBe(false);
+            expect(
+              (out.updatedBusiness.cashCents as number) + (out.ownerDrawCents as number)
+            ).toBe(initialCash + revenue - cost);
+          }
+        }
+      )
+    );
+  });
+
+  it("evaluates safety net and Independent Living eligibility by income and care status", () => {
+    const lowIncomeIl = evaluateBenefitsEligibility(
+      asCents(80000),
+      world.pack.fpgGuidelines.baseCents,
+      228,
+      { kind: "out-of-home-care", careType: "foster", enteredMonth: 0 as never },
+      true
+    );
+    expect(lowIncomeIl.foodAssistanceActive).toBe(true);
+    expect(lowIncomeIl.healthSubsidyActive).toBe(true);
+    expect(lowIncomeIl.independentLivingSupportActive).toBe(true);
+
+    const higherIncome = evaluateBenefitsEligibility(
+      asCents(350000),
+      world.pack.fpgGuidelines.baseCents,
+      228,
+      { kind: "family" },
+      false
+    );
+    expect(higherIncome.foodAssistanceActive).toBe(false);
+    expect(higherIncome.independentLivingSupportActive).toBe(false);
+  });
+
+  it("filters barred occupations on legal record while preserving non-barred exit ramps", () => {
+    const state = initialize("occ-filter-seed", world);
+    const player = state.characters[state.playerId];
+    if (player === undefined) {
+      return;
+    }
+    const cleanGrad = {
+      ...player,
+      credentials: ["cred.office-admin", "cred.auto-tech"],
+      legalRecordCount: 0
+    };
+    const withRecord = {
+      ...cleanGrad,
+      legalRecordCount: 1
+    };
+
+    const cleanJobs = selectEligibleOccupations(world.pack.occupations, cleanGrad).map((o) => o.id);
+    const recordJobs = selectEligibleOccupations(world.pack.occupations, withRecord).map((o) => o.id);
+
+    expect(cleanJobs).toContain("port-account-clerk");
+    expect(recordJobs).not.toContain("port-account-clerk");
+    expect(recordJobs).toContain("port-certified-mechanic");
+    expect(recordJobs).toContain("local-laborer");
+  });
+
+  it("keeps housing rent positive and savings yield bounded", () => {
+    expect(getHousingMonthlyRentCents("shared-room", 135000)).toBeLessThan(
+      getHousingMonthlyRentCents("one-bedroom", 135000)
+    );
+    expect(calculateSavingsYieldCents(asCents(0))).toBe(asCents(0));
+    expect(calculateSavingsYieldCents(asCents(100_000_000))).toBeLessThanOrEqual(150000);
+  });
+});

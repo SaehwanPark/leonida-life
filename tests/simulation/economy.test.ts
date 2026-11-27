@@ -7,6 +7,7 @@ import {
   calculateSavingsYieldCents,
   evaluateBenefitsEligibility,
   getHousingMonthlyRentCents,
+  isEligibleFamilyBirth,
   selectEligibleOccupations,
   stepDebtContract,
   stepSmallBusinessCashflow
@@ -41,6 +42,28 @@ describe("Socioeconomic domain contracts (M3)", () => {
     expect(miss2.newlyDefaulted).toBe(false);
     expect(miss3.newlyDefaulted).toBe(true);
     expect(miss3.updatedDebt.status).toBe("defaulted");
+
+    // Subsequent months preserve defaulted status and remaining balance unless explicitly repaid
+    const miss4 = stepDebtContract(miss3.updatedDebt, asCents(0));
+    expect(miss4.updatedDebt.status).toBe("defaulted");
+    expect(miss4.updatedDebt.remainingCents).toBe(miss3.updatedDebt.remainingCents);
+    expect(miss4.paidCents).toBe(asCents(0));
+
+    const partialPay = stepDebtContract(miss4.updatedDebt, asCents(5000));
+    expect(partialPay.updatedDebt.status).toBe("defaulted");
+    expect(partialPay.paidCents).toBe(asCents(5000));
+    expect(partialPay.updatedDebt.remainingCents).toBe(
+      asCents((miss4.updatedDebt.remainingCents as number) - 5000)
+    );
+  });
+
+  it("enforces strict < FPG eligibility including exact boundary, zero, and negative income", () => {
+    const guidelines = world.pack.fpgGuidelines;
+    // 2008 3-person FPG is $17,600 (1,760,000 cents)
+    expect(isEligibleFamilyBirth(1760000, 3, guidelines)).toBe(false);
+    expect(isEligibleFamilyBirth(1759999, 3, guidelines)).toBe(true);
+    expect(isEligibleFamilyBirth(0, 3, guidelines)).toBe(true);
+    expect(isEligibleFamilyBirth(-50000, 3, guidelines)).toBe(true);
   });
 
   it("enforces cashflow conservation and closure on negative cash for small businesses", () => {

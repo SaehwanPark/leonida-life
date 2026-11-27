@@ -359,11 +359,14 @@ describe("Simulation engine contracts (M1)", () => {
   it("LIFE-05: identical start with different childhood activities diverges skills and 18yo opportunities without guaranteeing jobs", () => {
     const runPath = (activityFocus: "study" | "workshop") => {
       let state = initialize("life-05-same-origin", world);
-      const setRes = step(
-        state,
-        { kind: "set-policy", policy: { savingsFocus: "balanced", activityFocus } },
-        world
-      );
+    const setRes = step(
+      state,
+      {
+        kind: "set-policy",
+        policy: { savingsFocus: "balanced", activityFocus, careerFocus: "steady" }
+      },
+      world
+    );
       if (setRes.kind === "accepted") {
         state = setRes.transition.state;
       }
@@ -402,6 +405,50 @@ describe("Simulation engine contracts (M1)", () => {
     expect(workshopPlayer.employment.kind).toBe("unemployed");
   });
 
+  it("M3: supports explicit loan, benefits application, housing upgrade, and savings deposit for adults", () => {
+    let state = advanceToAgeMonths(initialize("m3-actions-seed", world), 220);
+    if (state.phase.kind === "awaiting-choice") {
+      const choice = state.phase.encounter.availableChoiceIds[0];
+      if (choice !== undefined) {
+        const res = step(
+          state,
+          { kind: "choose", encounterId: state.phase.encounter.encounterId, choiceId: choice },
+          world
+        );
+        if (res.kind === "accepted") {
+          state = res.transition.state;
+        }
+      }
+    }
+    if (state.phase.kind !== "advancing") {
+      return;
+    }
+
+    const loanRes = step(state, { kind: "perform-action", action: "take-loan" }, world);
+    expect(loanRes.kind).toBe("accepted");
+    if (loanRes.kind !== "accepted") {
+      return;
+    }
+    state = loanRes.transition.state;
+    const afterLoanPlayer = state.characters[state.playerId];
+    expect(afterLoanPlayer?.debts).toHaveLength(1);
+    expect(afterLoanPlayer?.cashCents).toBeGreaterThanOrEqual(100000);
+
+    // Second loan rejected cleanly
+    const secondLoan = step(state, { kind: "perform-action", action: "take-loan" }, world);
+    expect(secondLoan).toEqual({ kind: "rejected", reason: "loan-limit-reached" });
+
+    const upgradeRes = step(state, { kind: "perform-action", action: "upgrade-housing" }, world);
+    expect(upgradeRes.kind).toBe("accepted");
+    if (upgradeRes.kind === "accepted") {
+      state = upgradeRes.transition.state;
+      expect(state.characters[state.playerId]?.housingTier).toBe("studio-rental");
+    }
+
+    const benRes = step(state, { kind: "perform-action", action: "apply-benefits" }, world);
+    expect(benRes.kind).toBe("accepted");
+  });
+
   it("END-01 & DET-01: terminal state blocks advance and matches headless CLI deterministically", () => {
     fc.assert(
       fc.property(
@@ -417,7 +464,14 @@ describe("Simulation engine contracts (M1)", () => {
 
           const postDeathPolicy = step(
             cliRunA,
-            { kind: "set-policy", policy: { savingsFocus: "frugal", activityFocus: "balanced" } },
+            {
+              kind: "set-policy",
+              policy: {
+                savingsFocus: "frugal",
+                activityFocus: "balanced",
+                careerFocus: "steady"
+              }
+            },
             world
           );
           expect(postDeathPolicy).toEqual({ kind: "rejected", reason: "ended" });

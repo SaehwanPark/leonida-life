@@ -9,12 +9,17 @@ import type {
   RegionId
 } from "./types.js";
 import type {
+  BenefitsState,
   BirthContext,
   CarePlacement,
   EducationStage,
-  EmploymentStatus
+  EmploymentStatus,
+  HousingTier
 } from "./character.js";
 import type { ChildhoodActivityFocus } from "../simulation/development.js";
+
+export type CareerFocus = "steady" | "auto-job-search" | "prioritize-training";
+export type SavingsFocus = "balanced" | "frugal" | "invest-savings";
 
 export type DomainEvent =
   | Readonly<{
@@ -79,6 +84,55 @@ export type DomainEvent =
       month: MonthIndex;
     }>
   | Readonly<{
+      kind: "training-started";
+      month: MonthIndex;
+      programId: string;
+    }>
+  | Readonly<{
+      kind: "training-completed";
+      month: MonthIndex;
+      programId: string;
+      credentialId: string;
+    }>
+  | Readonly<{
+      kind: "debt-taken";
+      month: MonthIndex;
+      debtId: string;
+      principalCents: Cents;
+    }>
+  | Readonly<{
+      kind: "debt-defaulted";
+      month: MonthIndex;
+      debtId: string;
+      remainingCents: Cents;
+    }>
+  | Readonly<{
+      kind: "housing-changed";
+      month: MonthIndex;
+      tier: HousingTier;
+    }>
+  | Readonly<{
+      kind: "benefits-updated";
+      month: MonthIndex;
+      benefits: BenefitsState;
+    }>
+  | Readonly<{
+      kind: "business-started";
+      month: MonthIndex;
+      nameKey: string;
+    }>
+  | Readonly<{
+      kind: "business-closed";
+      month: MonthIndex;
+      nameKey: string;
+    }>
+  | Readonly<{
+      kind: "legal-outcome";
+      month: MonthIndex;
+      incarceratedMonths: number;
+      recordAdded: boolean;
+    }>
+  | Readonly<{
       kind: "encounter-presented";
       month: MonthIndex;
       encounterId: EncounterId;
@@ -97,8 +151,9 @@ export type DomainEvent =
   | Readonly<{
       kind: "policy-changed";
       month: MonthIndex;
-      savingsFocus: "balanced" | "frugal";
+      savingsFocus: SavingsFocus;
       activityFocus: ChildhoodActivityFocus;
+      careerFocus: CareerFocus;
     }>
   | Readonly<{
       kind: "died";
@@ -133,10 +188,15 @@ export type LifeSummary = Readonly<{
   birthContext: BirthContext;
   reachedAdulthood: boolean;
   finalEducationStage: EducationStage;
+  finalHousingTier: HousingTier;
   finalEmployment: EmploymentStatus;
   finalCashCents: Cents;
+  finalSavingsAssetsCents: Cents;
+  finalDebtRemainingCents: Cents;
   finalHouseholdCashCents: Cents;
   finalArrearsCents: Cents;
+  credentialsCount: number;
+  legalRecordCount: number;
   relationshipCount: number;
   resolvedEncounterCount: number;
   notableChoices: readonly Readonly<{

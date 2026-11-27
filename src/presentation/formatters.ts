@@ -190,6 +190,57 @@ export function formatDomainEvent(
       return `[${dateLabel}] ${formatText(world.catalog, "employment.unemployed")}`;
     case "job-search-failed":
       return `[${dateLabel}] ${formatText(world.catalog, "employment.searchFailed.log")}`;
+    case "training-started":
+      return `[${dateLabel}] ${formatText(world.catalog, "training.started.log", {
+        program: formatText(world.catalog, `training.${event.programId}`)
+      })}`;
+    case "training-completed":
+      return `[${dateLabel}] ${formatText(world.catalog, "training.completed.log", {
+        program: formatText(world.catalog, `training.${event.programId}`),
+        credential: formatText(world.catalog, `credential.${event.credentialId}`)
+      })}`;
+    case "debt-taken":
+      return `[${dateLabel}] ${formatText(world.catalog, "debt.taken.log", {
+        lender: formatText(world.catalog, "lender.pg.credit-union"),
+        principal: formatUsdCents(event.principalCents)
+      })}`;
+    case "debt-defaulted":
+      return `[${dateLabel}] ${formatText(world.catalog, "debt.defaulted.log", {
+        debtId: event.debtId,
+        remaining: formatUsdCents(event.remainingCents)
+      })}`;
+    case "housing-changed":
+      return `[${dateLabel}] ${formatText(world.catalog, "housing.changed.log", {
+        tier: formatText(world.catalog, `housingTier.${event.tier}`)
+      })}`;
+    case "benefits-updated": {
+      const parts: string[] = [];
+      if (event.benefits.foodAssistanceActive) {
+        parts.push(formatText(world.catalog, "benefits.food"));
+      }
+      if (event.benefits.healthSubsidyActive) {
+        parts.push(formatText(world.catalog, "benefits.health"));
+      }
+      if (event.benefits.independentLivingSupportActive) {
+        parts.push(formatText(world.catalog, "benefits.independentLiving"));
+      }
+      return `[${dateLabel}] ${formatText(world.catalog, "benefits.updated.log", {
+        summary: parts.length > 0 ? parts.join(", ") : formatText(world.catalog, "benefits.summary.none")
+      })}`;
+    }
+    case "business-started":
+      return `[${dateLabel}] ${formatText(world.catalog, "business.started.log", {
+        name: formatText(world.catalog, event.nameKey)
+      })}`;
+    case "business-closed":
+      return `[${dateLabel}] ${formatText(world.catalog, "business.closed.log", {
+        name: formatText(world.catalog, event.nameKey)
+      })}`;
+    case "legal-outcome":
+      return `[${dateLabel}] ${formatText(world.catalog, "legal.outcome.log", {
+        months: event.incarceratedMonths,
+        recordNote: event.recordAdded ? formatText(world.catalog, "legal.recordAdded") : ""
+      })}`;
     case "encounter-presented":
       return `[${dateLabel}] ${formatText(world.catalog, event.narrativeKey)}`;
     case "choice-resolved":
@@ -197,10 +248,12 @@ export function formatDomainEvent(
     case "policy-changed": {
       const savings = formatText(world.catalog, `policy.${event.savingsFocus}`);
       const activity = formatText(world.catalog, `activity.${event.activityFocus}`);
+      const career = formatText(world.catalog, `career.${event.careerFocus}`);
       return `[${dateLabel}] ${formatText(world.catalog, "policy.changed.log", {
         savings,
         activity,
-        particle: selectParticle(activity, "으로/로")
+        career,
+        particle: selectParticle(career, "으로/로")
       })}`;
     }
     case "died": {
@@ -234,5 +287,9 @@ export function formatCommandError(catalog: KoreanCatalog, reason: CommandError)
       return formatText(catalog, "error.commandRejected.noArrears");
     case "already-employed":
       return formatText(catalog, "error.commandRejected.alreadyEmployed");
+    case "loan-limit-reached":
+      return formatText(catalog, "error.commandRejected.loanLimitReached");
+    case "max-housing-reached":
+      return formatText(catalog, "error.commandRejected.maxHousingReached");
   }
 }

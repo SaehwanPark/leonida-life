@@ -20,6 +20,12 @@ export type EducationStage =
   | "graduated"
   | "left-early";
 
+export type HousingTier =
+  | "shared-room"
+  | "studio-rental"
+  | "one-bedroom"
+  | "owned-home";
+
 export type EmploymentStatus =
   | Readonly<{ kind: "unemployed" }>
   | Readonly<{
@@ -42,6 +48,38 @@ export type CarePlacement =
       careType: CareType;
       enteredMonth: MonthIndex;
     }>;
+
+export type DebtContract = Readonly<{
+  id: string;
+  lenderKey: string;
+  principalCents: Cents;
+  remainingCents: Cents;
+  monthlyInterestBps: number;
+  minimumMonthlyPaymentCents: Cents;
+  missedMonths: number;
+  status: "active" | "paid" | "defaulted";
+}>;
+
+export type TrainingEnrollment = Readonly<{
+  programId: string;
+  remainingMonths: number;
+  monthlyTuitionCents: Cents;
+}>;
+
+export type SmallBusiness = Readonly<{
+  id: string;
+  nameKey: string;
+  cashCents: Cents;
+  monthlyBaseRevenueCents: Cents;
+  monthlyOperatingCostCents: Cents;
+  active: boolean;
+}>;
+
+export type BenefitsState = Readonly<{
+  foodAssistanceActive: boolean;
+  healthSubsidyActive: boolean;
+  independentLivingSupportActive: boolean;
+}>;
 
 export type BirthContext =
   | Readonly<{
@@ -100,9 +138,18 @@ export type Character = Readonly<{
   birthContext: BirthContext;
   carePlacement: CarePlacement;
   educationStage: EducationStage;
+  housingTier: HousingTier;
   employment: EmploymentStatus;
   cashCents: Cents;
+  savingsAssetsCents: Cents;
   arrearsCents: Cents;
+  debts: readonly DebtContract[];
+  credentials: readonly string[];
+  training: TrainingEnrollment | null;
+  business: SmallBusiness | null;
+  benefits: BenefitsState;
+  legalRecordCount: number;
+  incarceratedMonthsRemaining: number;
   attributes: CharacterAttributes;
   skills: Readonly<Record<string, number>>;
   guardianIds: readonly CharacterId[];

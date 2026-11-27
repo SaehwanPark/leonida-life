@@ -1,6 +1,6 @@
 {
-  "id": "leonida-m2-childhood-household",
-  "version": "0.2.0-m2",
+  "id": "leonida-m3-socioeconomic",
+  "version": "0.3.0-m3",
   "baseBirthYear": 2008,
   "baseBirthMonth": 3,
   "fpgGuidelines": {
@@ -84,6 +84,85 @@
       "housingTypeKey": "housing.foster.home",
       "monthlySupportCents": 124000,
       "initialHouseholdCashCents": 35000,
+      "classification": "designed"
+    }
+  ],
+  "occupations": [
+    {
+      "id": "local-laborer",
+      "titleKey": "occupation.local-laborer",
+      "employerNameKey": "employer.pg.local-labor",
+      "monthlyWageCents": 168000,
+      "classification": "designed"
+    },
+    {
+      "id": "port-part-time",
+      "titleKey": "occupation.port-part-time",
+      "employerNameKey": "employer.pg.harbor-mart",
+      "monthlyWageCents": 145000,
+      "classification": "designed"
+    },
+    {
+      "id": "port-retail-clerk",
+      "titleKey": "occupation.port-retail-clerk",
+      "employerNameKey": "employer.pg.harbor-mart",
+      "monthlyWageCents": 185000,
+      "requiredSkill": { "skillId": "retail", "level": 0.04 },
+      "classification": "designed"
+    },
+    {
+      "id": "port-mechanic-apprentice",
+      "titleKey": "occupation.port-mechanic-apprentice",
+      "employerNameKey": "employer.pg.bayside-garage",
+      "monthlyWageCents": 225000,
+      "requiredSkill": { "skillId": "mechanics", "level": 0.12 },
+      "classification": "designed"
+    },
+    {
+      "id": "port-certified-mechanic",
+      "titleKey": "occupation.port-certified-mechanic",
+      "employerNameKey": "employer.pg.bayside-garage",
+      "monthlyWageCents": 310000,
+      "requiredCredential": "cred.auto-tech",
+      "classification": "designed"
+    },
+    {
+      "id": "port-account-clerk",
+      "titleKey": "occupation.port-account-clerk",
+      "employerNameKey": "employer.pg.gulf-depot",
+      "monthlyWageCents": 285000,
+      "requiredCredential": "cred.office-admin",
+      "barredByLegalRecord": true,
+      "classification": "designed"
+    },
+    {
+      "id": "port-shift-lead",
+      "titleKey": "occupation.port-shift-lead",
+      "employerNameKey": "employer.pg.gulf-depot",
+      "monthlyWageCents": 245000,
+      "requiredSkill": { "skillId": "mechanics", "level": 0.08 },
+      "classification": "designed"
+    }
+  ],
+  "trainingPrograms": [
+    {
+      "id": "prog.auto-tech",
+      "titleKey": "training.prog.auto-tech",
+      "durationMonths": 6,
+      "monthlyTuitionCents": 25000,
+      "grantedCredential": "cred.auto-tech",
+      "skillId": "mechanics",
+      "skillGain": 0.16,
+      "classification": "designed"
+    },
+    {
+      "id": "prog.office-admin",
+      "titleKey": "training.prog.office-admin",
+      "durationMonths": 6,
+      "monthlyTuitionCents": 25000,
+      "grantedCredential": "cred.office-admin",
+      "skillId": "literacy",
+      "skillGain": 0.16,
       "classification": "designed"
     }
   ],
@@ -498,8 +577,7 @@
               "outcomeKey": "encounter.pg.adult.college-grant-offer.outcome.grant-approved",
               "cashDeltaCents": 60000,
               "cashScope": "personal",
-              "skillDelta": { "skillId": "literacy", "amount": 0.08 },
-              "attributeDelta": { "problemSolving": 0.05 }
+              "startTrainingProgramId": "prog.office-admin"
             },
             {
               "id": "grant-waitlisted",
@@ -574,6 +652,188 @@
               "id": "kept-searching",
               "weight": 1.0,
               "outcomeKey": "encounter.pg.adult.first-shift-offer.outcome.kept-searching",
+              "cashDeltaCents": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pg.adult.vocational-certificate",
+      "scope": "personal",
+      "minAgeMonths": 240,
+      "maxAgeMonthsInclusive": 420,
+      "monthlyProbability": 0.06,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.pg.adult.vocational-certificate.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "enroll-auto-tech",
+          "labelKey": "encounter.pg.adult.vocational-certificate.choice.enroll-auto-tech",
+          "minCashCents": 40000,
+          "cashScope": "personal",
+          "outcomes": [
+            {
+              "id": "started-auto-tech",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.vocational-certificate.outcome.started-auto-tech",
+              "cashDeltaCents": -25000,
+              "cashScope": "personal",
+              "startTrainingProgramId": "prog.auto-tech"
+            }
+          ]
+        },
+        {
+          "id": "pass-training",
+          "labelKey": "encounter.pg.adult.vocational-certificate.choice.pass-training",
+          "outcomes": [
+            {
+              "id": "kept-working",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.vocational-certificate.outcome.kept-working",
+              "cashDeltaCents": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pg.adult.off-the-books-offer",
+      "scope": "personal",
+      "minAgeMonths": 228,
+      "maxAgeMonthsInclusive": 456,
+      "monthlyProbability": 0.04,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.pg.adult.off-the-books-offer.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "decline-risk",
+          "labelKey": "encounter.pg.adult.off-the-books-offer.choice.decline-risk",
+          "outcomes": [
+            {
+              "id": "stayed-clean",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.off-the-books-offer.outcome.stayed-clean",
+              "cashDeltaCents": 0,
+              "attributeDelta": { "selfRegulation": 0.03 }
+            }
+          ]
+        },
+        {
+          "id": "take-risky-run",
+          "labelKey": "encounter.pg.adult.off-the-books-offer.choice.take-risky-run",
+          "outcomes": [
+            {
+              "id": "quick-cash-success",
+              "weight": 0.55,
+              "outcomeKey": "encounter.pg.adult.off-the-books-offer.outcome.quick-cash-success",
+              "cashDeltaCents": 180000,
+              "cashScope": "personal"
+            },
+            {
+              "id": "arrested-and-fined",
+              "weight": 0.45,
+              "outcomeKey": "encounter.pg.adult.off-the-books-offer.outcome.arrested-and-fined",
+              "cashDeltaCents": -50000,
+              "cashScope": "personal",
+              "arrearsDeltaCents": 60000,
+              "legalPenalty": { "incarceratedMonths": 4, "addRecord": true }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pg.adult.legal-exit-program",
+      "scope": "personal",
+      "minAgeMonths": 240,
+      "maxAgeMonthsInclusive": 540,
+      "monthlyProbability": 0.12,
+      "repeat": "once-per-character",
+      "requiresLegalRecord": true,
+      "narrativeKey": "encounter.pg.adult.legal-exit-program.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "join-reentry-trade",
+          "labelKey": "encounter.pg.adult.legal-exit-program.choice.join-reentry-trade",
+          "outcomes": [
+            {
+              "id": "reentry-placement",
+              "weight": 0.8,
+              "outcomeKey": "encounter.pg.adult.legal-exit-program.outcome.reentry-placement",
+              "cashDeltaCents": 30000,
+              "cashScope": "personal",
+              "grantEmployment": {
+                "occupationId": "local-laborer",
+                "employerNameKey": "employer.pg.local-labor",
+                "monthlyWageCents": 175000
+              }
+            },
+            {
+              "id": "reentry-counseling",
+              "weight": 0.2,
+              "outcomeKey": "encounter.pg.adult.legal-exit-program.outcome.reentry-counseling",
+              "cashDeltaCents": 0,
+              "skillDelta": { "skillId": "mechanics", "amount": 0.05 }
+            }
+          ]
+        },
+        {
+          "id": "go-own-way",
+          "labelKey": "encounter.pg.adult.legal-exit-program.choice.go-own-way",
+          "outcomes": [
+            {
+              "id": "declined-reentry",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.legal-exit-program.outcome.declined-reentry",
+              "cashDeltaCents": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pg.adult.small-business-pitch",
+      "scope": "personal",
+      "minAgeMonths": 300,
+      "maxAgeMonthsInclusive": 540,
+      "monthlyProbability": 0.05,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.pg.adult.small-business-pitch.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "open-repair-booth",
+          "labelKey": "encounter.pg.adult.small-business-pitch.choice.open-repair-booth",
+          "minCashCents": 350000,
+          "cashScope": "personal",
+          "outcomes": [
+            {
+              "id": "booth-opened",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.small-business-pitch.outcome.booth-opened",
+              "cashDeltaCents": -350000,
+              "cashScope": "personal",
+              "startBusiness": {
+                "nameKey": "business.pg.harbor-repair",
+                "initialCashCents": 150000,
+                "monthlyBaseRevenueCents": 290000,
+                "monthlyOperatingCostCents": 210000
+              }
+            }
+          ]
+        },
+        {
+          "id": "keep-wage-job",
+          "labelKey": "encounter.pg.adult.small-business-pitch.choice.keep-wage-job",
+          "outcomes": [
+            {
+              "id": "avoided-business-risk",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.small-business-pitch.outcome.avoided-business-risk",
               "cashDeltaCents": 0
             }
           ]

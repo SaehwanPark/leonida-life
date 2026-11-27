@@ -6,7 +6,9 @@ import {
   type BirthStratum,
   type EncounterDefinition,
   type KoreanCatalog,
+  type OccupationDefinition,
   type RegionDefinition,
+  type TrainingProgramDefinition,
   type WorldPackData
 } from "./worldSchema.js";
 
@@ -14,12 +16,19 @@ export type LoadedWorld = Readonly<{
   pack: WorldPackData;
   catalog: KoreanCatalog;
   regionsById: ReadonlyMap<string, RegionDefinition>;
+  occupationsById: ReadonlyMap<string, OccupationDefinition>;
+  trainingProgramsById: ReadonlyMap<string, TrainingProgramDefinition>;
   encountersById: ReadonlyMap<string, EncounterDefinition>;
 }>;
 
 export const REQUIRED_UI_KEYS = [
   "app.title",
   "app.subtitle",
+  "housingTier.shared-room",
+  "housingTier.studio-rental",
+  "housingTier.one-bedroom",
+  "housingTier.owned-home",
+  "lender.pg.credit-union",
   "education.none",
   "education.preschool",
   "education.elementary",
@@ -57,12 +66,28 @@ export const REQUIRED_UI_KEYS = [
   "employment.hired.log",
   "employment.retired.log",
   "employment.searchFailed.log",
-  "employer.pg.local-labor",
-  "occupation.local-laborer",
+  "training.started.log",
+  "training.completed.log",
+  "debt.taken.log",
+  "debt.defaulted.log",
+  "housing.changed.log",
+  "benefits.updated.log",
+  "benefits.summary.none",
+  "benefits.food",
+  "benefits.health",
+  "benefits.independentLiving",
+  "business.started.log",
+  "business.closed.log",
+  "legal.outcome.log",
+  "legal.recordAdded",
   "death.log",
   "policy.changed.log",
   "policy.balanced",
   "policy.frugal",
+  "policy.invest-savings",
+  "career.steady",
+  "career.auto-job-search",
+  "career.prioritize-training",
   "activity.balanced",
   "activity.study",
   "activity.workshop",
@@ -87,17 +112,24 @@ export const REQUIRED_UI_KEYS = [
   "ui.advanceToChoice",
   "ui.seekEmployment",
   "ui.payArrears",
+  "ui.takeLoan",
+  "ui.applyBenefits",
+  "ui.upgradeHousing",
+  "ui.depositSavings",
   "ui.ageFormat",
   "ui.personalCash",
+  "ui.savingsAssets",
   "ui.householdCash",
   "ui.personalArrears",
   "ui.householdArrears",
+  "ui.debtRemaining",
   "ui.educationLabel",
   "ui.employmentLabel",
   "ui.housingLabel",
   "ui.carePlacementLabel",
   "ui.policyLabel",
   "ui.activityFocusLabel",
+  "ui.careerFocusLabel",
   "ui.lifeLogTitle",
   "ui.currentActionTitle",
   "ui.awaitingChoiceHint",
@@ -124,7 +156,9 @@ export const REQUIRED_UI_KEYS = [
   "error.commandRejected.forbiddenForAge",
   "error.commandRejected.insufficientCash",
   "error.commandRejected.noArrears",
-  "error.commandRejected.alreadyEmployed"
+  "error.commandRejected.alreadyEmployed",
+  "error.commandRejected.loanLimitReached",
+  "error.commandRejected.maxHousingReached"
 ] as const;
 
 export function validateWorldAndCatalog(
@@ -164,6 +198,35 @@ export function validateWorldAndCatalog(
     throw new Error("Total birth strata weight must be positive");
   }
 
+  const occupationsById = new Map<string, OccupationDefinition>();
+  for (const occ of pack.occupations) {
+    if (occupationsById.has(occ.id)) {
+      throw new Error(`Duplicate occupation ID: ${occ.id}`);
+    }
+    if (!(occ.titleKey in catalog)) {
+      throw new Error(`Missing Korean key for occupation title: ${occ.titleKey}`);
+    }
+    if (!(occ.employerNameKey in catalog)) {
+      throw new Error(`Missing Korean key for occupation employer: ${occ.employerNameKey}`);
+    }
+    occupationsById.set(occ.id, occ);
+  }
+
+  const trainingProgramsById = new Map<string, TrainingProgramDefinition>();
+  for (const prog of pack.trainingPrograms) {
+    if (trainingProgramsById.has(prog.id)) {
+      throw new Error(`Duplicate training program ID: ${prog.id}`);
+    }
+    if (!(prog.titleKey in catalog)) {
+      throw new Error(`Missing Korean key for training title: ${prog.titleKey}`);
+    }
+    const credKey = `credential.${prog.grantedCredential}`;
+    if (!(credKey in catalog)) {
+      throw new Error(`Missing Korean key for credential: ${credKey}`);
+    }
+    trainingProgramsById.set(prog.id, prog);
+  }
+
   const encountersById = new Map<string, EncounterDefinition>();
   for (const encounter of pack.encounters) {
     if (encountersById.has(encounter.id)) {
@@ -198,6 +261,17 @@ export function validateWorldAndCatalog(
             );
           }
         }
+        if (
+          outcome.startTrainingProgramId !== undefined &&
+          !trainingProgramsById.has(outcome.startTrainingProgramId)
+        ) {
+          throw new Error(
+            `Unknown training program ID: ${outcome.startTrainingProgramId}`
+          );
+        }
+        if (outcome.startBusiness !== undefined && !(outcome.startBusiness.nameKey in catalog)) {
+          throw new Error(`Missing Korean key for business: ${outcome.startBusiness.nameKey}`);
+        }
       }
     }
     encountersById.set(encounter.id, encounter);
@@ -213,6 +287,8 @@ export function validateWorldAndCatalog(
     pack,
     catalog,
     regionsById,
+    occupationsById,
+    trainingProgramsById,
     encountersById
   };
 }

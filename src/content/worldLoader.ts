@@ -1,5 +1,10 @@
 import worldPackJson from "../../world/leonida/world-pack.json" with { type: "json" };
 import koCatalogJson from "../../world/leonida/ko-KR.json" with { type: "json" };
+import empiricalCalibrationJson from "../../world/leonida/empirical-calibration.json" with { type: "json" };
+import {
+  CalibrationArtifactSchema,
+  type CalibrationArtifact
+} from "./calibrationSchema.js";
 import {
   KoreanCatalogSchema,
   WorldPackSchema,
@@ -17,6 +22,7 @@ import {
 export type LoadedWorld = Readonly<{
   pack: WorldPackData;
   catalog: KoreanCatalog;
+  calibration: CalibrationArtifact;
   regionsById: ReadonlyMap<string, RegionDefinition>;
   routesFromRegion: ReadonlyMap<string, readonly RegionRouteDefinition[]>;
   organizationsById: ReadonlyMap<string, OrganizationDefinition>;
@@ -178,10 +184,20 @@ export const REQUIRED_UI_KEYS = [
 
 export function validateWorldAndCatalog(
   rawPack: unknown,
-  rawCatalog: unknown
+  rawCatalog: unknown,
+  rawCalibration: unknown = empiricalCalibrationJson
 ): LoadedWorld {
   const pack = WorldPackSchema.parse(rawPack);
   const catalog = KoreanCatalogSchema.parse(rawCatalog);
+  const calibration = CalibrationArtifactSchema.parse(rawCalibration);
+
+  if (
+    pack.fpgGuidelines.year !== calibration.fpgGuidelines.year ||
+    pack.fpgGuidelines.baseCents !== calibration.fpgGuidelines.baseCents ||
+    pack.fpgGuidelines.perAdditionalPersonCents !== calibration.fpgGuidelines.perAdditionalPersonCents
+  ) {
+    throw new Error("World pack FPG guidelines diverge from empirical calibration baseline");
+  }
 
   const regionsById = new Map<string, RegionDefinition>();
   for (const region of pack.regions) {
@@ -353,6 +369,7 @@ export function validateWorldAndCatalog(
   return {
     pack,
     catalog,
+    calibration,
     regionsById,
     routesFromRegion,
     organizationsById,
@@ -363,7 +380,7 @@ export function validateWorldAndCatalog(
 }
 
 export function loadDefaultWorld(): LoadedWorld {
-  return validateWorldAndCatalog(worldPackJson, koCatalogJson);
+  return validateWorldAndCatalog(worldPackJson, koCatalogJson, empiricalCalibrationJson);
 }
 
 export function getBirthStratumById(

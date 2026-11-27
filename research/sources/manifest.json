@@ -1,0 +1,54 @@
+{
+  "manifestVersion": "1.0.0",
+  "generatedAt": "2026-11-27",
+  "sources": [
+    {
+      "id": "hhs_fpg_2008",
+      "sourceUrl": "https://aspe.hhs.gov/topics/poverty-economic-mobility/poverty-guidelines/prior-hhs-poverty-guidelines-federal-register-references/2008-hhs-poverty-guidelines",
+      "sourceTable": "2008 HHS Poverty Guidelines — 48 Contiguous States and D.C.",
+      "referenceYear": 2008,
+      "retrievedAt": "2026-11-27",
+      "geographicProxy": "48 Contiguous States (includes Florida)",
+      "weightVariable": "statutory_threshold",
+      "estimand": "Annual household cash income poverty threshold by family size",
+      "units": "nominal USD cents (2008 dollars)",
+      "transformationVersion": "1.0.0",
+      "classification": "empirical",
+      "adjustment": "None; exact statutory formula ($10,400 + $3,600 per additional person)",
+      "limitations": "FPG is an administrative guideline, distinct from Census OPM/SPM poverty thresholds and regional cost-of-living differences.",
+      "licenseOrTerms": "U.S. Federal Government public domain"
+    },
+    {
+      "id": "fl_mortality_life_table_proxy",
+      "sourceUrl": "https://www.cdc.gov/nchs/products/life_tables.htm",
+      "sourceTable": "Age-banded annual mortality hazard baseline (aggregated period table proxy)",
+      "referenceYear": 2010,
+      "retrievedAt": "2026-11-27",
+      "geographicProxy": "Florida / U.S. period mortality proxy",
+      "weightVariable": "cohort_age_band_qx",
+      "estimand": "Constant annual mortality probability within broad age bands",
+      "units": "annual probability in [0, 1]",
+      "transformationVersion": "1.0.0",
+      "classification": "empirical",
+      "adjustment": "Discretized into 7 age bands; monthly hazard derived via 1 - (1 - p_y)**(1/12).",
+      "limitations": "Period cross-sectional life table does not capture future medical advances or individual chronic illness trajectories; terminal band >= 100 capped at 1.0.",
+      "licenseOrTerms": "U.S. Federal Government public domain"
+    },
+    {
+      "id": "fl_regional_cost_wage_proxy",
+      "sourceUrl": "https://www.huduser.gov/portal/datasets/fmr.html",
+      "sourceTable": "HUD FMR & BLS OEWS Florida county proxy baselines (designed Leonida calibration)",
+      "referenceYear": 2008,
+      "retrievedAt": "2026-11-27",
+      "geographicProxy": "Miami-Dade (Vice City), Bay/Gulf (Port Gellhorn), Monroe (Leonida Keys), Hendry/Glades (Ambrosia), Everglades/North FL (Grassrivers/Mount Kalaga)",
+      "weightVariable": "stratum_birth_weight",
+      "estimand": "Regional essential household/adult monthly costs and synthetic low-income birth stratum weights",
+      "units": "nominal USD cents per month / dimensionless weights",
+      "transformationVersion": "1.0.0",
+      "classification": "designed",
+      "adjustment": "Empirical regional price/rent ratios scaled to 2008 nominal dollars and paired with designed Leonida birth strata weights pending full ACS PUMS microdata extraction.",
+      "limitations": "Synthetic proxy calibration; virtual regions are not 1:1 mappings of Florida counties.",
+      "licenseOrTerms": "Public datasets; Leonida adjustment is project-authored MIT"
+    }
+  ]
+}

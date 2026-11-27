@@ -2,12 +2,20 @@
 
 완료된 제품 변경을 최신 버전부터 기록한다. 버전 증가 및 기록 기준은 [버전 관리 정책](docs/VERSIONING.md)을 따른다.
 
+## 0.5.0 - 2026-11-27
+
+### 추가
+- 오프라인 Python(`uv`, Polars, NumPy, SciPy) 연구 파이프라인(`research/pipelines/build_calibration.py`) 및 출처 매니페스트(`research/sources/manifest.json`)
+- HHS 2008 FPG 기준·연령별 사망률 기저선·6개 지역 보정 산출물(`world/leonida/empirical-calibration.json`) 및 World Loader 정합성 검증
+- 헤드리스 시뮬레이션 실험실(`tools/calibrate.ts`, `npm run calibrate`) 및 정책별 홀드아웃 시드 코호트 보고서(`research/calibration/sim-report.json`)
+- 출생 적격성·기대수명 허용오차·정책 분기 검증 테스트(`tests/simulation/calibration.test.ts`)
+
 ## 0.4.0 - 2026-11-27
 
 ### 추가
-- 리오나이다 6개 지역(포트 겔혼, 바이스 시티, 리오나이다 키스, 앰브로시아, 그래스리버스, 칼라가산) 및 이동 그래프(`routes`)
+- 리오나이다 6개 주요 지역(포트 겔혼, 바이스 시티, 리오나이다 키스, 앰브로시아, 그래스리버스, 칼라가산) 및 이동 그래프(`routes`)
 - 혼합 해상도 모집단 및 조직 계약(`POP-01` 배경 인구 이중 계상 방지, `ORG-01` 익명/개별 슬롯 보존, 폐업 시 고용 일괄 전파)
-- 휴면 NPC 복귀 시 공백 기간 연령·사망 전이 및 사망 영속성(`NPC-01`)
+- 휴면 NPC 재등장 시 공백 기간 연령·사망 전이 및 사망 영속성(`NPC-01`)
 - 지역 단위 공유 충격(`sharedShocks`: 허리케인·경기 둔화·관광 호황) 단일 발생 및 전파(`EVT-01`)
 - 바이스 시티·앰브로시아 지역 전용 인카운터, 원작 기준연도(2026) 및 근거 분류(`canon`/`designed`/`empirical`), UI `세계` 탭, 세이브 스키마 v5(v1~v4 호환)
 

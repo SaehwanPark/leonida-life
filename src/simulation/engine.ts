@@ -57,6 +57,7 @@ import {
   DEFAULT_RETIREMENT_PENSION_CENTS,
   applyBudgetSettlement,
   calculateCountableMonthlyIncomeCents,
+  calculateMonthlyTimeBudget,
   calculateOutOfPocketMedicalCostCents,
   calculateSavingsYieldCents,
   evaluateBenefitsEligibility,
@@ -1183,13 +1184,18 @@ function advanceSingleMonth(
     }
   }
 
-  // 1. Childhood & Adult diminishing-returns activity development (scaled by functional capacity)
+  // 1. Childhood & Adult diminishing-returns activity development (scaled by functional capacity & free hours)
+  const initialTimeBudget = calculateMonthlyTimeBudget(player, household, state.characters, nextMonth);
+  const activityCapacity = Math.min(
+    player.health.functionalCapacity,
+    0.25 + 0.75 * initialTimeBudget.discretionaryFactor
+  );
   const developed = applyMonthlyActivityDevelopment(
     player.attributes,
     player.skills,
     state.policy.activityFocus,
     ageMonths,
-    player.health.functionalCapacity
+    activityCapacity
   );
   const nextEducationStage = deriveEducationStageForAge(player.educationStage, ageMonths);
 
@@ -1337,13 +1343,16 @@ function advanceSingleMonth(
     }
   }
 
-  // 5. Small business cashflow conditioned on regional demand index
+  // 5. Small business cashflow conditioned on regional demand index & available business hours
   let businessDrawCents = asCents(0);
   if (!isIncarcerated && updatedPlayer.business !== null && updatedPlayer.business.active) {
     const demandBase = nextWorldRegions[updatedPlayer.regionId]?.economyDemandIndex ?? 1.0;
     const demandRoll = nextFloat(rng.economy);
     rng = { ...rng, economy: demandRoll.next };
-    const demandFactor = demandBase * (0.85 + demandRoll.value * 0.35);
+    const demandFactor =
+      demandBase *
+      (0.85 + demandRoll.value * 0.35) *
+      Math.max(0.4, initialTimeBudget.businessCapacityFactor);
     const bizRes = stepSmallBusinessCashflow(updatedPlayer.business, demandFactor);
     businessDrawCents = bizRes.ownerDrawCents;
     updatedPlayer = {
@@ -1361,29 +1370,67 @@ function advanceSingleMonth(
     }
   }
 
-  // 6. Auto job search policy for unemployed adults
+  // 6. Auto job search or training-first policy for unemployed adults
   let nextLastJobSearchMonth = state.lastJobSearchMonth;
   if (
     !isIncarcerated &&
     ageMonths >= ADULTHOOD_MONTHS &&
     ageYears < RETIREMENT_AGE_YEARS &&
-    updatedPlayer.employment.kind === "unemployed" &&
-    state.policy.careerFocus === "auto-job-search"
+    updatedPlayer.employment.kind === "unemployed"
   ) {
-    const jobRes = attemptAdultJobSearch(
-      updatedPlayer,
-      nextMonth,
-      rng,
-      world,
-      nextOrganizations
-    );
-    updatedPlayer = jobRes.updatedPlayer;
-    nextOrganizations = jobRes.organizations;
-    rng = jobRes.nextRng;
-    nextLastJobSearchMonth = nextMonth;
-    if (jobRes.event.kind === "employment-changed") {
-      events.push(jobRes.event);
-      logAdditions.push(jobRes.event);
+    if (state.policy.careerFocus === "prioritize-training" && updatedPlayer.training === null) {
+      if (updatedPlayer.health.condition !== "acute-illness" && (updatedPlayer.cashCents as number) >= 40000) {
+        const preferredProgId =
+          (updatedPlayer.skills["mechanics"] ?? 0) >= (updatedPlayer.skills["literacy"] ?? 0)
+            ? "prog.auto-tech"
+            : "prog.office-admin";
+        const candidateProg =
+          world.trainingProgramsById.get(preferredProgId) ?? world.pack.trainingPrograms[0];
+        if (
+          candidateProg !== undefined &&
+          !updatedPlayer.credentials.includes(candidateProg.grantedCredential)
+        ) {
+          updatedPlayer = {
+            ...updatedPlayer,
+            training: {
+              programId: candidateProg.id,
+              remainingMonths: candidateProg.durationMonths,
+              monthlyTuitionCents: asCents(candidateProg.monthlyTuitionCents),
+              missedPaymentMonths: 0
+            }
+          };
+          const trainEv: DomainEvent = {
+            kind: "training-started",
+            month: nextMonth,
+            programId: candidateProg.id
+          };
+          events.push(trainEv);
+          logAdditions.push(trainEv);
+        }
+      }
+    }
+
+    if (
+      state.policy.careerFocus === "auto-job-search" ||
+      (state.policy.careerFocus === "prioritize-training" &&
+        updatedPlayer.training === null &&
+        updatedPlayer.credentials.length > 0)
+    ) {
+      const jobRes = attemptAdultJobSearch(
+        updatedPlayer,
+        nextMonth,
+        rng,
+        world,
+        nextOrganizations
+      );
+      updatedPlayer = jobRes.updatedPlayer;
+      nextOrganizations = jobRes.organizations;
+      rng = jobRes.nextRng;
+      nextLastJobSearchMonth = nextMonth;
+      if (jobRes.event.kind === "employment-changed") {
+        events.push(jobRes.event);
+        logAdditions.push(jobRes.event);
+      }
     }
   }
 
@@ -1557,7 +1604,13 @@ function advanceSingleMonth(
       }
     }
 
-    // Monthly training tuition & progress (paused cleanly during acute illness)
+    // Monthly training tuition & progress (paused cleanly during acute illness; half-pace when time-overbooked)
+    const activeTimeBudget = calculateMonthlyTimeBudget(
+      updatedPlayer,
+      household,
+      nextCharacters,
+      nextMonth
+    );
     let nextTraining = updatedPlayer.training;
     let nextCredentials = updatedPlayer.credentials;
     let nextSkills = updatedPlayer.skills;
@@ -1566,7 +1619,9 @@ function advanceSingleMonth(
       const tuition = nextTraining.monthlyTuitionCents as number;
       if ((cashAfterLiving as number) >= tuition) {
         cashAfterLiving = subtractCents(cashAfterLiving, asCents(tuition));
-        const remaining = nextTraining.remainingMonths - 1;
+        const progressTick =
+          activeTimeBudget.overbookedHours > 40 && (nextMonth as number) % 2 === 1 ? 0 : 1;
+        const remaining = nextTraining.remainingMonths - progressTick;
         if (remaining <= 0 && prog !== undefined) {
           nextCredentials = nextCredentials.includes(prog.grantedCredential)
             ? nextCredentials
@@ -1696,11 +1751,18 @@ function advanceSingleMonth(
   }
 
   // 10. Health transition & Mortality check before adulthood milestone (LIFE-04)
+  const postBudgetTime = calculateMonthlyTimeBudget(
+    updatedPlayer,
+    updatedHousehold,
+    nextCharacters,
+    nextMonth
+  );
   const playerHealthStep = stepCharacterHealth(
     updatedPlayer.health,
     ageYears,
     (updatedPlayer.arrearsCents as number) > 0,
-    rng.health
+    rng.health,
+    postBudgetTime.overbookedHours
   );
   rng = { ...rng, health: playerHealthStep.nextRng };
   updatedPlayer = {

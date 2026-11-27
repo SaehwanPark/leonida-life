@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  classify:
+    runs-on: ubuntu-latest
+    outputs:
+      run_product: ${{ steps.filter.outputs.run_product }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Classify changed files
+        id: filter
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch origin "${{ github.base_ref }}" --depth=1
+            FILES=$(git diff --name-only "origin/${{ github.base_ref }}" HEAD)
+          else
+            FILES=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "all")
+          fi
+          echo "Changed files:"
+          echo "$FILES"
+          RUN_PRODUCT="false"
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            case "$file" in
+              README.md|CHANGELOG.md|LICENSE|AGENTS.md|docs/*|.agents/*)
+                ;;
+              *)
+                RUN_PRODUCT="true"
+                break
+                ;;
+            esac
+          done <<< "$FILES"
+          echo "run_product=$RUN_PRODUCT" >> "$GITHUB_OUTPUT"
+
+  product:
+    needs: classify
+    if: needs.classify.outputs.run_product == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run validate:world
+      - run: npm test
+      - run: npm run build
+
+  ci-status:
+    needs: [classify, product]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify gate status
+        run: |
+          if [ "${{ needs.classify.result }}" != "success" ]; then
+            exit 1
+          fi
+          if [ "${{ needs.classify.outputs.run_product }}" = "true" ] && [ "${{ needs.product.result }}" != "success" ]; then
+            exit 1
+          fi
+          echo "CI gate passed (run_product=${{ needs.classify.outputs.run_product }})"

@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import worldPackJson from "../../world/leonida/world-pack.json" with { type: "json" };
 import koCatalogJson from "../../world/leonida/ko-KR.json" with { type: "json" };
-import { loadDefaultWorld, validateWorldAndCatalog } from "../../src/content/worldLoader.js";
+import {
+  loadDefaultWorld,
+  validateCalibrationAlignment,
+  validateWorldAndCatalog
+} from "../../src/content/worldLoader.js";
 import type { DomainEvent } from "../../src/domain/events.js";
 import { asCents, asCharacterId, asChoiceId, asEncounterId, asEncounterInstanceId, asHouseholdId, asMonthIndex, asRegionId } from "../../src/domain/types.js";
 import { formatCommandError, formatDomainEvent } from "../../src/presentation/formatters.js";
@@ -110,5 +114,41 @@ describe("World pack & Korean localization validation (LANG-01)", () => {
     expect(() => validateWorldAndCatalog(worldPackJson, incompleteCatalog)).toThrow(
       /ui\.startGame/
     );
+  });
+
+  it("verifies runtime world pack aligns with empirical calibration baselines", () => {
+    const world = loadDefaultWorld();
+    expect(() => validateCalibrationAlignment(world)).not.toThrow();
+
+    const driftedCostWorld = validateWorldAndCatalog(
+      {
+        ...worldPackJson,
+        regions: worldPackJson.regions.map((r) =>
+          r.id === "port-gellhorn"
+            ? { ...r, adultMonthlyEssentialCostCents: r.adultMonthlyEssentialCostCents + 100 }
+            : r
+        )
+      },
+      koCatalogJson
+    );
+    expect(() => validateCalibrationAlignment(driftedCostWorld)).toThrow(/essential cost/i);
+
+    const driftedMortalityWorld = validateWorldAndCatalog(
+      {
+        ...worldPackJson,
+        regions: worldPackJson.regions.map((r) =>
+          r.id === "port-gellhorn"
+            ? {
+                ...r,
+                annualMortalityByAgeBand: r.annualMortalityByAgeBand.map((b, idx) =>
+                  idx === 0 ? { ...b, annualProbability: 0.02 } : b
+                )
+              }
+            : r
+        )
+      },
+      koCatalogJson
+    );
+    expect(() => validateCalibrationAlignment(driftedMortalityWorld)).toThrow(/mortality band/i);
   });
 });

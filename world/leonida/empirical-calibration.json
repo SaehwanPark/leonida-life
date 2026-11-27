@@ -1,6 +1,7 @@
 {
-  "calibrationVersion": "0.5.0-m5",
-  "sourceManifestSha256": "4731574195f75cb44428a094aebcb75714fcc0aa6153b8a84ec33863616c7a24",
+  "calibrationVersion": "0.6.4-a4",
+  "sourceManifestSha256": "f4f6dff93e2c44ef87a6f1a323176ba263c042d1cd97cda3b44757bcecd3a0f2",
+  "mortalitySourceSha256": "73f5cc421cff35f5a9006e51497a953adc505737d9a6d55da27aef1ab7f7bb70",
   "fpgGuidelines": {
     "year": 2008,
     "baseCents": 1040000,
@@ -51,63 +52,64 @@
   },
   "mortalityBaseline": {
     "classification": "empirical",
+    "empiricalLifeExpectancyYears": 76.08,
     "analyticalLifeExpectancyYears": 73.13,
     "bands": [
       {
         "minAgeYears": 0,
         "maxAgeYearsInclusive": 0,
-        "empiricalAnnualProb": 0.0065,
-        "leonidaAdjustment": -0.0005,
-        "causeKey": "death.cause.infant",
-        "calibratedAnnualProb": 0.006
+        "empiricalAnnualProb": 0.00615,
+        "leonidaAdjustment": -0.00015,
+        "calibratedAnnualProb": 0.006,
+        "causeKey": "death.cause.infant"
       },
       {
         "minAgeYears": 1,
         "maxAgeYearsInclusive": 17,
-        "empiricalAnnualProb": 0.00045,
-        "leonidaAdjustment": 5e-05,
-        "causeKey": "death.cause.accident",
-        "calibratedAnnualProb": 0.0005
+        "empiricalAnnualProb": 0.00023,
+        "leonidaAdjustment": 0.00027,
+        "calibratedAnnualProb": 0.0005,
+        "causeKey": "death.cause.accident"
       },
       {
         "minAgeYears": 18,
         "maxAgeYearsInclusive": 44,
-        "empiricalAnnualProb": 0.0018,
-        "leonidaAdjustment": 0.0002,
-        "causeKey": "death.cause.illness",
-        "calibratedAnnualProb": 0.002
+        "empiricalAnnualProb": 0.00123,
+        "leonidaAdjustment": 0.00077,
+        "calibratedAnnualProb": 0.002,
+        "causeKey": "death.cause.illness"
       },
       {
         "minAgeYears": 45,
         "maxAgeYearsInclusive": 64,
-        "empiricalAnnualProb": 0.0075,
-        "leonidaAdjustment": 0.0005,
-        "causeKey": "death.cause.chronic",
-        "calibratedAnnualProb": 0.008
+        "empiricalAnnualProb": 0.00711,
+        "leonidaAdjustment": 0.00089,
+        "calibratedAnnualProb": 0.008,
+        "causeKey": "death.cause.chronic"
       },
       {
         "minAgeYears": 65,
         "maxAgeYearsInclusive": 84,
-        "empiricalAnnualProb": 0.044,
-        "leonidaAdjustment": 0.001,
-        "causeKey": "death.cause.aging",
-        "calibratedAnnualProb": 0.045
+        "empiricalAnnualProb": 0.03742,
+        "leonidaAdjustment": 0.00758,
+        "calibratedAnnualProb": 0.045,
+        "causeKey": "death.cause.aging"
       },
       {
         "minAgeYears": 85,
         "maxAgeYearsInclusive": 99,
-        "empiricalAnnualProb": 0.215,
-        "leonidaAdjustment": 0.005,
-        "causeKey": "death.cause.aging",
-        "calibratedAnnualProb": 0.22
+        "empiricalAnnualProb": 0.17084,
+        "leonidaAdjustment": 0.04916,
+        "calibratedAnnualProb": 0.22,
+        "causeKey": "death.cause.aging"
       },
       {
         "minAgeYears": 100,
         "maxAgeYearsInclusive": 120,
         "empiricalAnnualProb": 1.0,
         "leonidaAdjustment": 0.0,
-        "causeKey": "death.cause.aging",
-        "calibratedAnnualProb": 1.0
+        "calibratedAnnualProb": 1.0,
+        "causeKey": "death.cause.aging"
       }
     ]
   },
@@ -117,6 +119,7 @@
       "empiricalAdultMonthlyCostCents": 132000,
       "leonidaAdjustmentCents": 3000,
       "birthShare": 0.8,
+      "classification": "designed",
       "calibratedAdultMonthlyCostCents": 135000
     },
     {
@@ -124,6 +127,7 @@
       "empiricalAdultMonthlyCostCents": 188000,
       "leonidaAdjustmentCents": 7000,
       "birthShare": 0.15,
+      "classification": "designed",
       "calibratedAdultMonthlyCostCents": 195000
     },
     {
@@ -131,6 +135,7 @@
       "empiricalAdultMonthlyCostCents": 175000,
       "leonidaAdjustmentCents": 3000,
       "birthShare": 0.0,
+      "classification": "designed",
       "calibratedAdultMonthlyCostCents": 178000
     },
     {
@@ -138,6 +143,7 @@
       "empiricalAdultMonthlyCostCents": 120000,
       "leonidaAdjustmentCents": 4000,
       "birthShare": 0.05,
+      "classification": "designed",
       "calibratedAdultMonthlyCostCents": 124000
     },
     {
@@ -145,6 +151,7 @@
       "empiricalAdultMonthlyCostCents": 115000,
       "leonidaAdjustmentCents": 3000,
       "birthShare": 0.0,
+      "classification": "designed",
       "calibratedAdultMonthlyCostCents": 118000
     },
     {
@@ -152,6 +159,7 @@
       "empiricalAdultMonthlyCostCents": 112000,
       "leonidaAdjustmentCents": 3000,
       "birthShare": 0.0,
+      "classification": "designed",
       "calibratedAdultMonthlyCostCents": 115000
     }
   ],

@@ -1,5 +1,5 @@
 {
-  "manifestVersion": "1.0.0",
+  "manifestVersion": "1.1.0",
   "generatedAt": "2026-11-27",
   "sources": [
     {
@@ -19,19 +19,20 @@
       "licenseOrTerms": "U.S. Federal Government public domain"
     },
     {
-      "id": "fl_mortality_life_table_proxy",
+      "id": "cdc_us_life_table_2010_abridged",
       "sourceUrl": "https://www.cdc.gov/nchs/products/life_tables.htm",
-      "sourceTable": "Age-banded annual mortality hazard baseline (aggregated period table proxy)",
+      "sourceTable": "United States Life Tables, 2010 (Abridged Period Life Table Excerpt)",
+      "localSnapshotPath": "research/sources/cdc_us_life_table_2010_abridged.csv",
       "referenceYear": 2010,
       "retrievedAt": "2026-11-27",
-      "geographicProxy": "Florida / U.S. period mortality proxy",
-      "weightVariable": "cohort_age_band_qx",
-      "estimand": "Constant annual mortality probability within broad age bands",
-      "units": "annual probability in [0, 1]",
-      "transformationVersion": "1.0.0",
+      "geographicProxy": "United States national period life table proxy for Leonida age-banded hazards",
+      "weightVariable": "lx_start (radix 100,000 survival-weighted aggregation)",
+      "estimand": "Annualized conditional probability of death within 7 simulation age bands",
+      "units": "annual probability in [0, 1]; monthly hazard = 1 - (1 - p_y)**(1/12)",
+      "transformationVersion": "1.1.0",
       "classification": "empirical",
-      "adjustment": "Discretized into 7 age bands; monthly hazard derived via 1 - (1 - p_y)**(1/12).",
-      "limitations": "Period cross-sectional life table does not capture future medical advances or individual chronic illness trajectories; terminal band >= 100 capped at 1.0.",
+      "adjustment": "Survival-weighted interval aggregation into 7 bands in build_calibration.py, followed by explicit Leonida adjustment (stored separately from empiricalAnnualProb). Ages 100+ capped at 1.0.",
+      "limitations": "Period cross-sectional national life table; does not reflect Florida-county differentials, future medical advances, or individual morbidity trajectories.",
       "licenseOrTerms": "U.S. Federal Government public domain"
     },
     {
@@ -41,13 +42,13 @@
       "referenceYear": 2008,
       "retrievedAt": "2026-11-27",
       "geographicProxy": "Miami-Dade (Vice City), Bay/Gulf (Port Gellhorn), Monroe (Leonida Keys), Hendry/Glades (Ambrosia), Everglades/North FL (Grassrivers/Mount Kalaga)",
-      "weightVariable": "stratum_birth_weight",
+      "weightVariable": "stratum_birth_weight (synthetic designed weights)",
       "estimand": "Regional essential household/adult monthly costs and synthetic low-income birth stratum weights",
       "units": "nominal USD cents per month / dimensionless weights",
-      "transformationVersion": "1.0.0",
+      "transformationVersion": "1.1.0",
       "classification": "designed",
-      "adjustment": "Empirical regional price/rent ratios scaled to 2008 nominal dollars and paired with designed Leonida birth strata weights pending full ACS PUMS microdata extraction.",
-      "limitations": "Synthetic proxy calibration; virtual regions are not 1:1 mappings of Florida counties.",
+      "adjustment": "Synthetic proxy calibration scaled to 2008 nominal dollars and paired with designed Leonida birth strata weights pending ACS PUMS microdata extraction.",
+      "limitations": "Designed proxy values; virtual regions are not 1:1 mappings of Florida counties and synthetic birth weights are not Census birth-cohort estimates.",
       "licenseOrTerms": "Public datasets; Leonida adjustment is project-authored MIT"
     }
   ]

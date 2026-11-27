@@ -4,6 +4,7 @@ import { EvidenceClassificationSchema } from "./worldSchema.js";
 export const CalibrationArtifactSchema = z.object({
   calibrationVersion: z.string().min(1),
   sourceManifestSha256: z.string().regex(/^[0-9a-f]{64}$/),
+  mortalitySourceSha256: z.string().regex(/^[0-9a-f]{64}$/),
   fpgGuidelines: z.object({
     year: z.number().int(),
     baseCents: z.number().int().positive(),
@@ -21,6 +22,7 @@ export const CalibrationArtifactSchema = z.object({
   }),
   mortalityBaseline: z.object({
     classification: EvidenceClassificationSchema,
+    empiricalLifeExpectancyYears: z.number().positive(),
     analyticalLifeExpectancyYears: z.number().positive(),
     bands: z
       .array(
@@ -42,7 +44,8 @@ export const CalibrationArtifactSchema = z.object({
         empiricalAdultMonthlyCostCents: z.number().int().positive(),
         leonidaAdjustmentCents: z.number().int(),
         calibratedAdultMonthlyCostCents: z.number().int().positive(),
-        birthShare: z.number().min(0).max(1)
+        birthShare: z.number().min(0).max(1),
+        classification: EvidenceClassificationSchema
       })
     )
     .min(1),

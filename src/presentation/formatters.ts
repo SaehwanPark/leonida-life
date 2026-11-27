@@ -314,6 +314,14 @@ export function formatDomainEvent(
         cause: causeLabel
       })}`;
     }
+    case "npc-died": {
+      const causeLabel = formatText(world.catalog, event.causeKey);
+      return `[${dateLabel}] ${formatText(world.catalog, "npc.died.log", {
+        name: event.name,
+        particle: selectParticle(event.name, "이/가"),
+        cause: causeLabel
+      })}`;
+    }
   }
 }
 

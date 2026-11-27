@@ -72,7 +72,8 @@ describe("World pack & Korean localization validation (LANG-01)", () => {
       { kind: "encounter-presented", month: m, encounterId: asEncounterId("pg.toddler.curiosity"), instanceId: asEncounterInstanceId("enc-1"), narrativeKey: "encounter.pg.toddler.curiosity.body" },
       { kind: "choice-resolved", month: m, encounterId: asEncounterId("pg.toddler.curiosity"), instanceId: asEncounterInstanceId("enc-1"), choiceId: asChoiceId("explore-yard"), outcomeKey: "encounter.pg.toddler.curiosity.outcome.curious-steps", cashDeltaCents: asCents(0) },
       { kind: "policy-changed", month: m, savingsFocus: "frugal", activityFocus: "study", careerFocus: "auto-job-search" },
-      { kind: "died", month: m, ageMonths: 800, causeKey: "death.cause.aging" }
+      { kind: "died", month: m, ageMonths: 800, causeKey: "death.cause.aging" },
+      { kind: "npc-died", month: m, characterId: asCharacterId("char-guardian-1"), name: "엘레나 고메즈", causeKey: "death.cause.chronic" }
     ];
 
     for (const ev of sampleEvents) {

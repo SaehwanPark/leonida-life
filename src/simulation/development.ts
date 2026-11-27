@@ -1,5 +1,32 @@
-import type { CharacterAttributes } from "../domain/character.js";
+import type { CharacterAttributes, EducationStage } from "../domain/character.js";
 import { clampUnit } from "../domain/types.js";
+
+const ADULTHOOD_MONTHS = 216;
+
+export function deriveEducationStageForAge(
+  currentStage: EducationStage,
+  ageMonths: number
+): EducationStage {
+  if (currentStage === "left-early" || currentStage === "graduated") {
+    return currentStage;
+  }
+  if (ageMonths >= ADULTHOOD_MONTHS) {
+    return "graduated";
+  }
+  if (ageMonths >= 180) {
+    return "high";
+  }
+  if (ageMonths >= 144) {
+    return "middle";
+  }
+  if (ageMonths >= 72) {
+    return "elementary";
+  }
+  if (ageMonths >= 36) {
+    return "preschool";
+  }
+  return "none";
+}
 
 export type ChildhoodActivityFocus =
   | "balanced"

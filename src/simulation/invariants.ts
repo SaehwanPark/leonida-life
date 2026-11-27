@@ -321,6 +321,14 @@ export function validateGameState(
     for (const gid of hh.guardianIds) {
       if (!hh.memberIds.includes(gid)) {
         push("household-guardian-not-member", `Household ${hh.id} guardian ${gid} not in memberIds`);
+      } else {
+        const guardian = state.characters[gid];
+        if (guardian !== undefined && guardian.survival.kind !== "alive") {
+          push(
+            "deceased-household-guardian",
+            `Household ${hh.id} still lists deceased guardian ${gid}`
+          );
+        }
       }
     }
     if (

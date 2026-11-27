@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { loadDefaultWorld } from "../../src/content/worldLoader.js";
-import { addMonths, asCharacterId } from "../../src/domain/types.js";
+import koCatalogJson from "../../world/leonida/ko-KR.json" with { type: "json" };
+import worldPackJson from "../../world/leonida/world-pack.json" with { type: "json" };
+import { loadDefaultWorld, validateWorldAndCatalog } from "../../src/content/worldLoader.js";
+import { addMonths, asCents, asCharacterId, asRegionId, toMonthIndex } from "../../src/domain/types.js";
 import { initialize, step } from "../../src/simulation/engine.js";
+import { validateGameState } from "../../src/simulation/invariants.js";
 import {
   closeOrganizationAndPropagate,
   getRegionPopulationTotal,
   getTotalOccupiedSlots,
+  hireEmployeeIntoOrganization,
   instantiateAnonymousEmployee,
   reactivateNpc,
   setNpcDormant
@@ -137,5 +141,223 @@ describe("Mixed-resolution population, organization, and world shocks (M4)", () 
       (s) => `${s.shockId}:${s.regionId}:${String(s.month)}`
     );
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("B1: active same-region NPCs age/update monthly and retire or close org slots without region move", () => {
+    let sim = initialize("b1-same-region-seed", world);
+    for (let i = 0; i < 48; i += 1) {
+      if (sim.phase.kind === "ended") {
+        break;
+      }
+      if (sim.phase.kind === "awaiting-choice") {
+        const c = sim.phase.encounter.availableChoiceIds[0];
+        if (c !== undefined) {
+          const r = step(
+            sim,
+            { kind: "choose", encounterId: sim.phase.encounter.encounterId, choiceId: c },
+            world
+          );
+          if (r.kind === "accepted") {
+            sim = r.transition.state;
+          }
+        }
+      } else {
+        const r = step(sim, { kind: "advance", maxMonths: 1 }, world);
+        if (r.kind === "accepted") {
+          sim = r.transition.state;
+        }
+      }
+    }
+
+    expect(sim.phase.kind).not.toBe("ended");
+    for (const char of Object.values(sim.characters)) {
+      if (char.id !== sim.playerId && char.resolution === "active" && char.survival.kind === "alive") {
+        expect(char.lastUpdatedMonth).toBe(sim.currentMonth);
+      }
+    }
+    expect(validateGameState(sim, world)).toEqual([]);
+  });
+
+  it("B1: guardian mortality reduces household income, removes deceased guardian, and transfers minor to care preserving birthContext", () => {
+    const guardianFatalPack = {
+      ...worldPackJson,
+      regions: worldPackJson.regions.map((r) => ({
+        ...r,
+        annualMortalityByAgeBand: r.annualMortalityByAgeBand.map((b) => {
+          if (b.minAgeYears === 18 && b.maxAgeYearsInclusive === 44) {
+            return { ...b, annualProbability: 0.999999 };
+          }
+          if (b.minAgeYears === 0 || (b.minAgeYears === 1 && b.maxAgeYearsInclusive === 17)) {
+            return { ...b, annualProbability: 0 };
+          }
+          return b;
+        })
+      }))
+    };
+    const testWorld = validateWorldAndCatalog(guardianFatalPack, koCatalogJson);
+
+    let sim = initialize("b1-orphan-seed", testWorld);
+    const originalBirthContext = sim.characters[sim.playerId]?.birthContext;
+    expect(originalBirthContext?.kind).toBe("family");
+
+    const allEvents = [];
+    for (let stepIdx = 0; stepIdx < 24; stepIdx += 1) {
+      if (sim.phase.kind === "awaiting-choice") {
+        const c = sim.phase.encounter.availableChoiceIds[0];
+        if (c !== undefined) {
+          const res = step(
+            sim,
+            { kind: "choose", encounterId: sim.phase.encounter.encounterId, choiceId: c },
+            testWorld
+          );
+          if (res.kind === "accepted") {
+            sim = res.transition.state;
+            allEvents.push(...res.transition.events);
+          }
+        }
+      } else if (sim.phase.kind === "advancing") {
+        const res = step(sim, { kind: "advance", maxMonths: 1 }, testWorld);
+        if (res.kind === "accepted") {
+          sim = res.transition.state;
+          allEvents.push(...res.transition.events);
+        }
+      }
+      if (allEvents.some((e) => e.kind === "care-placement-changed")) {
+        break;
+      }
+    }
+
+    expect(allEvents.some((e) => e.kind === "npc-died")).toBe(true);
+    expect(
+      allEvents.some((e) => e.kind === "household-shock" && e.shockType === "guardian-died")
+    ).toBe(true);
+    expect(allEvents.some((e) => e.kind === "care-placement-changed")).toBe(true);
+
+    const player = sim.characters[sim.playerId];
+    expect(player?.carePlacement.kind).toBe("out-of-home-care");
+    expect(player?.birthContext).toEqual(originalBirthContext);
+    expect(validateGameState(sim, testWorld)).toEqual([]);
+  });
+
+  it("B1: dormant catch-up retires past-65 NPCs, releases org slot, and applies regional shocks once without replay", () => {
+    const state = initialize("b1-dormant-sync", world);
+    const baseOrg = state.organizations["org-ocean-view-hotel"];
+    const npc = state.characters["char-authored-vc-supervisor"];
+    expect(baseOrg).toBeDefined();
+    expect(npc).toBeDefined();
+    if (baseOrg === undefined || npc === undefined) {
+      return;
+    }
+
+    const hireRes = hireEmployeeIntoOrganization(baseOrg, npc.id);
+    expect(hireRes.ok).toBe(true);
+    if (!hireRes.ok) {
+      return;
+    }
+    const startMonth = addMonths(toMonthIndex(1945, 1), 64 * 12); // age 64y0m
+    const targetMonth = addMonths(startMonth, 24); // age 66y0m -> must retire at 65
+    const agedDormantNpc = {
+      ...setNpcDormant(
+        {
+          ...npc,
+          birthMonth: toMonthIndex(1945, 1),
+          cashCents: asCents(500000),
+          employment: {
+            kind: "employed" as const,
+            occupationId: "vc-hospitality",
+            employerNameKey: baseOrg.nameKey,
+            employerOrgId: baseOrg.id,
+            monthlyWageCents: asCents(240000),
+            startedMonth: toMonthIndex(1990, 1)
+          }
+        },
+        startMonth
+      )
+    };
+
+    const shocks = [
+      {
+        shockId: "shock.hurricane",
+        kind: "hurricane" as const,
+        regionId: asRegionId("vice-city"),
+        month: addMonths(startMonth, 6),
+        householdCostDeltaCents: asCents(35000)
+      },
+      {
+        shockId: "shock.hurricane",
+        kind: "hurricane" as const,
+        regionId: asRegionId("vice-city"),
+        month: addMonths(startMonth, 12),
+        householdCostDeltaCents: asCents(35000)
+      }
+    ];
+
+    const rng = createRngStreams("b1-dormant-rng").npc;
+    const res = reactivateNpc(agedDormantNpc, targetMonth, world, rng, shocks, {
+      [baseOrg.id]: hireRes.organization
+    });
+
+    expect(res.shocksAppliedCount).toBe(2);
+    if (res.character.survival.kind === "alive") {
+      expect(res.character.employment.kind).toBe("retired");
+      expect(res.character.lastUpdatedMonth).toBe(targetMonth);
+    }
+    expect(res.organizations[baseOrg.id]?.knownMemberIds).not.toContain(npc.id);
+
+    // Calling reactivateNpc again at next month must NOT replay earlier shocks
+    const nextMonth = addMonths(targetMonth, 1);
+    const reRun = reactivateNpc(
+      res.character,
+      nextMonth,
+      world,
+      res.nextRng,
+      shocks,
+      res.organizations
+    );
+    expect(reRun.shocksAppliedCount).toBe(0);
+  });
+
+  it("B1: world organizations close independently even when player is unemployed", () => {
+    const depressedWorld = validateWorldAndCatalog(
+      {
+        ...worldPackJson,
+        sharedShocks: worldPackJson.sharedShocks.map((s) => ({
+          ...s,
+          monthlyProbability: s.kind === "recession" ? 1.0 : s.monthlyProbability,
+          demandDelta: s.kind === "recession" ? -0.3 : s.demandDelta
+        }))
+      },
+      koCatalogJson
+    );
+    let sim = initialize("b1-org-close-seed", depressedWorld);
+    let closedEventCount = 0;
+    for (let i = 0; i < 600 && sim.phase.kind !== "ended"; i += 1) {
+      if (sim.phase.kind === "awaiting-choice") {
+        const c = sim.phase.encounter.availableChoiceIds[0];
+        if (c !== undefined) {
+          const r = step(
+            sim,
+            { kind: "choose", encounterId: sim.phase.encounter.encounterId, choiceId: c },
+            depressedWorld
+          );
+          if (r.kind === "accepted") {
+            sim = r.transition.state;
+          }
+        }
+      } else {
+        const r = step(sim, { kind: "advance", maxMonths: 1 }, depressedWorld);
+        if (r.kind === "accepted") {
+          sim = r.transition.state;
+          closedEventCount += r.transition.events.filter(
+            (e) => e.kind === "organization-closed" && !e.affectedPlayer
+          ).length;
+        }
+      }
+      if (closedEventCount > 0) {
+        break;
+      }
+    }
+    expect(closedEventCount).toBeGreaterThan(0);
+    expect(validateGameState(sim, depressedWorld)).toEqual([]);
   });
 });

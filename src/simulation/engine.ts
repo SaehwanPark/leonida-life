@@ -10,7 +10,6 @@ import type {
   Character,
   CharacterAttributes,
   DebtContract,
-  EducationStage,
   Household,
   HousingTier,
   Relationship,
@@ -41,7 +40,6 @@ import {
   deriveAgeYears,
   subtractCents,
   toMonthIndex,
-  type Cents,
   type ChoiceId,
   type EncounterId,
   type MonthIndex,
@@ -50,9 +48,12 @@ import {
 import {
   applyDiminishingGrowth,
   applyMonthlyActivityDevelopment,
+  deriveEducationStageForAge,
   type ChildhoodActivityFocus
 } from "./development.js";
 import {
+  DEFAULT_RETIREMENT_PENSION_CENTS,
+  applyBudgetSettlement,
   calculateCountableMonthlyIncomeCents,
   calculateSavingsYieldCents,
   evaluateBenefitsEligibility,
@@ -66,7 +67,8 @@ import {
 import {
   closeOrganizationAndPropagate,
   reactivateNpc,
-  setNpcDormant
+  setNpcDormant,
+  stepNpcSingleMonth
 } from "./population.js";
 import {
   RETIREMENT_AGE_YEARS,
@@ -78,7 +80,8 @@ import {
   ensureNpcIndependentHousehold,
   moveCharacterToHousehold,
   releaseCharacterOrganizationMembership,
-  terminateCharacterEmployment
+  terminateCharacterEmployment,
+  transitionMinorToCareHousehold
 } from "./transitions.js";
 import {
   annualToMonthlyProbability,
@@ -172,7 +175,6 @@ export type StepResult =
   | Readonly<{ kind: "rejected"; reason: CommandError }>;
 
 const ADULTHOOD_MONTHS = 216;
-const DEFAULT_RETIREMENT_PENSION_CENTS = 115000;
 const OWNED_HOME_SALE_PROCEEDS_CENTS = 1200000;
 
 function requirePlayer(state: GameState): Character {
@@ -329,31 +331,6 @@ function evaluateEncounterChoices(
   return { availableChoiceIds, unavailableChoices };
 }
 
-function deriveEducationStageForAge(
-  currentStage: EducationStage,
-  ageMonths: number
-): EducationStage {
-  if (currentStage === "left-early" || currentStage === "graduated") {
-    return currentStage;
-  }
-  if (ageMonths >= ADULTHOOD_MONTHS) {
-    return "graduated";
-  }
-  if (ageMonths >= 180) {
-    return "high";
-  }
-  if (ageMonths >= 144) {
-    return "middle";
-  }
-  if (ageMonths >= 72) {
-    return "elementary";
-  }
-  if (ageMonths >= 36) {
-    return "preschool";
-  }
-  return "none";
-}
-
 function computeUnlockedOpportunities(player: Character): readonly string[] {
   const unlocked: string[] = [];
   if ((player.skills["mechanics"] ?? 0) >= 0.14) {
@@ -366,35 +343,6 @@ function computeUnlockedOpportunities(player: Character): readonly string[] {
     unlocked.push("community-network");
   }
   return unlocked;
-}
-
-function applyBudgetSettlement(
-  startingCash: Cents,
-  monthlyIncome: Cents,
-  monthlyCost: Cents,
-  existingArrears: Cents
-): Readonly<{
-  nextCashCents: Cents;
-  nextArrearsCents: Cents;
-  newShortfallCents: Cents;
-}> {
-  const available = (startingCash as number) + (monthlyIncome as number);
-  const cost: number = monthlyCost;
-  if (available >= cost) {
-    const surplus = available - cost;
-    const paidArrears = Math.min(surplus, existingArrears);
-    return {
-      nextCashCents: asCents(surplus - paidArrears),
-      nextArrearsCents: asCents((existingArrears as number) - paidArrears),
-      newShortfallCents: asCents(0)
-    };
-  }
-  const shortfall = cost - available;
-  return {
-    nextCashCents: asCents(0),
-    nextArrearsCents: asCents((existingArrears as number) + shortfall),
-    newShortfallCents: asCents(shortfall)
-  };
 }
 
 function applyAttributeDelta(
@@ -834,6 +782,179 @@ export function initialize(seed: string, world: LoadedWorld): GameState {
   };
 }
 
+function advanceActiveNpcsAndGuardians(params: Readonly<{
+  state: GameState;
+  player: Character;
+  household: Household;
+  nextMonth: MonthIndex;
+  ageMonths: number;
+  world: LoadedWorld;
+  regionShockCostThisMonth: ReadonlyMap<RegionId, number>;
+}>): Readonly<{
+  state: GameState;
+  player: Character;
+  household: Household;
+  events: readonly DomainEvent[];
+}> {
+  const { state, nextMonth, ageMonths, world, regionShockCostThisMonth } = params;
+  let nextCharacters: Record<string, Character> = { ...state.characters };
+  let nextHouseholds: Record<string, Household> = { ...state.households };
+  let nextOrganizations = state.organizations;
+  let nextRelationships = [...state.relationships];
+  let nextNpcRng = state.rng.npc;
+  const emittedEvents: DomainEvent[] = [];
+
+  const householdBefore = nextHouseholds[params.household.id] ?? params.household;
+  let deceasedGuardiansInPlayerHh = 0;
+
+  for (const npcId of Object.keys(nextCharacters).sort()) {
+    if (npcId === params.player.id) {
+      continue;
+    }
+    const npc = nextCharacters[npcId];
+    if (npc === undefined || npc.survival.kind === "deceased" || npc.resolution !== "active") {
+      continue;
+    }
+
+    const isInPlayerHousehold = npc.householdId === params.household.id;
+    const shockDelta = regionShockCostThisMonth.get(npc.regionId) ?? 0;
+    const stepOut = stepNpcSingleMonth(
+      npc,
+      nextMonth,
+      world,
+      nextNpcRng,
+      nextOrganizations,
+      shockDelta,
+      !isInPlayerHousehold
+    );
+    nextCharacters[npcId] = stepOut.character;
+    nextNpcRng = stepOut.nextRng;
+    nextOrganizations = stepOut.organizations;
+
+    if (!isInPlayerHousehold) {
+      const npcHh = nextHouseholds[stepOut.character.householdId];
+      if (npcHh !== undefined && npcHh.memberIds.length === 1) {
+        nextHouseholds[npcHh.id] = {
+          ...npcHh,
+          cashCents: stepOut.character.cashCents,
+          arrearsCents: stepOut.character.arrearsCents
+        };
+      }
+    }
+
+    if (stepOut.diedThisMonth) {
+      const hasPlayerTie =
+        isInPlayerHousehold ||
+        nextRelationships.some((r) => r.toId === npc.id || r.fromId === npc.id);
+      if (hasPlayerTie) {
+        emittedEvents.push({
+          kind: "npc-died",
+          month: nextMonth,
+          characterId: stepOut.character.id,
+          name: stepOut.character.name,
+          causeKey: stepOut.causeKey ?? "death.cause.aging"
+        });
+      }
+
+      const memberHh = nextHouseholds[stepOut.character.householdId];
+      if (memberHh !== undefined && memberHh.guardianIds.includes(stepOut.character.id)) {
+        if (memberHh.id === householdBefore.id) {
+          deceasedGuardiansInPlayerHh += 1;
+        }
+        nextHouseholds[memberHh.id] = {
+          ...memberHh,
+          guardianIds: memberHh.guardianIds.filter((gid) => gid !== stepOut.character.id)
+        };
+      }
+    }
+  }
+
+  let nextPlayer = nextCharacters[params.player.id] ?? params.player;
+  let nextHousehold = nextHouseholds[nextPlayer.householdId] ?? householdBefore;
+
+  if (
+    deceasedGuardiansInPlayerHh > 0 &&
+    ageMonths < ADULTHOOD_MONTHS &&
+    householdBefore.guardianIds.length > 0
+  ) {
+    const prevGuardianCount = householdBefore.guardianIds.length;
+    const nextGuardianCount = nextHousehold.guardianIds.length;
+    const prevIncome = householdBefore.monthlyIncomeCents as number;
+    const reducedIncome =
+      nextGuardianCount <= 0 ? 0 : Math.round((prevIncome * nextGuardianCount) / prevGuardianCount);
+    nextHousehold = {
+      ...nextHousehold,
+      monthlyIncomeCents: asCents(reducedIncome)
+    };
+    nextHouseholds[nextHousehold.id] = nextHousehold;
+    emittedEvents.push({
+      kind: "household-shock",
+      month: nextMonth,
+      shockType: "guardian-died",
+      incomeDeltaCents: asCents(reducedIncome - prevIncome),
+      costDeltaCents: asCents(0)
+    });
+
+    if (nextGuardianCount === 0 && nextPlayer.carePlacement.kind === "family") {
+      const careRoll = sampleBernoulli(nextNpcRng, 0.5);
+      nextNpcRng = careRoll.next;
+      const careType = careRoll.value ? "kinship" : "foster";
+      const coResidentMinorIds = nextHousehold.memberIds.filter((mid) => {
+        if (mid === nextPlayer.id) {
+          return false;
+        }
+        const member = nextCharacters[mid];
+        return (
+          member !== undefined &&
+          member.survival.kind === "alive" &&
+          deriveAgeMonths(member.birthMonth, nextMonth) < ADULTHOOD_MONTHS
+        );
+      });
+
+      const careRes = transitionMinorToCareHousehold({
+        characters: nextCharacters,
+        households: nextHouseholds,
+        relationships: nextRelationships,
+        player: nextPlayer,
+        fromHousehold: nextHousehold,
+        coResidentMinorIds,
+        careType,
+        housingTypeKey: careType === "kinship" ? "housing.kinship" : "housing.foster",
+        monthlySupportCents: careType === "kinship" ? 65000 : 75000,
+        caregiverName: careType === "kinship" ? "친족 보호자" : "위탁 보호자",
+        caregiverBirthYear: world.pack.baseBirthYear - 36,
+        caregiverBirthMonth: world.pack.baseBirthMonth,
+        month: nextMonth,
+        hhIdPrefix: `hh-care-orphan-${String(nextMonth)}`,
+        caregiverIdPrefix: `char-caregiver-${String(nextMonth)}`
+      });
+      nextCharacters = { ...careRes.characters };
+      nextHouseholds = { ...careRes.households };
+      nextRelationships = [...careRes.relationships];
+      nextPlayer = nextCharacters[nextPlayer.id] ?? nextPlayer;
+      nextHousehold = nextHouseholds[careRes.careHouseholdId] ?? nextHousehold;
+      emittedEvents.push(careRes.event);
+    }
+  }
+
+  return {
+    state: {
+      ...state,
+      characters: nextCharacters,
+      households: nextHouseholds,
+      organizations: nextOrganizations,
+      relationships: nextRelationships,
+      rng: {
+        ...state.rng,
+        npc: nextNpcRng
+      }
+    },
+    player: nextPlayer,
+    household: nextHousehold,
+    events: emittedEvents
+  };
+}
+
 function advanceSingleMonth(
   state: GameState,
   world: LoadedWorld
@@ -861,11 +982,17 @@ function advanceSingleMonth(
   // 0. Shared regional shocks (EVT-01: rolled once per scope/month, never duplicated per person)
   let sharedPlayerShockCostCents = 0;
   let sharedHouseholdShockCostCents = 0;
+  const regionShockCostThisMonth = new Map<RegionId, number>();
   for (const shockDef of world.pack.sharedShocks) {
     const roll = sampleBernoulli(rng.economy, shockDef.monthlyProbability);
     rng = { ...rng, economy: roll.next };
     if (roll.value) {
       for (const rid of shockDef.regionIds) {
+        const regId = asRegionId(rid);
+        regionShockCostThisMonth.set(
+          regId,
+          (regionShockCostThisMonth.get(regId) ?? 0) + shockDef.householdCostDeltaCents
+        );
         const regState = nextWorldRegions[rid];
         if (regState !== undefined) {
           nextWorldRegions = {
@@ -882,7 +1009,7 @@ function advanceSingleMonth(
         nextShocks.push({
           shockId: shockDef.id,
           kind: shockDef.kind,
-          regionId: asRegionId(rid),
+          regionId: regId,
           month: nextMonth,
           householdCostDeltaCents: asCents(shockDef.householdCostDeltaCents)
         });
@@ -1110,27 +1237,30 @@ function advanceSingleMonth(
     }
   }
 
-  // 7. Organization closure risk when regional demand is depressed (single org event -> propagates)
-  if (updatedPlayer.employment.kind === "employed" && updatedPlayer.employment.employerOrgId !== undefined) {
-    const empOrg = nextOrganizations[updatedPlayer.employment.employerOrgId];
-    if (empOrg !== undefined && empOrg.status === "operating") {
-      const regDemand = nextWorldRegions[empOrg.regionId]?.economyDemandIndex ?? 1.0;
-      const closureProb = regDemand < 0.9 ? 0.004 : 0.0008;
-      const closeRoll = sampleBernoulli(rng.economy, closureProb);
-      rng = { ...rng, economy: closeRoll.next };
-      if (closeRoll.value) {
-        nextCharacters[updatedPlayer.id] = updatedPlayer;
-        const closedOut = closeOrganizationAndPropagate(empOrg, nextCharacters);
-        nextOrganizations = {
-          ...nextOrganizations,
-          [empOrg.id]: closedOut.organization
-        };
-        nextCharacters = { ...closedOut.characters };
-        const refreshedPlayer = nextCharacters[updatedPlayer.id];
-        if (refreshedPlayer !== undefined) {
-          updatedPlayer = refreshedPlayer;
-        }
-        const affectedPlayer = closedOut.affectedMemberIds.includes(updatedPlayer.id);
+  // 7. Organization closure risk across all operating world organizations (independent of player)
+  for (const orgId of Object.keys(nextOrganizations).sort()) {
+    const empOrg = nextOrganizations[orgId];
+    if (empOrg === undefined || empOrg.status !== "operating") {
+      continue;
+    }
+    const regDemand = nextWorldRegions[empOrg.regionId]?.economyDemandIndex ?? 1.0;
+    const closureProb = regDemand < 0.9 ? 0.004 : 0.0008;
+    const closeRoll = sampleBernoulli(rng.npc, closureProb);
+    rng = { ...rng, npc: closeRoll.next };
+    if (closeRoll.value) {
+      nextCharacters[updatedPlayer.id] = updatedPlayer;
+      const closedOut = closeOrganizationAndPropagate(empOrg, nextCharacters);
+      nextOrganizations = {
+        ...nextOrganizations,
+        [empOrg.id]: closedOut.organization
+      };
+      nextCharacters = { ...closedOut.characters };
+      const refreshedPlayer = nextCharacters[updatedPlayer.id];
+      if (refreshedPlayer !== undefined) {
+        updatedPlayer = refreshedPlayer;
+      }
+      const affectedPlayer = closedOut.affectedMemberIds.includes(updatedPlayer.id);
+      if (affectedPlayer || empOrg.regionId === updatedPlayer.regionId) {
         const orgCloseEv: DomainEvent = {
           kind: "organization-closed",
           month: nextMonth,
@@ -1482,8 +1612,27 @@ function advanceSingleMonth(
     };
   }
 
+  const npcStep = advanceActiveNpcsAndGuardians({
+    state: baseState,
+    player: updatedPlayer,
+    household: updatedHousehold,
+    nextMonth,
+    ageMonths,
+    world,
+    regionShockCostThisMonth
+  });
+  const postNpcState = npcStep.state;
+  updatedPlayer = npcStep.player;
+  updatedHousehold = npcStep.household;
+  nextOrganizations = postNpcState.organizations;
+  rng = postNpcState.rng;
+  if (npcStep.events.length > 0) {
+    events.push(...npcStep.events);
+    logAdditions.push(...npcStep.events);
+  }
+
   // 11. Adulthood transition summary emitted once at age 18 (LIFE-03)
-  let adulthoodSummaryEmitted = baseState.adulthoodSummaryEmitted;
+  let adulthoodSummaryEmitted = postNpcState.adulthoodSummaryEmitted;
   if (ageMonths >= ADULTHOOD_MONTHS && !adulthoodSummaryEmitted) {
     adulthoodSummaryEmitted = true;
     const adulthoodEvent: DomainEvent = {
@@ -1502,7 +1651,7 @@ function advanceSingleMonth(
 
   // 12. Evaluate eligible encounters (respecting regionIds)
   if (!isIncarcerated) {
-    const hasMentor = baseState.relationships.some((r) => r.kind === "mentor");
+    const hasMentor = postNpcState.relationships.some((r) => r.kind === "mentor");
     const eligibleEncounters = [...world.pack.encounters]
       .filter((enc) => {
         if (enc.regionIds !== undefined && !enc.regionIds.includes(updatedPlayer.regionId)) {
@@ -1511,7 +1660,7 @@ function advanceSingleMonth(
         if (ageMonths < enc.minAgeMonths || ageMonths > enc.maxAgeMonthsInclusive) {
           return false;
         }
-        if (enc.repeat === "once-per-character" && baseState.triggeredEncounterIds.includes(enc.id)) {
+        if (enc.repeat === "once-per-character" && postNpcState.triggeredEncounterIds.includes(enc.id)) {
           return false;
         }
         if (enc.requiredSkill !== undefined) {
@@ -1545,7 +1694,7 @@ function advanceSingleMonth(
       const roll = sampleBernoulli(rng.encounter, encounter.monthlyProbability);
       rng = { ...rng, encounter: roll.next };
       if (roll.value) {
-        const instanceId = asEncounterInstanceId(`enc-${String(baseState.nextEncounterSeq)}`);
+        const instanceId = asEncounterInstanceId(`enc-${String(postNpcState.nextEncounterSeq)}`);
         const { availableChoiceIds, unavailableChoices } = evaluateEncounterChoices(
           encounter,
           updatedPlayer,
@@ -1573,13 +1722,13 @@ function advanceSingleMonth(
         events.push(presentedEvent);
         return {
           state: {
-            ...baseState,
+            ...postNpcState,
             adulthoodSummaryEmitted,
             lastJobSearchMonth: nextLastJobSearchMonth,
             phase: { kind: "awaiting-choice", encounter: activeEncounter },
-            triggeredEncounterIds: [...baseState.triggeredEncounterIds, encounter.id],
-            nextEncounterSeq: baseState.nextEncounterSeq + 1,
-            lifeLog: [...baseState.lifeLog, ...logAdditions, presentedEvent],
+            triggeredEncounterIds: [...postNpcState.triggeredEncounterIds, encounter.id],
+            nextEncounterSeq: postNpcState.nextEncounterSeq + 1,
+            lifeLog: [...postNpcState.lifeLog, ...logAdditions, presentedEvent],
             rng
           },
           events
@@ -1590,11 +1739,11 @@ function advanceSingleMonth(
 
   return {
     state: {
-      ...baseState,
+      ...postNpcState,
       adulthoodSummaryEmitted,
       lastJobSearchMonth: nextLastJobSearchMonth,
       lifeLog:
-        logAdditions.length > 0 ? [...baseState.lifeLog, ...logAdditions] : baseState.lifeLog,
+        logAdditions.length > 0 ? [...postNpcState.lifeLog, ...logAdditions] : postNpcState.lifeLog,
       rng
     },
     events
@@ -1681,7 +1830,7 @@ function handleChoose(
   }
   const household = requireHousehold(state, player.householdId);
   const extraEvents: DomainEvent[] = [];
-  const nextCharacters: Record<string, Character> = { ...state.characters };
+  let nextCharacters: Record<string, Character> = { ...state.characters };
   let nextHouseholds: Record<string, Household> = { ...state.households };
   let nextOrganizations = { ...state.organizations };
   let nextRelationships = [...state.relationships];
@@ -1875,77 +2024,29 @@ function handleChoose(
   let nextGuardianIds = player.guardianIds;
 
   if (outcome.carePlacementChange !== undefined) {
-    const careHhId = allocateUniqueId(
-      `hh-care-${String(state.currentMonth)}-${String(state.lifeLog.length)}`,
-      nextHouseholds,
-      asHouseholdId
-    );
-    const careGuardianId = allocateUniqueId(
-      `char-caregiver-${String(state.currentMonth)}-${String(state.lifeLog.length)}`,
-      nextCharacters,
-      asCharacterId
-    );
-    const carePlacement: CarePlacement = {
-      kind: "out-of-home-care",
+    const careRes = transitionMinorToCareHousehold({
+      characters: nextCharacters,
+      households: nextHouseholds,
+      relationships: nextRelationships,
+      player,
+      fromHousehold: household,
       careType: outcome.carePlacementChange.careType,
-      enteredMonth: state.currentMonth
-    };
-    nextCarePlacement = carePlacement;
-    nextHouseholdId = careHhId;
-    nextGuardianIds = [careGuardianId];
-
-    nextCharacters[careGuardianId] = createNpcCharacter({
-      id: careGuardianId,
-      name: "친족 보호자",
-      birthMonth: toMonthIndex(world.pack.baseBirthYear - 38, world.pack.baseBirthMonth),
-      origin: "procedural",
-      resolution: "active",
-      lastUpdatedMonth: state.currentMonth,
-      regionId: player.regionId,
-      householdId: careHhId,
-      carePlacement: { kind: "family" },
-      attributes: {
-        problemSolving: 0.45,
-        practical: 0.5,
-        social: 0.48,
-        selfRegulation: 0.52,
-        physical: 0.48,
-        creativity: 0.42
-      }
-    });
-
-    const careHousehold: Household = {
-      id: careHhId,
-      regionId: player.regionId,
       housingTypeKey: outcome.carePlacementChange.housingTypeKey,
-      memberIds: [player.id, careGuardianId],
-      guardianIds: [careGuardianId],
-      cashCents: asCents(25000),
-      arrearsCents: asCents(0),
-      monthlyIncomeCents: asCents(outcome.carePlacementChange.monthlySupportCents),
-      monthlyEssentialCostCents: household.monthlyEssentialCostCents
-    };
-
-    nextHouseholds = {
-      ...moveCharacterToHousehold(nextHouseholds, player.id, household.id, careHousehold)
-    };
-
-    nextRelationships.push({
-      id: `rel-player-${careGuardianId}`,
-      fromId: player.id,
-      toId: careGuardianId,
-      kind: "guardian",
-      closeness: 0.62,
-      trust: 0.68,
-      lastInteractionMonth: state.currentMonth
-    });
-
-    extraEvents.push({
-      kind: "care-placement-changed",
+      monthlySupportCents: outcome.carePlacementChange.monthlySupportCents,
+      caregiverName: "친족 보호자",
+      caregiverBirthYear: world.pack.baseBirthYear - 38,
+      caregiverBirthMonth: world.pack.baseBirthMonth,
       month: state.currentMonth,
-      carePlacement,
-      newHouseholdId: careHhId
+      hhIdPrefix: `hh-care-${String(state.currentMonth)}-${String(state.lifeLog.length)}`,
+      caregiverIdPrefix: `char-caregiver-${String(state.currentMonth)}-${String(state.lifeLog.length)}`
     });
+    nextCharacters = { ...careRes.characters };
+    nextHouseholds = { ...careRes.households };
+    nextRelationships = [...careRes.relationships];
+    nextCarePlacement = careRes.carePlacement;
+    nextHouseholdId = careRes.careHouseholdId;
+    nextGuardianIds = [careRes.careGuardianId];
+    extraEvents.push(careRes.event);
   }
 
   if (outcome.introduceMentor !== undefined) {
@@ -2124,6 +2225,7 @@ function handleMoveRegion(
 
   const fromRegionId = player.regionId;
   let nextNpcRng = state.rng.npc;
+  let nextOrganizations = state.organizations;
   const nextCharacters: Record<string, Character> = { ...state.characters };
 
   // Set mentors/friends in previous region to dormant; reactivate dormant NPCs in destination
@@ -2134,9 +2236,17 @@ function handleMoveRegion(
     if (char.regionId === fromRegionId && char.resolution === "active") {
       nextCharacters[id] = setNpcDormant(char, state.currentMonth);
     } else if (char.regionId === toRegionId && char.resolution === "dormant") {
-      const reactivated = reactivateNpc(char, state.currentMonth, world, nextNpcRng);
+      const reactivated = reactivateNpc(
+        char,
+        state.currentMonth,
+        world,
+        nextNpcRng,
+        state.appliedShocks,
+        nextOrganizations
+      );
       nextCharacters[id] = reactivated.character;
       nextNpcRng = reactivated.nextRng;
+      nextOrganizations = reactivated.organizations;
     }
   }
 
@@ -2162,7 +2272,6 @@ function handleMoveRegion(
   );
 
   // Moving regions ends local site-bound employment and frees the organization slot
-  let nextOrganizations = state.organizations;
   let nextEmployment = player.employment;
   const emittedEvents: DomainEvent[] = [];
   if (player.employment.kind === "employed") {

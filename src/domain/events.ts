@@ -8,7 +8,13 @@ import type {
   MonthIndex,
   RegionId
 } from "./types.js";
-import type { BirthContext, EducationStage, EmploymentStatus } from "./character.js";
+import type {
+  BirthContext,
+  CarePlacement,
+  EducationStage,
+  EmploymentStatus
+} from "./character.js";
+import type { ChildhoodActivityFocus } from "../simulation/development.js";
 
 export type DomainEvent =
   | Readonly<{
@@ -34,6 +40,7 @@ export type DomainEvent =
       personalCashCents: Cents;
       householdCashCents: Cents;
       skillsSnapshot: Readonly<Record<string, number>>;
+      unlockedOpportunities: readonly string[];
     }>
   | Readonly<{
       kind: "arrears-incurred";
@@ -41,6 +48,26 @@ export type DomainEvent =
       scope: "household" | "personal";
       shortfallCents: Cents;
       totalArrearsCents: Cents;
+    }>
+  | Readonly<{
+      kind: "household-shock";
+      month: MonthIndex;
+      shockType: "guardian-job-loss" | "guardian-rehired" | "rent-increase";
+      incomeDeltaCents: Cents;
+      costDeltaCents: Cents;
+    }>
+  | Readonly<{
+      kind: "care-placement-changed";
+      month: MonthIndex;
+      carePlacement: CarePlacement;
+      newHouseholdId: HouseholdId;
+    }>
+  | Readonly<{
+      kind: "mentor-met";
+      month: MonthIndex;
+      mentorId: CharacterId;
+      mentorName: string;
+      skillFocus: string;
     }>
   | Readonly<{
       kind: "employment-changed";
@@ -71,6 +98,7 @@ export type DomainEvent =
       kind: "policy-changed";
       month: MonthIndex;
       savingsFocus: "balanced" | "frugal";
+      activityFocus: ChildhoodActivityFocus;
     }>
   | Readonly<{
       kind: "died";

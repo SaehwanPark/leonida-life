@@ -82,6 +82,7 @@ export const EncounterOutcomeDefinitionSchema = z.object({
   cashDeltaCents: z.number().int(),
   cashScope: z.enum(["personal", "household"]).optional(),
   arrearsDeltaCents: z.number().int().optional(),
+  householdIncomeDeltaCents: z.number().int().optional(),
   skillDelta: z
     .object({
       skillId: z.string().min(1),
@@ -96,6 +97,20 @@ export const EncounterOutcomeDefinitionSchema = z.object({
       selfRegulation: z.number().min(-1).max(1).optional(),
       physical: z.number().min(-1).max(1).optional(),
       creativity: z.number().min(-1).max(1).optional()
+    })
+    .optional(),
+  introduceMentor: z
+    .object({
+      mentorId: z.string().min(1),
+      name: z.string().min(1),
+      skillFocus: z.string().min(1)
+    })
+    .optional(),
+  carePlacementChange: z
+    .object({
+      careType: z.enum(["foster", "kinship", "residential"]),
+      monthlySupportCents: z.number().int().min(0),
+      housingTypeKey: z.string().min(1)
     })
     .optional(),
   grantEmployment: z
@@ -132,6 +147,14 @@ export const EncounterDefinitionSchema = z
     maxAgeMonthsInclusive: z.number().int().min(0),
     monthlyProbability: z.number().gt(0).lte(1),
     repeat: z.enum(["once-per-character", "repeatable"]),
+    requiredSkill: z
+      .object({
+        skillId: z.string().min(1),
+        level: z.number().min(0).max(1)
+      })
+      .optional(),
+    requiredMentor: z.boolean().optional(),
+    requiresUnemployed: z.boolean().optional(),
     narrativeKey: z.string().min(1),
     choices: z.array(EncounterChoiceDefinitionSchema).min(1),
     classification: EvidenceClassificationSchema

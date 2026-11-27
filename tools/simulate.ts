@@ -51,7 +51,11 @@ export function runHeadlessLife(
   let state = initialize(seed, world);
 
   if (policy === "frugal-first") {
-    const res = step(state, { kind: "set-policy", policy: { savingsFocus: "frugal" } }, world);
+    const res = step(
+      state,
+      { kind: "set-policy", policy: { savingsFocus: "frugal", activityFocus: "balanced" } },
+      world
+    );
     if (res.kind === "accepted") {
       state = res.transition.state;
     }

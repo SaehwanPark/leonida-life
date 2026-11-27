@@ -2,6 +2,15 @@
 
 완료된 제품 변경을 최신 버전부터 기록한다. 버전 증가 및 기록 기준은 [버전 관리 정책](docs/VERSIONING.md)을 따른다.
 
+## 0.2.0 - 2026-11-27
+
+### 추가
+- 한계효용 체감 발달 모델(`applyDiminishingGrowth`) 및 시간·활동 방향 제약(`activityFocus`)
+- 멘토 NPC(미겔 산토스, 엘레나 고메즈), 학교·정비소·장학·가정 경제 충격·친족 보호 전환 인카운터 6종(총 14종)
+- 보호 배치(`carePlacement`)와 기존 가족/멘토 관계 보존 계약
+- 아동기 활동에 따른 18세 전환 시 접근 가능 기회(`apprenticeship`, `academic-track`, `community-network`) 분기(`LIFE-05`)
+- 한국어 조사 선택 도우미(`selectParticle`) 적용 및 세이브 스키마 v3(v1/v2 호환)
+
 ## 0.1.0 - 2026-11-27
 
 ### 추가

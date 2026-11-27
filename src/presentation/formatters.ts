@@ -1,5 +1,5 @@
 import type { LoadedWorld } from "../content/worldLoader.js";
-import type { EmploymentStatus } from "../domain/character.js";
+import type { CarePlacement, EmploymentStatus } from "../domain/character.js";
 import type { DomainEvent } from "../domain/events.js";
 import { fromMonthIndex, type Cents, type MonthIndex } from "../domain/types.js";
 import type { CommandError } from "../simulation/engine.js";
@@ -9,6 +9,47 @@ const USD_FORMATTER = new Intl.NumberFormat("ko-KR", {
   currency: "USD",
   maximumFractionDigits: 0
 });
+
+type KoreanCatalog = LoadedWorld["catalog"];
+
+export function hasFinalConsonant(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) {
+    return false;
+  }
+  const lastChar = trimmed.charAt(trimmed.length - 1);
+  const code = lastChar.charCodeAt(0);
+  if (code >= 0xac00 && code <= 0xd7a3) {
+    return (code - 0xac00) % 28 !== 0;
+  }
+  if (lastChar >= "0" && lastChar <= "9") {
+    return "013678".includes(lastChar);
+  }
+  return false;
+}
+
+export function selectParticle(
+  text: string,
+  pair: "이/가" | "을/를" | "은/는" | "으로/로"
+): string {
+  const batchim = hasFinalConsonant(text);
+  switch (pair) {
+    case "이/가":
+      return batchim ? "이" : "가";
+    case "을/를":
+      return batchim ? "을" : "를";
+    case "은/는":
+      return batchim ? "은" : "는";
+    case "으로/로": {
+      const code = text.trim().charCodeAt(text.trim().length - 1);
+      const jong = code >= 0xac00 && code <= 0xd7a3 ? (code - 0xac00) % 28 : 0;
+      if (!batchim || jong === 8) {
+        return "로";
+      }
+      return "으로";
+    }
+  }
+}
 
 export function formatText(
   catalog: KoreanCatalog,
@@ -24,8 +65,6 @@ export function formatText(
     return value === undefined ? `{${name}}` : String(value);
   });
 }
-
-type KoreanCatalog = LoadedWorld["catalog"];
 
 export function formatUsdCents(cents: Cents): string {
   const dollars = Math.round((cents as number) / 100);
@@ -65,6 +104,15 @@ export function formatEmployment(catalog: KoreanCatalog, status: EmploymentStatu
   }
 }
 
+export function formatCarePlacement(catalog: KoreanCatalog, care: CarePlacement): string {
+  if (care.kind === "family") {
+    return formatText(catalog, "carePlacement.family");
+  }
+  return formatText(catalog, "carePlacement.out-of-home-care", {
+    careType: formatText(catalog, `care.type.${care.careType}`)
+  });
+}
+
 export function formatDomainEvent(
   event: DomainEvent,
   birthMonth: MonthIndex,
@@ -96,17 +144,41 @@ export function formatDomainEvent(
         personalCash: formatUsdCents(event.personalCashCents),
         householdCash: formatUsdCents(event.householdCashCents)
       })}`;
-    case "arrears-incurred":
+    case "arrears-incurred": {
+      const shortfall = formatUsdCents(event.shortfallCents);
       return `[${dateLabel}] ${formatText(world.catalog, "arrears.incurred.log", {
         scope: formatText(world.catalog, `arrears.scope.${event.scope}`),
-        shortfall: formatUsdCents(event.shortfallCents),
+        shortfall,
+        shortfallParticle: selectParticle(shortfall, "이/가"),
         totalArrears: formatUsdCents(event.totalArrearsCents)
       })}`;
+    }
+    case "household-shock":
+      return `[${dateLabel}] ${formatText(world.catalog, `household.shock.${event.shockType}`)}`;
+    case "care-placement-changed": {
+      const careTypeLabel =
+        event.carePlacement.kind === "family"
+          ? formatText(world.catalog, "carePlacement.family")
+          : formatText(world.catalog, `care.type.${event.carePlacement.careType}`);
+      return `[${dateLabel}] ${formatText(world.catalog, "carePlacement.changed.log", {
+        careType: careTypeLabel
+      })}`;
+    }
+    case "mentor-met": {
+      const skillLabel = world.catalog[`skill.${event.skillFocus}`] ?? event.skillFocus;
+      return `[${dateLabel}] ${formatText(world.catalog, "mentor.met.log", {
+        mentorName: event.mentorName,
+        mentorParticle: selectParticle(event.mentorName, "을/를"),
+        skillFocus: skillLabel
+      })}`;
+    }
     case "employment-changed":
       if (event.status.kind === "employed") {
+        const occupation = formatText(world.catalog, `occupation.${event.status.occupationId}`);
         return `[${dateLabel}] ${formatText(world.catalog, "employment.hired.log", {
           employer: formatText(world.catalog, event.status.employerNameKey),
-          occupation: formatText(world.catalog, `occupation.${event.status.occupationId}`),
+          occupation,
+          occupationParticle: selectParticle(occupation, "으로/로"),
           wage: formatUsdCents(event.status.monthlyWageCents)
         })}`;
       }
@@ -123,8 +195,13 @@ export function formatDomainEvent(
     case "choice-resolved":
       return `[${dateLabel}] ${formatText(world.catalog, event.outcomeKey)}`;
     case "policy-changed": {
-      const policyLabel = formatText(world.catalog, `policy.${event.savingsFocus}`);
-      return `[${dateLabel}] ${formatText(world.catalog, "policy.changed.log", { policy: policyLabel })}`;
+      const savings = formatText(world.catalog, `policy.${event.savingsFocus}`);
+      const activity = formatText(world.catalog, `activity.${event.activityFocus}`);
+      return `[${dateLabel}] ${formatText(world.catalog, "policy.changed.log", {
+        savings,
+        activity,
+        particle: selectParticle(activity, "으로/로")
+      })}`;
     }
     case "died": {
       const ageLabel = formatAge(world.catalog, (event.month as number) - (birthMonth as number));

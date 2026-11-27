@@ -7,6 +7,7 @@ import { createBrowserSaveStore, type SaveStore } from "../persistence/storage.j
 import {
   formatAge,
   formatCalendarMonth,
+  formatCarePlacement,
   formatCommandError,
   formatDomainEvent,
   formatEmployment,
@@ -14,6 +15,7 @@ import {
   formatText,
   formatUsdCents
 } from "../presentation/formatters.js";
+import type { ChildhoodActivityFocus } from "../simulation/development.js";
 import type { Command, GameState, PlayerPolicy } from "../simulation/engine.js";
 import styles from "./App.module.css";
 
@@ -317,12 +319,22 @@ export function App({ saveStore }: AppProps) {
               <div className={styles.statusValue}>{formatEmployment(catalog, player.employment)}</div>
             </div>
             <div className={styles.detailBox}>
+              <div className={styles.statusLabel}>역량 지표</div>
+              <div className={styles.statusValue}>
+                {`문제해결 ${String(Math.round(player.attributes.problemSolving * 100))}% · 실용 ${String(
+                  Math.round(player.attributes.practical * 100)
+                )}% · 사회성 ${String(Math.round(player.attributes.social * 100))}% · 자기조절 ${String(
+                  Math.round(player.attributes.selfRegulation * 100)
+                )}%`}
+              </div>
+            </div>
+            <div className={styles.detailBox}>
               <div className={styles.statusLabel}>보유 기술</div>
               <div className={styles.statusValue}>
                 {Object.keys(player.skills).length === 0
                   ? "아직 익힌 기술 없음"
                   : Object.entries(player.skills)
-                      .map(([k, v]) => `${k}: ${String(Math.round(v * 100))}%`)
+                      .map(([k, v]) => `${catalog[`skill.${k}`] ?? k}: ${String(Math.round(v * 100))}%`)
                       .join(", ")}
               </div>
             </div>
@@ -331,10 +343,16 @@ export function App({ saveStore }: AppProps) {
         </section>
       )}
 
-      {activeTab === "household" && household !== undefined && (
+      {activeTab === "household" && player !== undefined && household !== undefined && (
         <section className={styles.card} aria-label={formatText(catalog, "ui.tab.household")}>
           <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.tab.household")}</h2>
           <div className={styles.detailGrid}>
+            <div className={styles.detailBox}>
+              <div className={styles.statusLabel}>{formatText(catalog, "ui.carePlacementLabel")}</div>
+              <div className={styles.statusValue}>
+                {formatCarePlacement(catalog, player.carePlacement)}
+              </div>
+            </div>
             <div className={styles.detailBox}>
               <div className={styles.statusLabel}>{formatText(catalog, "ui.housingLabel")}</div>
               <div className={styles.statusValue}>
@@ -452,12 +470,32 @@ export function App({ saveStore }: AppProps) {
                   const nextFocus = e.target.value as PlayerPolicy["savingsFocus"];
                   dispatchCommand({
                     kind: "set-policy",
-                    policy: { savingsFocus: nextFocus }
+                    policy: { ...gameState.policy, savingsFocus: nextFocus }
                   });
                 }}
               >
                 <option value="balanced">{formatText(catalog, "policy.balanced")}</option>
                 <option value="frugal">{formatText(catalog, "policy.frugal")}</option>
+              </select>
+
+              <label htmlFor="activity-select">{formatText(catalog, "ui.activityFocusLabel")}</label>
+              <select
+                id="activity-select"
+                className={styles.select}
+                value={gameState.policy.activityFocus}
+                onChange={(e) => {
+                  const nextActivity = e.target.value as ChildhoodActivityFocus;
+                  dispatchCommand({
+                    kind: "set-policy",
+                    policy: { ...gameState.policy, activityFocus: nextActivity }
+                  });
+                }}
+              >
+                <option value="balanced">{formatText(catalog, "activity.balanced")}</option>
+                <option value="study">{formatText(catalog, "activity.study")}</option>
+                <option value="workshop">{formatText(catalog, "activity.workshop")}</option>
+                <option value="social">{formatText(catalog, "activity.social")}</option>
+                <option value="household-help">{formatText(catalog, "activity.household-help")}</option>
               </select>
             </div>
             <div className={styles.buttonRow}>

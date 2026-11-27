@@ -1,0 +1,488 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { createSessionController, type SessionController } from "../application/session.js";
+import { loadDefaultWorld } from "../content/worldLoader.js";
+import { deriveAgeMonths } from "../domain/types.js";
+import type { SaveSlotRecord } from "../persistence/saveEnvelope.js";
+import { createBrowserSaveStore, type SaveStore } from "../persistence/storage.js";
+import {
+  formatAge,
+  formatCalendarMonth,
+  formatCommandError,
+  formatDomainEvent,
+  formatRegionName,
+  formatText,
+  formatUsdCents
+} from "../presentation/formatters.js";
+import type { Command, GameState, PlayerPolicy } from "../simulation/engine.js";
+import styles from "./App.module.css";
+
+type AppProps = Readonly<{
+  saveStore?: SaveStore;
+}>;
+
+function cx(...parts: readonly (string | false | undefined)[]): string {
+  return parts.filter((part): part is string => typeof part === "string" && part.length > 0).join(" ");
+}
+
+export function App({ saveStore }: AppProps) {
+  const controller: SessionController = useMemo(() => {
+    const world = loadDefaultWorld();
+    const store = saveStore ?? createBrowserSaveStore();
+    return createSessionController(world, store);
+  }, [saveStore]);
+
+  const { catalog } = controller.world;
+  const [seedInput, setSeedInput] = useState("leonida-001");
+  const [gameState, setGameState] = useState<GameState>(() =>
+    controller.startNewLife("leonida-001")
+  );
+  const [selectedChoiceIdx, setSelectedChoiceIdx] = useState(0);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [slotNameInput, setSlotNameInput] = useState("slot-1");
+  const [savedSlots, setSavedSlots] = useState<readonly SaveSlotRecord[]>([]);
+  const [importText, setImportText] = useState("");
+  const [exportedText, setExportedText] = useState("");
+
+  const refreshSlots = useCallback(async () => {
+    const slots = await controller.listSaves();
+    setSavedSlots(slots);
+  }, [controller]);
+
+  useEffect(() => {
+    void refreshSlots();
+  }, [refreshSlots]);
+
+  const dispatchCommand = useCallback(
+    (command: Command) => {
+      const result = controller.dispatch(gameState, command);
+      if (result.kind === "rejected") {
+        setErrorMessage(formatCommandError(catalog, result.reason));
+        return;
+      }
+      setErrorMessage(null);
+      setGameState(result.transition.state);
+      setSelectedChoiceIdx(0);
+    },
+    [catalog, controller, gameState]
+  );
+
+  const handleStartNewLife = useCallback(() => {
+    const trimmed = seedInput.trim();
+    if (trimmed.length === 0) {
+      setErrorMessage(formatText(catalog, "error.invalidSeed"));
+      return;
+    }
+    setErrorMessage(null);
+    setGameState(controller.startNewLife(trimmed));
+    setSelectedChoiceIdx(0);
+  }, [catalog, controller, seedInput]);
+
+  const handleRandomSeed = useCallback(() => {
+    const randomSeed = `leonida-${String(Math.floor(Math.random() * 1_000_000))}`;
+    setSeedInput(randomSeed);
+    setErrorMessage(null);
+    setGameState(controller.startNewLife(randomSeed));
+    setSelectedChoiceIdx(0);
+  }, [controller]);
+
+  const activeEncounter =
+    gameState.phase.kind === "awaiting-choice" ? gameState.phase.encounter : null;
+  const encounterDef =
+    activeEncounter !== null
+      ? controller.world.encountersById.get(activeEncounter.encounterId)
+      : undefined;
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target !== null &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT")
+      ) {
+        return;
+      }
+      if (activeEncounter === null) {
+        return;
+      }
+      const num = Number(event.key);
+      if (Number.isInteger(num) && num >= 1 && num <= activeEncounter.availableChoiceIds.length) {
+        event.preventDefault();
+        setSelectedChoiceIdx(num - 1);
+      } else if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setSelectedChoiceIdx((prev) =>
+          (prev + 1) % activeEncounter.availableChoiceIds.length
+        );
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setSelectedChoiceIdx((prev) =>
+          (prev - 1 + activeEncounter.availableChoiceIds.length) %
+          activeEncounter.availableChoiceIds.length
+        );
+      } else if (event.key === "Enter" && target?.tagName !== "BUTTON") {
+        const choiceId = activeEncounter.availableChoiceIds[selectedChoiceIdx];
+        if (choiceId !== undefined) {
+          event.preventDefault();
+          dispatchCommand({
+            kind: "choose",
+            encounterId: activeEncounter.encounterId,
+            choiceId
+          });
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [activeEncounter, dispatchCommand, selectedChoiceIdx]);
+
+  const player = gameState.characters[gameState.playerId];
+  const household = player !== undefined ? gameState.households[player.householdId] : undefined;
+  const ageMonths =
+    player !== undefined ? deriveAgeMonths(player.birthMonth, gameState.currentMonth) : 0;
+
+  const handleSaveSlot = async () => {
+    const slotName = slotNameInput.trim() || "slot-1";
+    await controller.saveToSlot(slotName, gameState);
+    await refreshSlots();
+  };
+
+  const handleLoadSlot = async (slotName: string) => {
+    const res = await controller.loadFromSlot(slotName);
+    if (res === undefined) {
+      return;
+    }
+    if (res.kind === "error") {
+      setErrorMessage(
+        formatText(
+          catalog,
+          res.reason === "unsupported-version"
+            ? "error.unsupportedSaveVersion"
+            : res.reason === "world-pack-mismatch"
+              ? "error.worldPackMismatch"
+              : "error.invalidSaveFile"
+        )
+      );
+      return;
+    }
+    setErrorMessage(null);
+    setGameState(res.state);
+    setSelectedChoiceIdx(0);
+  };
+
+  const handleDeleteSlot = async (slotName: string) => {
+    await controller.deleteSlot(slotName);
+    await refreshSlots();
+  };
+
+  const handleExport = () => {
+    const slotName = slotNameInput.trim() || "slot-1";
+    setExportedText(controller.exportJson(gameState, slotName));
+  };
+
+  const handleImport = () => {
+    const res = controller.importJson(importText);
+    if (res.kind === "error") {
+      setErrorMessage(
+        formatText(
+          catalog,
+          res.reason === "unsupported-version"
+            ? "error.unsupportedSaveVersion"
+            : res.reason === "world-pack-mismatch"
+              ? "error.worldPackMismatch"
+              : "error.invalidSaveFile"
+        )
+      );
+      return;
+    }
+    setErrorMessage(null);
+    setGameState(res.state);
+    setSelectedChoiceIdx(0);
+  };
+
+  return (
+    <main className={styles.shell}>
+      <header className={styles.header}>
+        <div className={styles.titleRow}>
+          <h1 className={styles.title}>{formatText(catalog, "app.title")}</h1>
+          <span>{formatCalendarMonth(gameState.currentMonth)}</span>
+        </div>
+        <p className={styles.subtitle}>{formatText(catalog, "app.subtitle")}</p>
+
+        {player !== undefined && household !== undefined && (
+          <div className={styles.statusGrid}>
+            <div className={styles.statusItem}>
+              <span className={styles.statusLabel}>인물</span>
+              <span className={styles.statusValue}>{player.name}</span>
+            </div>
+            <div className={styles.statusItem}>
+              <span className={styles.statusLabel}>연령</span>
+              <span className={styles.statusValue}>{formatAge(catalog, ageMonths)}</span>
+            </div>
+            <div className={styles.statusItem}>
+              <span className={styles.statusLabel}>지역</span>
+              <span className={styles.statusValue}>
+                {formatRegionName(controller.world, player.regionId)}
+              </span>
+            </div>
+            <div className={styles.statusItem}>
+              <span className={styles.statusLabel}>{formatText(catalog, "ui.personalCash")}</span>
+              <span className={styles.statusValue}>{formatUsdCents(player.cashCents)}</span>
+            </div>
+            <div className={styles.statusItem}>
+              <span className={styles.statusLabel}>{formatText(catalog, "ui.householdCash")}</span>
+              <span className={styles.statusValue}>{formatUsdCents(household.cashCents)}</span>
+            </div>
+          </div>
+        )}
+      </header>
+
+      {errorMessage !== null && (
+        <div role="alert" className={styles.errorBanner}>
+          {errorMessage}
+        </div>
+      )}
+
+      <section className={styles.card} aria-label={formatText(catalog, "ui.lifeLogTitle")}>
+        <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.lifeLogTitle")}</h2>
+        <ul className={styles.logList}>
+          {player !== undefined &&
+            gameState.lifeLog.map((ev, index) => (
+              <li key={`${ev.kind}-${String(ev.month)}-${String(index)}`} className={styles.logEntry}>
+                {formatDomainEvent(ev, player.birthMonth, controller.world)}
+              </li>
+            ))}
+        </ul>
+      </section>
+
+      <section className={styles.card} aria-label={formatText(catalog, "ui.currentActionTitle")}>
+        {gameState.phase.kind === "awaiting-choice" && activeEncounter !== null && (
+          <>
+            <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.currentActionTitle")}</h2>
+            <p className={styles.encounterBody}>
+              {formatText(catalog, activeEncounter.narrativeKey)}
+            </p>
+            <div className={styles.choiceList}>
+              {activeEncounter.availableChoiceIds.map((choiceId, idx) => {
+                const choiceDef = encounterDef?.choices.find((c) => c.id === choiceId);
+                const label =
+                  choiceDef !== undefined ? formatText(catalog, choiceDef.labelKey) : choiceId;
+                const isSelected = idx === selectedChoiceIdx;
+                return (
+                  <button
+                    key={choiceId}
+                    type="button"
+                    className={cx(styles.choiceButton, isSelected && styles.choiceButtonSelected)}
+                    onClick={() => {
+                      setSelectedChoiceIdx(idx);
+                      dispatchCommand({
+                        kind: "choose",
+                        encounterId: activeEncounter.encounterId,
+                        choiceId
+                      });
+                    }}
+                  >
+                    {`${String(idx + 1)}. ${label}`}
+                  </button>
+                );
+              })}
+            </div>
+            <p className={styles.hint}>
+              {formatText(catalog, "ui.awaitingChoiceHint")} ({formatText(catalog, "ui.keyboardHint")})
+            </p>
+          </>
+        )}
+
+        {gameState.phase.kind === "advancing" && (
+          <>
+            <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.currentActionTitle")}</h2>
+            <div className={styles.formRow}>
+              <label htmlFor="policy-select">{formatText(catalog, "ui.policyLabel")}</label>
+              <select
+                id="policy-select"
+                className={styles.select}
+                value={gameState.policy.savingsFocus}
+                onChange={(e) => {
+                  const nextFocus = e.target.value as PlayerPolicy["savingsFocus"];
+                  dispatchCommand({
+                    kind: "set-policy",
+                    policy: { savingsFocus: nextFocus }
+                  });
+                }}
+              >
+                <option value="balanced">{formatText(catalog, "policy.balanced")}</option>
+                <option value="frugal">{formatText(catalog, "policy.frugal")}</option>
+              </select>
+            </div>
+            <div className={styles.buttonRow}>
+              <button
+                type="button"
+                className={cx(styles.button, styles.buttonPrimary)}
+                onClick={() => {
+                  dispatchCommand({ kind: "advance", maxMonths: 1 });
+                }}
+              >
+                {formatText(catalog, "ui.advance1Month")}
+              </button>
+              <button
+                type="button"
+                className={styles.button}
+                onClick={() => {
+                  dispatchCommand({ kind: "advance", maxMonths: 12 });
+                }}
+              >
+                {formatText(catalog, "ui.advance12Months")}
+              </button>
+              <button
+                type="button"
+                className={styles.button}
+                onClick={() => {
+                  dispatchCommand({ kind: "advance", maxMonths: 120 });
+                }}
+              >
+                {formatText(catalog, "ui.advanceToChoice")}
+              </button>
+            </div>
+          </>
+        )}
+
+        {gameState.phase.kind === "ended" && (
+          <>
+            <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.lifeSummaryTitle")}</h2>
+            <p className={styles.encounterBody}>
+              {`${gameState.phase.summary.playerName} — ${formatAge(
+                catalog,
+                gameState.phase.summary.ageMonthsAtDeath
+              )} (${formatText(catalog, gameState.phase.summary.causeKey)})`}
+            </p>
+            <p className={styles.hint}>
+              {`${formatText(catalog, "ui.personalCash")}: ${formatUsdCents(
+                gameState.phase.summary.finalCashCents
+              )} · ${formatText(catalog, "ui.householdCash")}: ${formatUsdCents(
+                gameState.phase.summary.finalHouseholdCashCents
+              )}`}
+            </p>
+            <div className={styles.buttonRow}>
+              <button
+                type="button"
+                className={cx(styles.button, styles.buttonPrimary)}
+                onClick={handleRandomSeed}
+              >
+                {formatText(catalog, "ui.replayButton")}
+              </button>
+            </div>
+          </>
+        )}
+      </section>
+
+      <section className={styles.card} aria-label={formatText(catalog, "ui.newLife")}>
+        <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.newLife")}</h2>
+        <div className={styles.formRow}>
+          <label htmlFor="seed-input">{formatText(catalog, "ui.seedLabel")}</label>
+          <input
+            id="seed-input"
+            className={styles.input}
+            value={seedInput}
+            onChange={(e) => {
+              setSeedInput(e.target.value);
+            }}
+          />
+          <button type="button" className={styles.button} onClick={handleStartNewLife}>
+            {formatText(catalog, "ui.startGame")}
+          </button>
+          <button type="button" className={styles.button} onClick={handleRandomSeed}>
+            {formatText(catalog, "ui.randomSeed")}
+          </button>
+        </div>
+      </section>
+
+      <section className={styles.card} aria-label={formatText(catalog, "ui.saveSectionTitle")}>
+        <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.saveSectionTitle")}</h2>
+        <div className={styles.formRow}>
+          <label htmlFor="slot-input">{formatText(catalog, "ui.slotNameLabel")}</label>
+          <input
+            id="slot-input"
+            className={styles.input}
+            value={slotNameInput}
+            onChange={(e) => {
+              setSlotNameInput(e.target.value);
+            }}
+          />
+          <button
+            type="button"
+            className={styles.button}
+            onClick={() => {
+              void handleSaveSlot();
+            }}
+          >
+            {formatText(catalog, "ui.saveButton")}
+          </button>
+          <button type="button" className={styles.button} onClick={handleExport}>
+            {formatText(catalog, "ui.exportButton")}
+          </button>
+        </div>
+
+        {savedSlots.length === 0 ? (
+          <p className={styles.hint}>{formatText(catalog, "ui.noSavedSlots")}</p>
+        ) : (
+          <ul className={styles.slotList}>
+            {savedSlots.map((slot) => (
+              <li key={slot.slotName} className={styles.slotItem}>
+                <span>
+                  {`${slot.slotName} — ${slot.playerName} (${String(slot.ageYears)}세, 시드: ${slot.seed})`}
+                </span>
+                <span className={styles.formRow}>
+                  <button
+                    type="button"
+                    className={styles.button}
+                    onClick={() => {
+                      void handleLoadSlot(slot.slotName);
+                    }}
+                  >
+                    {formatText(catalog, "ui.loadButton")}
+                  </button>
+                  <button
+                    type="button"
+                    className={cx(styles.button, styles.buttonDanger)}
+                    onClick={() => {
+                      void handleDeleteSlot(slot.slotName);
+                    }}
+                  >
+                    {formatText(catalog, "ui.deleteButton")}
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {exportedText.length > 0 && (
+          <textarea
+            aria-label={formatText(catalog, "ui.exportButton")}
+            className={styles.textarea}
+            readOnly
+            value={exportedText}
+          />
+        )}
+
+        <textarea
+          aria-label={formatText(catalog, "ui.importButton")}
+          className={styles.textarea}
+          placeholder="내보낸 JSON 세이브를 여기에 붙여넣으세요"
+          value={importText}
+          onChange={(e) => {
+            setImportText(e.target.value);
+          }}
+        />
+        <div className={styles.buttonRow}>
+          <button type="button" className={styles.button} onClick={handleImport}>
+            {formatText(catalog, "ui.importButton")}
+          </button>
+        </div>
+      </section>
+    </main>
+  );
+}

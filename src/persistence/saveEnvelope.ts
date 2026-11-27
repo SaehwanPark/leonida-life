@@ -1,0 +1,536 @@
+import { z } from "zod";
+import type { LoadedWorld } from "../content/worldLoader.js";
+import {
+  asCents,
+  asCharacterId,
+  asChoiceId,
+  asEncounterId,
+  asEncounterInstanceId,
+  asHouseholdId,
+  asMonthIndex,
+  asRegionId
+} from "../domain/types.js";
+import type { BirthContext, Character, Household } from "../domain/character.js";
+import type { DomainEvent, LifeSummary } from "../domain/events.js";
+import type { GamePhase, GameState } from "../simulation/engine.js";
+import {
+  RNG_ALGORITHM_VERSION,
+  deserializeRngStreams,
+  serializeRngStreams
+} from "../simulation/prng.js";
+
+export const SAVE_SCHEMA_VERSION = 1 as const;
+
+const SerializedPcg32Schema = z.object({
+  state: z.string().regex(/^[0-9a-f]+$/i),
+  inc: z.string().regex(/^[0-9a-f]+$/i)
+});
+
+const BirthContextSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("family"),
+    stratumId: z.string().min(1),
+    fpgYear: z.number().int(),
+    familySize: z.number().int().min(2),
+    fpgThresholdCents: z.number().int(),
+    annualHouseholdIncomeCents: z.number().int()
+  }),
+  z.object({
+    kind: z.literal("out-of-home-care"),
+    stratumId: z.string().min(1),
+    careType: z.enum(["foster", "kinship", "residential"]),
+    orphanStatus: z.enum(["not-orphan", "single-parent-deceased", "both-parents-deceased"])
+  })
+]);
+
+const CharacterSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  birthMonth: z.number().int().nonnegative(),
+  origin: z.enum(["canonical", "authored", "procedural"]),
+  resolution: z.enum(["aggregate", "active", "dormant", "archived"]),
+  survival: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("alive") }),
+    z.object({
+      kind: z.literal("deceased"),
+      deathMonth: z.number().int().nonnegative(),
+      causeKey: z.string().min(1)
+    })
+  ]),
+  regionId: z.string().min(1),
+  householdId: z.string().min(1),
+  birthContext: BirthContextSchema,
+  cashCents: z.number().int(),
+  attributes: z.object({
+    problemSolving: z.number().min(0).max(1),
+    practical: z.number().min(0).max(1),
+    social: z.number().min(0).max(1),
+    selfRegulation: z.number().min(0).max(1),
+    physical: z.number().min(0).max(1),
+    creativity: z.number().min(0).max(1)
+  }),
+  skills: z.record(z.string(), z.number().min(0).max(1)),
+  guardianIds: z.array(z.string().min(1))
+});
+
+const HouseholdSchema = z.object({
+  id: z.string().min(1),
+  regionId: z.string().min(1),
+  memberIds: z.array(z.string().min(1)),
+  guardianIds: z.array(z.string().min(1)),
+  cashCents: z.number().int().nonnegative(),
+  monthlyIncomeCents: z.number().int().nonnegative(),
+  monthlyEssentialCostCents: z.number().int().nonnegative()
+});
+
+const NotableChoiceSchema = z.object({
+  month: z.number().int().nonnegative(),
+  encounterId: z.string().min(1),
+  choiceId: z.string().min(1),
+  outcomeKey: z.string().min(1)
+});
+
+const DomainEventSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("born"),
+    month: z.number().int().nonnegative(),
+    characterId: z.string().min(1),
+    householdId: z.string().min(1),
+    regionId: z.string().min(1),
+    birthContext: BirthContextSchema
+  }),
+  z.object({
+    kind: z.literal("month-advanced"),
+    month: z.number().int().nonnegative(),
+    ageMonths: z.number().int().nonnegative(),
+    householdCashCents: z.number().int()
+  }),
+  z.object({
+    kind: z.literal("encounter-presented"),
+    month: z.number().int().nonnegative(),
+    encounterId: z.string().min(1),
+    instanceId: z.string().min(1),
+    narrativeKey: z.string().min(1)
+  }),
+  z.object({
+    kind: z.literal("choice-resolved"),
+    month: z.number().int().nonnegative(),
+    encounterId: z.string().min(1),
+    instanceId: z.string().min(1),
+    choiceId: z.string().min(1),
+    outcomeKey: z.string().min(1),
+    cashDeltaCents: z.number().int()
+  }),
+  z.object({
+    kind: z.literal("policy-changed"),
+    month: z.number().int().nonnegative(),
+    savingsFocus: z.enum(["balanced", "frugal"])
+  }),
+  z.object({
+    kind: z.literal("died"),
+    month: z.number().int().nonnegative(),
+    ageMonths: z.number().int().nonnegative(),
+    causeKey: z.string().min(1)
+  })
+]);
+
+const ActiveEncounterSchema = z.object({
+  instanceId: z.string().min(1),
+  encounterId: z.string().min(1),
+  presentedMonth: z.number().int().nonnegative(),
+  narrativeKey: z.string().min(1),
+  participantIds: z.array(z.string().min(1)).min(1),
+  availableChoiceIds: z.array(z.string().min(1)).min(1)
+});
+
+const LifeSummarySchema = z.object({
+  playerName: z.string().min(1),
+  birthMonth: z.number().int().nonnegative(),
+  deathMonth: z.number().int().nonnegative(),
+  ageYearsAtDeath: z.number().int().nonnegative(),
+  ageMonthsAtDeath: z.number().int().nonnegative(),
+  causeKey: z.string().min(1),
+  regionId: z.string().min(1),
+  birthContext: BirthContextSchema,
+  finalCashCents: z.number().int(),
+  finalHouseholdCashCents: z.number().int(),
+  resolvedEncounterCount: z.number().int().nonnegative(),
+  notableChoices: z.array(NotableChoiceSchema)
+});
+
+const GamePhaseSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("advancing") }),
+  z.object({ kind: z.literal("awaiting-choice"), encounter: ActiveEncounterSchema }),
+  z.object({ kind: z.literal("ended"), summary: LifeSummarySchema })
+]);
+
+export const SaveEnvelopeSchema = z.object({
+  schemaVersion: z.number().int(),
+  engineVersion: z.string().min(1),
+  worldPackVersion: z.string().min(1),
+  rngAlgorithm: z.string().min(1),
+  seed: z.string().min(1),
+  slotName: z.string().min(1),
+  savedAtIso: z.string().min(1),
+  state: z.object({
+    engineVersion: z.string().min(1),
+    worldPackVersion: z.string().min(1),
+    seed: z.string().min(1),
+    currentMonth: z.number().int().nonnegative(),
+    phase: GamePhaseSchema,
+    policy: z.object({
+      savingsFocus: z.enum(["balanced", "frugal"])
+    }),
+    playerId: z.string().min(1),
+    characters: z.record(z.string(), CharacterSchema),
+    households: z.record(z.string(), HouseholdSchema),
+    triggeredEncounterIds: z.array(z.string().min(1)),
+    nextEncounterSeq: z.number().int().positive(),
+    notableChoices: z.array(NotableChoiceSchema),
+    lifeLog: z.array(DomainEventSchema),
+    rng: z.object({
+      population: SerializedPcg32Schema,
+      economy: SerializedPcg32Schema,
+      health: SerializedPcg32Schema,
+      encounter: SerializedPcg32Schema,
+      npc: SerializedPcg32Schema
+    })
+  })
+});
+
+export type SerializedSaveEnvelope = z.infer<typeof SaveEnvelopeSchema>;
+
+export type SaveSlotRecord = Readonly<{
+  slotName: string;
+  savedAtIso: string;
+  seed: string;
+  playerName: string;
+  ageYears: number;
+  ended: boolean;
+  envelope: SerializedSaveEnvelope;
+}>;
+
+export type ImportSaveResult =
+  | Readonly<{ kind: "ok"; state: GameState; slotName: string; savedAtIso: string }>
+  | Readonly<{
+      kind: "error";
+      reason: "invalid-format" | "unsupported-version" | "world-pack-mismatch";
+    }>;
+
+function toBirthContext(raw: z.infer<typeof BirthContextSchema>): BirthContext {
+  if (raw.kind === "family") {
+    return {
+      kind: "family",
+      stratumId: raw.stratumId,
+      fpgYear: raw.fpgYear,
+      familySize: raw.familySize,
+      fpgThresholdCents: asCents(raw.fpgThresholdCents),
+      annualHouseholdIncomeCents: asCents(raw.annualHouseholdIncomeCents)
+    };
+  }
+  return {
+    kind: "out-of-home-care",
+    stratumId: raw.stratumId,
+    careType: raw.careType,
+    orphanStatus: raw.orphanStatus
+  };
+}
+
+function toDomainEvent(raw: z.infer<typeof DomainEventSchema>): DomainEvent {
+  switch (raw.kind) {
+    case "born":
+      return {
+        kind: "born",
+        month: asMonthIndex(raw.month),
+        characterId: asCharacterId(raw.characterId),
+        householdId: asHouseholdId(raw.householdId),
+        regionId: asRegionId(raw.regionId),
+        birthContext: toBirthContext(raw.birthContext)
+      };
+    case "month-advanced":
+      return {
+        kind: "month-advanced",
+        month: asMonthIndex(raw.month),
+        ageMonths: raw.ageMonths,
+        householdCashCents: asCents(raw.householdCashCents)
+      };
+    case "encounter-presented":
+      return {
+        kind: "encounter-presented",
+        month: asMonthIndex(raw.month),
+        encounterId: asEncounterId(raw.encounterId),
+        instanceId: asEncounterInstanceId(raw.instanceId),
+        narrativeKey: raw.narrativeKey
+      };
+    case "choice-resolved":
+      return {
+        kind: "choice-resolved",
+        month: asMonthIndex(raw.month),
+        encounterId: asEncounterId(raw.encounterId),
+        instanceId: asEncounterInstanceId(raw.instanceId),
+        choiceId: asChoiceId(raw.choiceId),
+        outcomeKey: raw.outcomeKey,
+        cashDeltaCents: asCents(raw.cashDeltaCents)
+      };
+    case "policy-changed":
+      return {
+        kind: "policy-changed",
+        month: asMonthIndex(raw.month),
+        savingsFocus: raw.savingsFocus
+      };
+    case "died":
+      return {
+        kind: "died",
+        month: asMonthIndex(raw.month),
+        ageMonths: raw.ageMonths,
+        causeKey: raw.causeKey
+      };
+  }
+}
+
+function serializePhase(
+  phase: GamePhase
+): SerializedSaveEnvelope["state"]["phase"] {
+  switch (phase.kind) {
+    case "advancing":
+      return { kind: "advancing" };
+    case "awaiting-choice":
+      return {
+        kind: "awaiting-choice",
+        encounter: {
+          ...phase.encounter,
+          participantIds: [...phase.encounter.participantIds],
+          availableChoiceIds: [...phase.encounter.availableChoiceIds]
+        }
+      };
+    case "ended":
+      return {
+        kind: "ended",
+        summary: {
+          ...phase.summary,
+          notableChoices: phase.summary.notableChoices.map((c) => ({ ...c }))
+        }
+      };
+  }
+}
+
+export function createSaveEnvelope(
+  state: GameState,
+  slotName: string,
+  savedAtIso: string
+): SerializedSaveEnvelope {
+  const characters: SerializedSaveEnvelope["state"]["characters"] = {};
+  for (const [id, char] of Object.entries(state.characters)) {
+    characters[id] = {
+      ...char,
+      skills: { ...char.skills },
+      guardianIds: [...char.guardianIds]
+    };
+  }
+
+  const households: SerializedSaveEnvelope["state"]["households"] = {};
+  for (const [id, hh] of Object.entries(state.households)) {
+    households[id] = {
+      ...hh,
+      memberIds: [...hh.memberIds],
+      guardianIds: [...hh.guardianIds]
+    };
+  }
+
+  return {
+    schemaVersion: SAVE_SCHEMA_VERSION,
+    engineVersion: state.engineVersion,
+    worldPackVersion: state.worldPackVersion,
+    rngAlgorithm: RNG_ALGORITHM_VERSION,
+    seed: state.seed,
+    slotName,
+    savedAtIso,
+    state: {
+      engineVersion: state.engineVersion,
+      worldPackVersion: state.worldPackVersion,
+      seed: state.seed,
+      currentMonth: state.currentMonth,
+      phase: serializePhase(state.phase),
+      policy: state.policy,
+      playerId: state.playerId,
+      characters,
+      households,
+      triggeredEncounterIds: [...state.triggeredEncounterIds],
+      nextEncounterSeq: state.nextEncounterSeq,
+      notableChoices: state.notableChoices.map((c) => ({ ...c })),
+      lifeLog: state.lifeLog.map((e) => ({ ...e })),
+      rng: serializeRngStreams(state.rng)
+    }
+  };
+}
+
+export function exportSaveJson(
+  state: GameState,
+  slotName: string,
+  savedAtIso: string
+): string {
+  const envelope = createSaveEnvelope(state, slotName, savedAtIso);
+  return JSON.stringify(envelope, null, 2);
+}
+
+export function restoreGameStateFromEnvelope(
+  rawEnvelope: unknown,
+  world: LoadedWorld
+): ImportSaveResult {
+  const parsed = SaveEnvelopeSchema.safeParse(rawEnvelope);
+  if (!parsed.success) {
+    return { kind: "error", reason: "invalid-format" };
+  }
+  const env = parsed.data;
+  if (env.schemaVersion !== SAVE_SCHEMA_VERSION || env.rngAlgorithm !== RNG_ALGORITHM_VERSION) {
+    return { kind: "error", reason: "unsupported-version" };
+  }
+  if (env.worldPackVersion !== world.pack.version || env.state.worldPackVersion !== world.pack.version) {
+    return { kind: "error", reason: "world-pack-mismatch" };
+  }
+
+  const rawState = env.state;
+  if (!(rawState.playerId in rawState.characters)) {
+    return { kind: "error", reason: "invalid-format" };
+  }
+
+  let rng;
+  try {
+    rng = deserializeRngStreams(rawState.rng);
+  } catch {
+    return { kind: "error", reason: "invalid-format" };
+  }
+
+  const characters: Record<string, Character> = {};
+  for (const [id, char] of Object.entries(rawState.characters)) {
+    if (!(char.householdId in rawState.households) || !world.regionsById.has(char.regionId)) {
+      return { kind: "error", reason: "invalid-format" };
+    }
+    characters[id] = {
+      id: asCharacterId(char.id),
+      name: char.name,
+      birthMonth: asMonthIndex(char.birthMonth),
+      origin: char.origin,
+      resolution: char.resolution,
+      survival:
+        char.survival.kind === "alive"
+          ? { kind: "alive" }
+          : {
+              kind: "deceased",
+              deathMonth: asMonthIndex(char.survival.deathMonth),
+              causeKey: char.survival.causeKey
+            },
+      regionId: asRegionId(char.regionId),
+      householdId: asHouseholdId(char.householdId),
+      birthContext: toBirthContext(char.birthContext),
+      cashCents: asCents(char.cashCents),
+      attributes: char.attributes,
+      skills: char.skills,
+      guardianIds: char.guardianIds.map(asCharacterId)
+    };
+  }
+
+  const households: Record<string, Household> = {};
+  for (const [id, hh] of Object.entries(rawState.households)) {
+    if (!world.regionsById.has(hh.regionId)) {
+      return { kind: "error", reason: "invalid-format" };
+    }
+    households[id] = {
+      id: asHouseholdId(hh.id),
+      regionId: asRegionId(hh.regionId),
+      memberIds: hh.memberIds.map(asCharacterId),
+      guardianIds: hh.guardianIds.map(asCharacterId),
+      cashCents: asCents(hh.cashCents),
+      monthlyIncomeCents: asCents(hh.monthlyIncomeCents),
+      monthlyEssentialCostCents: asCents(hh.monthlyEssentialCostCents)
+    };
+  }
+
+  let phase: GamePhase;
+  if (rawState.phase.kind === "advancing") {
+    phase = { kind: "advancing" };
+  } else if (rawState.phase.kind === "awaiting-choice") {
+    const enc = rawState.phase.encounter;
+    const def = world.encountersById.get(enc.encounterId);
+    if (def === undefined) {
+      return { kind: "error", reason: "invalid-format" };
+    }
+    for (const choiceId of enc.availableChoiceIds) {
+      if (!def.choices.some((c) => c.id === choiceId)) {
+        return { kind: "error", reason: "invalid-format" };
+      }
+    }
+    phase = {
+      kind: "awaiting-choice",
+      encounter: {
+        instanceId: asEncounterInstanceId(enc.instanceId),
+        encounterId: asEncounterId(enc.encounterId),
+        presentedMonth: asMonthIndex(enc.presentedMonth),
+        narrativeKey: enc.narrativeKey,
+        participantIds: enc.participantIds.map(asCharacterId),
+        availableChoiceIds: enc.availableChoiceIds.map(asChoiceId)
+      }
+    };
+  } else {
+    const s = rawState.phase.summary;
+    const summary: LifeSummary = {
+      playerName: s.playerName,
+      birthMonth: asMonthIndex(s.birthMonth),
+      deathMonth: asMonthIndex(s.deathMonth),
+      ageYearsAtDeath: s.ageYearsAtDeath,
+      ageMonthsAtDeath: s.ageMonthsAtDeath,
+      causeKey: s.causeKey,
+      regionId: asRegionId(s.regionId),
+      birthContext: toBirthContext(s.birthContext),
+      finalCashCents: asCents(s.finalCashCents),
+      finalHouseholdCashCents: asCents(s.finalHouseholdCashCents),
+      resolvedEncounterCount: s.resolvedEncounterCount,
+      notableChoices: s.notableChoices.map((c) => ({
+        month: asMonthIndex(c.month),
+        encounterId: asEncounterId(c.encounterId),
+        choiceId: asChoiceId(c.choiceId),
+        outcomeKey: c.outcomeKey
+      }))
+    };
+    phase = { kind: "ended", summary };
+  }
+
+  const state: GameState = {
+    engineVersion: rawState.engineVersion,
+    worldPackVersion: rawState.worldPackVersion,
+    seed: rawState.seed,
+    currentMonth: asMonthIndex(rawState.currentMonth),
+    phase,
+    policy: rawState.policy,
+    playerId: asCharacterId(rawState.playerId),
+    characters,
+    households,
+    triggeredEncounterIds: rawState.triggeredEncounterIds,
+    nextEncounterSeq: rawState.nextEncounterSeq,
+    notableChoices: rawState.notableChoices.map((c) => ({
+      month: asMonthIndex(c.month),
+      encounterId: asEncounterId(c.encounterId),
+      choiceId: asChoiceId(c.choiceId),
+      outcomeKey: c.outcomeKey
+    })),
+    lifeLog: rawState.lifeLog.map(toDomainEvent),
+    rng
+  };
+
+  return {
+    kind: "ok",
+    state,
+    slotName: env.slotName,
+    savedAtIso: env.savedAtIso
+  };
+}
+
+export function importSaveJson(rawJson: string, world: LoadedWorld): ImportSaveResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return { kind: "error", reason: "invalid-format" };
+  }
+  return restoreGameStateFromEnvelope(parsed, world);
+}

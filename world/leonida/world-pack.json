@@ -1,0 +1,171 @@
+{
+  "id": "leonida-m0-fixture",
+  "version": "0.0.1-m0",
+  "baseBirthYear": 2008,
+  "baseBirthMonth": 3,
+  "fpgGuidelines": {
+    "year": 2008,
+    "baseCents": 1040000,
+    "perAdditionalPersonCents": 360000,
+    "classification": "empirical",
+    "sourceNote": "2008 HHS Poverty Guidelines for 48 Contiguous States (fixture baseline pending M5 pipeline)"
+  },
+  "regions": [
+    {
+      "id": "port-gellhorn",
+      "nameKey": "region.port-gellhorn.name",
+      "classification": "designed",
+      "monthlyEssentialCostCents": 115000,
+      "annualMortalityByAgeBand": [
+        { "minAgeYears": 0, "maxAgeYearsInclusive": 0, "annualProbability": 0.006, "causeKey": "death.cause.infant", "classification": "designed" },
+        { "minAgeYears": 1, "maxAgeYearsInclusive": 17, "annualProbability": 0.0005, "causeKey": "death.cause.accident", "classification": "designed" },
+        { "minAgeYears": 18, "maxAgeYearsInclusive": 44, "annualProbability": 0.002, "causeKey": "death.cause.illness", "classification": "designed" },
+        { "minAgeYears": 45, "maxAgeYearsInclusive": 64, "annualProbability": 0.008, "causeKey": "death.cause.chronic", "classification": "designed" },
+        { "minAgeYears": 65, "maxAgeYearsInclusive": 84, "annualProbability": 0.045, "causeKey": "death.cause.aging", "classification": "designed" },
+        { "minAgeYears": 85, "maxAgeYearsInclusive": 99, "annualProbability": 0.22, "causeKey": "death.cause.aging", "classification": "designed" },
+        { "minAgeYears": 100, "maxAgeYearsInclusive": 120, "annualProbability": 1.0, "causeKey": "death.cause.aging", "classification": "designed" }
+      ]
+    }
+  ],
+  "birthStrata": [
+    {
+      "id": "pg-single-parent-service",
+      "weight": 0.45,
+      "originKind": "family",
+      "regionId": "port-gellhorn",
+      "familySize": 3,
+      "annualIncomeRatioToFpg": 0.78,
+      "guardianMonthlyIncomeCents": 114400,
+      "initialHouseholdCashCents": 42000,
+      "classification": "designed"
+    },
+    {
+      "id": "pg-two-adult-seasonal-zero-cash",
+      "weight": 0.35,
+      "originKind": "family",
+      "regionId": "port-gellhorn",
+      "familySize": 4,
+      "annualIncomeRatioToFpg": 0.52,
+      "guardianMonthlyIncomeCents": 91800,
+      "initialHouseholdCashCents": 18000,
+      "classification": "designed"
+    },
+    {
+      "id": "pg-deep-poverty-zero-income",
+      "weight": 0.1,
+      "originKind": "family",
+      "regionId": "port-gellhorn",
+      "familySize": 2,
+      "annualIncomeRatioToFpg": 0.0,
+      "guardianMonthlyIncomeCents": 0,
+      "initialHouseholdCashCents": 5000,
+      "classification": "designed"
+    },
+    {
+      "id": "pg-foster-care-entry",
+      "weight": 0.1,
+      "originKind": "out-of-home-care",
+      "regionId": "port-gellhorn",
+      "careType": "foster",
+      "orphanStatus": "not-orphan",
+      "monthlySupportCents": 120000,
+      "initialHouseholdCashCents": 30000,
+      "classification": "designed"
+    }
+  ],
+  "namePool": {
+    "givenNames": ["알렉스", "조던", "마야", "에밀리", "다니엘", "카밀라"],
+    "familyNames": ["모건", "카터", "리베라", "브룩스", "크루즈", "산토스"]
+  },
+  "encounters": [
+    {
+      "id": "pg.childhood.after-school-curiosity",
+      "scope": "personal",
+      "minAgeMonths": 84,
+      "maxAgeMonthsInclusive": 143,
+      "monthlyProbability": 0.35,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.pg.childhood.after-school-curiosity.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "help-garage",
+          "labelKey": "encounter.pg.childhood.after-school-curiosity.choice.help-garage",
+          "outcomes": [
+            {
+              "id": "learned-tools",
+              "weight": 0.8,
+              "outcomeKey": "encounter.pg.childhood.after-school-curiosity.outcome.learned-tools",
+              "cashDeltaCents": 0,
+              "skillDelta": { "skillId": "mechanics", "amount": 0.08 }
+            },
+            {
+              "id": "scraped-knuckles",
+              "weight": 0.2,
+              "outcomeKey": "encounter.pg.childhood.after-school-curiosity.outcome.scraped-knuckles",
+              "cashDeltaCents": 0,
+              "skillDelta": { "skillId": "mechanics", "amount": 0.04 }
+            }
+          ]
+        },
+        {
+          "id": "library-reading",
+          "labelKey": "encounter.pg.childhood.after-school-curiosity.choice.library-reading",
+          "outcomes": [
+            {
+              "id": "quiet-focus",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.childhood.after-school-curiosity.outcome.quiet-focus",
+              "cashDeltaCents": 0,
+              "skillDelta": { "skillId": "literacy", "amount": 0.08 }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pg.adult.first-shift-offer",
+      "scope": "personal",
+      "minAgeMonths": 216,
+      "maxAgeMonthsInclusive": 263,
+      "monthlyProbability": 0.45,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.pg.adult.first-shift-offer.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "take-shift",
+          "labelKey": "encounter.pg.adult.first-shift-offer.choice.take-shift",
+          "outcomes": [
+            {
+              "id": "steady-pay",
+              "weight": 0.75,
+              "outcomeKey": "encounter.pg.adult.first-shift-offer.outcome.steady-pay",
+              "cashDeltaCents": 65000,
+              "skillDelta": { "skillId": "retail", "amount": 0.06 }
+            },
+            {
+              "id": "short-hours",
+              "weight": 0.25,
+              "outcomeKey": "encounter.pg.adult.first-shift-offer.outcome.short-hours",
+              "cashDeltaCents": 32000,
+              "skillDelta": { "skillId": "retail", "amount": 0.04 }
+            }
+          ]
+        },
+        {
+          "id": "decline-shift",
+          "labelKey": "encounter.pg.adult.first-shift-offer.choice.decline-shift",
+          "outcomes": [
+            {
+              "id": "kept-searching",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.first-shift-offer.outcome.kept-searching",
+              "cashDeltaCents": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

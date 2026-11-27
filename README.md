@@ -19,9 +19,19 @@ GTA VI의 리오나이다를 배경으로, 통계 기반 인생 시뮬레이터�
 
 ## 개발 상태
 
-**설계 단계.** 현재 저장소에는 기획 및 설계 문서가 있으며, 실행 가능한 게임은 아직 없다. 설치 명령, 실제 게임 스크린샷, 릴리즈 배지, 빌드 상태는 구현 이후 추가한다. [목표 플레이 경험](docs/EXPERIENCE.md)에는 디자인 참고용 목업과 시연이 있다.
+**초기 구현 진행 중 (`0.0.1`, M0 Walking Skeleton 완료).** 현재 포트 겔혼 기준 fixture World Pack을 바탕으로 결정적 출생(FPG 미만 가정 및 가정 외 보호), 월별 진행, 선택 대기 정지, 사망·결산, 저장/내보내기/가져오기, 한국어 UI 및 헤드리스 CLI를 지원한다.
 
-예정 기술스택: TypeScript(strict), React, Vite, CSS Modules, Zod, IndexedDB, Vitest, fast-check, Playwright. Python(uv, Polars, NumPy/SciPy)은 오프라인 데이터 연구와 모델 보정에만 활용한다.
+주요 명령:
+
+- `npm run dev` — 로컬 개발 서버 실행
+- `npm run build` — 타입 검사 및 프로덕션 정적 빌드
+- `npm run lint` — ESLint 검사
+- `npm run typecheck` — TypeScript strict 검사
+- `npm run validate:world` — World Pack 및 한국어 카탈로그 검증
+- `npm test` — Vitest 단위·속성·통합 테스트 실행
+- `npm run simulate -- --seed <시드>` — 헤드리스 생애 시뮬레이션 CLI 실행
+
+구현 기술스택: TypeScript(strict), React, Vite, CSS Modules, Zod, IndexedDB, Vitest, fast-check. Python(uv, Polars, NumPy/SciPy)은 M5 오프라인 데이터 연구와 모델 보정에 활용한다.
 
 ## 프로젝트 문서
 

@@ -1,6 +1,6 @@
 {
-  "id": "leonida-m0-fixture",
-  "version": "0.0.1-m0",
+  "id": "leonida-m1-port-gellhorn",
+  "version": "0.1.0-m1",
   "baseBirthYear": 2008,
   "baseBirthMonth": 3,
   "fpgGuidelines": {
@@ -16,6 +16,7 @@
       "nameKey": "region.port-gellhorn.name",
       "classification": "designed",
       "monthlyEssentialCostCents": 115000,
+      "adultMonthlyEssentialCostCents": 135000,
       "annualMortalityByAgeBand": [
         { "minAgeYears": 0, "maxAgeYearsInclusive": 0, "annualProbability": 0.006, "causeKey": "death.cause.infant", "classification": "designed" },
         { "minAgeYears": 1, "maxAgeYearsInclusive": 17, "annualProbability": 0.0005, "causeKey": "death.cause.accident", "classification": "designed" },
@@ -34,9 +35,13 @@
       "originKind": "family",
       "regionId": "port-gellhorn",
       "familySize": 3,
+      "guardianCount": 1,
+      "siblingCountMin": 1,
+      "siblingCountMax": 1,
+      "housingTypeKey": "housing.rental.small",
       "annualIncomeRatioToFpg": 0.78,
-      "guardianMonthlyIncomeCents": 114400,
-      "initialHouseholdCashCents": 42000,
+      "guardianMonthlyIncomeCents": 122000,
+      "initialHouseholdCashCents": 48000,
       "classification": "designed"
     },
     {
@@ -45,8 +50,12 @@
       "originKind": "family",
       "regionId": "port-gellhorn",
       "familySize": 4,
+      "guardianCount": 2,
+      "siblingCountMin": 1,
+      "siblingCountMax": 2,
+      "housingTypeKey": "housing.shared.room",
       "annualIncomeRatioToFpg": 0.52,
-      "guardianMonthlyIncomeCents": 91800,
+      "guardianMonthlyIncomeCents": 108000,
       "initialHouseholdCashCents": 18000,
       "classification": "designed"
     },
@@ -56,6 +65,10 @@
       "originKind": "family",
       "regionId": "port-gellhorn",
       "familySize": 2,
+      "guardianCount": 1,
+      "siblingCountMin": 0,
+      "siblingCountMax": 0,
+      "housingTypeKey": "housing.shared.room",
       "annualIncomeRatioToFpg": 0.0,
       "guardianMonthlyIncomeCents": 0,
       "initialHouseholdCashCents": 5000,
@@ -68,21 +81,60 @@
       "regionId": "port-gellhorn",
       "careType": "foster",
       "orphanStatus": "not-orphan",
-      "monthlySupportCents": 120000,
-      "initialHouseholdCashCents": 30000,
+      "housingTypeKey": "housing.foster.home",
+      "monthlySupportCents": 124000,
+      "initialHouseholdCashCents": 35000,
       "classification": "designed"
     }
   ],
   "namePool": {
-    "givenNames": ["알렉스", "조던", "마야", "에밀리", "다니엘", "카밀라"],
-    "familyNames": ["모건", "카터", "리베라", "브룩스", "크루즈", "산토스"]
+    "givenNames": ["알렉스", "조던", "마야", "에밀리", "다니엘", "카밀라", "루카스", "소피아"],
+    "familyNames": ["모건", "카터", "리베라", "브룩스", "크루즈", "산토스", "리드", "헤이즈"]
   },
   "encounters": [
+    {
+      "id": "pg.toddler.curiosity",
+      "scope": "household",
+      "minAgeMonths": 30,
+      "maxAgeMonthsInclusive": 54,
+      "monthlyProbability": 0.25,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.pg.toddler.curiosity.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "explore-yard",
+          "labelKey": "encounter.pg.toddler.curiosity.choice.explore-yard",
+          "outcomes": [
+            {
+              "id": "curious-steps",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.toddler.curiosity.outcome.curious-steps",
+              "cashDeltaCents": 0,
+              "attributeDelta": { "physical": 0.04, "practical": 0.03 }
+            }
+          ]
+        },
+        {
+          "id": "picture-books",
+          "labelKey": "encounter.pg.toddler.curiosity.choice.picture-books",
+          "outcomes": [
+            {
+              "id": "quiet-words",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.toddler.curiosity.outcome.quiet-words",
+              "cashDeltaCents": 0,
+              "attributeDelta": { "problemSolving": 0.04, "selfRegulation": 0.03 }
+            }
+          ]
+        }
+      ]
+    },
     {
       "id": "pg.childhood.after-school-curiosity",
       "scope": "personal",
       "minAgeMonths": 84,
-      "maxAgeMonthsInclusive": 143,
+      "maxAgeMonthsInclusive": 132,
       "monthlyProbability": 0.35,
       "repeat": "once-per-character",
       "narrativeKey": "encounter.pg.childhood.after-school-curiosity.body",
@@ -97,14 +149,16 @@
               "weight": 0.8,
               "outcomeKey": "encounter.pg.childhood.after-school-curiosity.outcome.learned-tools",
               "cashDeltaCents": 0,
-              "skillDelta": { "skillId": "mechanics", "amount": 0.08 }
+              "skillDelta": { "skillId": "mechanics", "amount": 0.08 },
+              "attributeDelta": { "practical": 0.04 }
             },
             {
               "id": "scraped-knuckles",
               "weight": 0.2,
               "outcomeKey": "encounter.pg.childhood.after-school-curiosity.outcome.scraped-knuckles",
               "cashDeltaCents": 0,
-              "skillDelta": { "skillId": "mechanics", "amount": 0.04 }
+              "skillDelta": { "skillId": "mechanics", "amount": 0.04 },
+              "attributeDelta": { "practical": 0.02 }
             }
           ]
         },
@@ -117,7 +171,86 @@
               "weight": 1.0,
               "outcomeKey": "encounter.pg.childhood.after-school-curiosity.outcome.quiet-focus",
               "cashDeltaCents": 0,
-              "skillDelta": { "skillId": "literacy", "amount": 0.08 }
+              "skillDelta": { "skillId": "literacy", "amount": 0.08 },
+              "attributeDelta": { "problemSolving": 0.04 }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pg.early-teen.family-chores",
+      "scope": "household",
+      "minAgeMonths": 144,
+      "maxAgeMonthsInclusive": 179,
+      "monthlyProbability": 0.25,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.pg.early-teen.family-chores.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "help-household",
+          "labelKey": "encounter.pg.early-teen.family-chores.choice.help-household",
+          "outcomes": [
+            {
+              "id": "steady-routine",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.early-teen.family-chores.outcome.steady-routine",
+              "cashDeltaCents": 0,
+              "attributeDelta": { "selfRegulation": 0.05, "practical": 0.03 }
+            }
+          ]
+        },
+        {
+          "id": "hangout-peers",
+          "labelKey": "encounter.pg.early-teen.family-chores.choice.hangout-peers",
+          "outcomes": [
+            {
+              "id": "new-connections",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.early-teen.family-chores.outcome.new-connections",
+              "cashDeltaCents": 0,
+              "attributeDelta": { "social": 0.06 }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pg.youth.first-hustle-or-study",
+      "scope": "personal",
+      "minAgeMonths": 186,
+      "maxAgeMonthsInclusive": 215,
+      "monthlyProbability": 0.3,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.pg.youth.first-hustle-or-study.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "weekend-errands",
+          "labelKey": "encounter.pg.youth.first-hustle-or-study.choice.weekend-errands",
+          "outcomes": [
+            {
+              "id": "earned-pocket-money",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.youth.first-hustle-or-study.outcome.earned-pocket-money",
+              "cashDeltaCents": 25000,
+              "cashScope": "personal",
+              "skillDelta": { "skillId": "retail", "amount": 0.05 }
+            }
+          ]
+        },
+        {
+          "id": "focus-graduation",
+          "labelKey": "encounter.pg.youth.first-hustle-or-study.choice.focus-graduation",
+          "outcomes": [
+            {
+              "id": "prepared-diploma",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.youth.first-hustle-or-study.outcome.prepared-diploma",
+              "cashDeltaCents": 0,
+              "skillDelta": { "skillId": "literacy", "amount": 0.06 },
+              "attributeDelta": { "problemSolving": 0.04 }
             }
           ]
         }
@@ -127,7 +260,7 @@
       "id": "pg.adult.first-shift-offer",
       "scope": "personal",
       "minAgeMonths": 216,
-      "maxAgeMonthsInclusive": 263,
+      "maxAgeMonthsInclusive": 275,
       "monthlyProbability": 0.45,
       "repeat": "once-per-character",
       "narrativeKey": "encounter.pg.adult.first-shift-offer.body",
@@ -139,17 +272,29 @@
           "outcomes": [
             {
               "id": "steady-pay",
-              "weight": 0.75,
+              "weight": 0.8,
               "outcomeKey": "encounter.pg.adult.first-shift-offer.outcome.steady-pay",
-              "cashDeltaCents": 65000,
-              "skillDelta": { "skillId": "retail", "amount": 0.06 }
+              "cashDeltaCents": 75000,
+              "cashScope": "personal",
+              "skillDelta": { "skillId": "retail", "amount": 0.06 },
+              "grantEmployment": {
+                "occupationId": "port-retail-clerk",
+                "employerNameKey": "employer.pg.harbor-mart",
+                "monthlyWageCents": 185000
+              }
             },
             {
               "id": "short-hours",
-              "weight": 0.25,
+              "weight": 0.2,
               "outcomeKey": "encounter.pg.adult.first-shift-offer.outcome.short-hours",
-              "cashDeltaCents": 32000,
-              "skillDelta": { "skillId": "retail", "amount": 0.04 }
+              "cashDeltaCents": 42000,
+              "cashScope": "personal",
+              "skillDelta": { "skillId": "retail", "amount": 0.04 },
+              "grantEmployment": {
+                "occupationId": "port-part-time",
+                "employerNameKey": "employer.pg.harbor-mart",
+                "monthlyWageCents": 145000
+              }
             }
           ]
         },
@@ -162,6 +307,134 @@
               "weight": 1.0,
               "outcomeKey": "encounter.pg.adult.first-shift-offer.outcome.kept-searching",
               "cashDeltaCents": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pg.adult.car-or-clinic-bill",
+      "scope": "personal",
+      "minAgeMonths": 240,
+      "maxAgeMonthsInclusive": 540,
+      "monthlyProbability": 0.08,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.pg.adult.car-or-clinic-bill.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "pay-full-now",
+          "labelKey": "encounter.pg.adult.car-or-clinic-bill.choice.pay-full-now",
+          "minCashCents": 45000,
+          "cashScope": "personal",
+          "outcomes": [
+            {
+              "id": "settled-cleanly",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.car-or-clinic-bill.outcome.settled-cleanly",
+              "cashDeltaCents": -45000,
+              "cashScope": "personal"
+            }
+          ]
+        },
+        {
+          "id": "defer-to-arrears",
+          "labelKey": "encounter.pg.adult.car-or-clinic-bill.choice.defer-to-arrears",
+          "outcomes": [
+            {
+              "id": "billed-arrears",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.car-or-clinic-bill.outcome.billed-arrears",
+              "cashDeltaCents": 0,
+              "arrearsDeltaCents": 45000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pg.midlife.workplace-reorg",
+      "scope": "personal",
+      "minAgeMonths": 420,
+      "maxAgeMonthsInclusive": 660,
+      "monthlyProbability": 0.05,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.pg.midlife.workplace-reorg.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "learn-logistics",
+          "labelKey": "encounter.pg.midlife.workplace-reorg.choice.learn-logistics",
+          "outcomes": [
+            {
+              "id": "supervisor-shift",
+              "weight": 0.7,
+              "outcomeKey": "encounter.pg.midlife.workplace-reorg.outcome.supervisor-shift",
+              "cashDeltaCents": 40000,
+              "cashScope": "personal",
+              "grantEmployment": {
+                "occupationId": "port-shift-lead",
+                "employerNameKey": "employer.pg.gulf-depot",
+                "monthlyWageCents": 245000
+              }
+            },
+            {
+              "id": "kept-current-spot",
+              "weight": 0.3,
+              "outcomeKey": "encounter.pg.midlife.workplace-reorg.outcome.kept-current-spot",
+              "cashDeltaCents": 0,
+              "skillDelta": { "skillId": "mechanics", "amount": 0.05 }
+            }
+          ]
+        },
+        {
+          "id": "protect-health",
+          "labelKey": "encounter.pg.midlife.workplace-reorg.choice.protect-health",
+          "outcomes": [
+            {
+              "id": "steady-pace",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.midlife.workplace-reorg.outcome.steady-pace",
+              "cashDeltaCents": 0,
+              "attributeDelta": { "physical": 0.03, "selfRegulation": 0.03 }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pg.senior.community-garden",
+      "scope": "personal",
+      "minAgeMonths": 780,
+      "maxAgeMonthsInclusive": 960,
+      "monthlyProbability": 0.08,
+      "repeat": "once-per-character",
+      "narrativeKey": "encounter.pg.senior.community-garden.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "join-neighbors",
+          "labelKey": "encounter.pg.senior.community-garden.choice.join-neighbors",
+          "outcomes": [
+            {
+              "id": "warm-afternoons",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.senior.community-garden.outcome.warm-afternoons",
+              "cashDeltaCents": 0,
+              "attributeDelta": { "social": 0.04 }
+            }
+          ]
+        },
+        {
+          "id": "quiet-porch",
+          "labelKey": "encounter.pg.senior.community-garden.choice.quiet-porch",
+          "outcomes": [
+            {
+              "id": "calm-days",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.senior.community-garden.outcome.calm-days",
+              "cashDeltaCents": 0,
+              "attributeDelta": { "selfRegulation": 0.04 }
             }
           ]
         }

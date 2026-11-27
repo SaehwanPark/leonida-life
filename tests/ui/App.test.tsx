@@ -4,13 +4,19 @@ import { describe, expect, it } from "vitest";
 import { MemorySaveStore } from "../../src/persistence/storage.js";
 import { App } from "../../src/ui/App.js";
 
-describe("App UI integration (M0)", () => {
-  it("renders Korean birth state, progresses, saves, and imports cleanly", async () => {
+describe("App UI integration (M1 & UX-01)", () => {
+  it("renders Korean UI, navigates detail tabs with Escape return, advances, and saves", async () => {
     const store = new MemorySaveStore();
     render(<App saveStore={store} />);
 
     expect(screen.getByRole("heading", { name: "Leonida Life" })).toBeInTheDocument();
-    expect(screen.getByText(/생애 기록/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "생애 기록" })).toBeInTheDocument();
+
+    // Detail tab inspection and Escape back to log
+    fireEvent.click(screen.getByRole("button", { name: "개인" }));
+    expect(screen.getByText(/학력 상태/)).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByRole("heading", { name: "생애 기록" })).toBeInTheDocument();
 
     // Advance 12 months
     fireEvent.click(screen.getByRole("button", { name: "12개월 진행" }));

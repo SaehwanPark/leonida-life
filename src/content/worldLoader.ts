@@ -20,6 +20,20 @@ export type LoadedWorld = Readonly<{
 export const REQUIRED_UI_KEYS = [
   "app.title",
   "app.subtitle",
+  "education.none",
+  "education.preschool",
+  "education.elementary",
+  "education.middle",
+  "education.high",
+  "education.graduated",
+  "education.left-early",
+  "employment.unemployed",
+  "employment.retired",
+  "relationship.parent",
+  "relationship.guardian",
+  "relationship.sibling",
+  "relationship.friend",
+  "relationship.mentor",
   "birth.family.log",
   "birth.care.log",
   "care.type.foster",
@@ -28,10 +42,26 @@ export const REQUIRED_UI_KEYS = [
   "orphan.status.not-orphan",
   "orphan.status.single-parent-deceased",
   "orphan.status.both-parents-deceased",
+  "adulthood.reached.log",
+  "arrears.incurred.log",
+  "arrears.paid.log",
+  "arrears.scope.household",
+  "arrears.scope.personal",
+  "employment.hired.log",
+  "employment.retired.log",
+  "employment.searchFailed.log",
+  "employer.pg.local-labor",
+  "occupation.local-laborer",
   "death.log",
   "policy.changed.log",
   "policy.balanced",
   "policy.frugal",
+  "encounter.choiceLocked.cash",
+  "encounter.choiceLocked.skill",
+  "ui.tab.log",
+  "ui.tab.character",
+  "ui.tab.household",
+  "ui.tab.finance",
   "ui.newLife",
   "ui.seedLabel",
   "ui.randomSeed",
@@ -39,9 +69,16 @@ export const REQUIRED_UI_KEYS = [
   "ui.advance1Month",
   "ui.advance12Months",
   "ui.advanceToChoice",
+  "ui.seekEmployment",
+  "ui.payArrears",
   "ui.ageFormat",
   "ui.personalCash",
   "ui.householdCash",
+  "ui.personalArrears",
+  "ui.householdArrears",
+  "ui.educationLabel",
+  "ui.employmentLabel",
+  "ui.housingLabel",
   "ui.policyLabel",
   "ui.lifeLogTitle",
   "ui.currentActionTitle",
@@ -66,7 +103,10 @@ export const REQUIRED_UI_KEYS = [
   "error.commandRejected.noActiveEncounter",
   "error.commandRejected.invalidChoice",
   "error.commandRejected.invalidAdvanceMonths",
-  "error.commandRejected.forbiddenForAge"
+  "error.commandRejected.forbiddenForAge",
+  "error.commandRejected.insufficientCash",
+  "error.commandRejected.noArrears",
+  "error.commandRejected.alreadyEmployed"
 ] as const;
 
 export function validateWorldAndCatalog(
@@ -97,6 +137,9 @@ export function validateWorldAndCatalog(
     if (!regionsById.has(stratum.regionId)) {
       throw new Error(`Birth stratum ${stratum.id} references unknown region ${stratum.regionId}`);
     }
+    if (!(stratum.housingTypeKey in catalog)) {
+      throw new Error(`Missing Korean key for housing type: ${stratum.housingTypeKey}`);
+    }
     totalBirthWeight += stratum.weight;
   }
   if (totalBirthWeight <= 0) {
@@ -118,6 +161,17 @@ export function validateWorldAndCatalog(
       for (const outcome of choice.outcomes) {
         if (!(outcome.outcomeKey in catalog)) {
           throw new Error(`Missing Korean key for outcome: ${outcome.outcomeKey}`);
+        }
+        if (outcome.grantEmployment !== undefined) {
+          if (!(outcome.grantEmployment.employerNameKey in catalog)) {
+            throw new Error(
+              `Missing Korean key for employer: ${outcome.grantEmployment.employerNameKey}`
+            );
+          }
+          const occKey = `occupation.${outcome.grantEmployment.occupationId}`;
+          if (!(occKey in catalog)) {
+            throw new Error(`Missing Korean key for occupation: ${occKey}`);
+          }
         }
       }
     }

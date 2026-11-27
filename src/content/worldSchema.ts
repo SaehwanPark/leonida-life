@@ -24,6 +24,7 @@ export const RegionDefinitionSchema = z.object({
   nameKey: z.string().min(1),
   classification: EvidenceClassificationSchema,
   monthlyEssentialCostCents: z.number().int().min(0),
+  adultMonthlyEssentialCostCents: z.number().int().min(0),
   annualMortalityByAgeBand: z.array(AgeMortalityBandSchema).min(1)
 });
 
@@ -41,6 +42,10 @@ const FamilyBirthStratumSchema = z.object({
   originKind: z.literal("family"),
   regionId: z.string().min(1),
   familySize: z.number().int().min(2).max(12),
+  guardianCount: z.union([z.literal(1), z.literal(2)]),
+  siblingCountMin: z.number().int().min(0).max(4),
+  siblingCountMax: z.number().int().min(0).max(4),
+  housingTypeKey: z.string().min(1),
   annualIncomeRatioToFpg: z.number().min(-0.5).lt(1.0),
   guardianMonthlyIncomeCents: z.number().int().min(0),
   initialHouseholdCashCents: z.number().int().min(0),
@@ -54,26 +59,54 @@ const OutOfHomeCareBirthStratumSchema = z.object({
   regionId: z.string().min(1),
   careType: z.enum(["foster", "kinship", "residential"]),
   orphanStatus: z.enum(["not-orphan", "single-parent-deceased", "both-parents-deceased"]),
+  housingTypeKey: z.string().min(1),
   monthlySupportCents: z.number().int().min(0),
   initialHouseholdCashCents: z.number().int().min(0),
   classification: EvidenceClassificationSchema
 });
 
-export const BirthStratumSchema = z.discriminatedUnion("originKind", [
-  FamilyBirthStratumSchema,
-  OutOfHomeCareBirthStratumSchema
-]);
+export const BirthStratumSchema = z
+  .discriminatedUnion("originKind", [
+    FamilyBirthStratumSchema,
+    OutOfHomeCareBirthStratumSchema
+  ])
+  .refine(
+    (s) => s.originKind !== "family" || s.siblingCountMin <= s.siblingCountMax,
+    { message: "siblingCountMin must be <= siblingCountMax" }
+  );
 
 export const EncounterOutcomeDefinitionSchema = z.object({
   id: z.string().min(1),
   weight: z.number().positive(),
   outcomeKey: z.string().min(1),
   cashDeltaCents: z.number().int(),
+  cashScope: z.enum(["personal", "household"]).optional(),
+  arrearsDeltaCents: z.number().int().optional(),
   skillDelta: z
     .object({
       skillId: z.string().min(1),
       amount: z.number().min(-1).max(1)
     })
+    .optional(),
+  attributeDelta: z
+    .object({
+      problemSolving: z.number().min(-1).max(1).optional(),
+      practical: z.number().min(-1).max(1).optional(),
+      social: z.number().min(-1).max(1).optional(),
+      selfRegulation: z.number().min(-1).max(1).optional(),
+      physical: z.number().min(-1).max(1).optional(),
+      creativity: z.number().min(-1).max(1).optional()
+    })
+    .optional(),
+  grantEmployment: z
+    .object({
+      occupationId: z.string().min(1),
+      employerNameKey: z.string().min(1),
+      monthlyWageCents: z.number().int().positive()
+    })
+    .optional(),
+  setEducationStage: z
+    .enum(["none", "preschool", "elementary", "middle", "high", "graduated", "left-early"])
     .optional()
 });
 
@@ -81,22 +114,31 @@ export const EncounterChoiceDefinitionSchema = z.object({
   id: z.string().min(1),
   labelKey: z.string().min(1),
   minCashCents: z.number().int().min(0).optional(),
+  cashScope: z.enum(["personal", "household"]).optional(),
+  minSkill: z
+    .object({
+      skillId: z.string().min(1),
+      level: z.number().min(0).max(1)
+    })
+    .optional(),
   outcomes: z.array(EncounterOutcomeDefinitionSchema).min(1)
 });
 
-export const EncounterDefinitionSchema = z.object({
-  id: z.string().min(1),
-  scope: z.enum(["personal", "household", "regional"]),
-  minAgeMonths: z.number().int().min(0),
-  maxAgeMonthsInclusive: z.number().int().min(0),
-  monthlyProbability: z.number().gt(0).lte(1),
-  repeat: z.enum(["once-per-character", "repeatable"]),
-  narrativeKey: z.string().min(1),
-  choices: z.array(EncounterChoiceDefinitionSchema).min(1),
-  classification: EvidenceClassificationSchema
-}).refine((enc) => enc.minAgeMonths <= enc.maxAgeMonthsInclusive, {
-  message: "minAgeMonths must be <= maxAgeMonthsInclusive"
-});
+export const EncounterDefinitionSchema = z
+  .object({
+    id: z.string().min(1),
+    scope: z.enum(["personal", "household", "regional"]),
+    minAgeMonths: z.number().int().min(0),
+    maxAgeMonthsInclusive: z.number().int().min(0),
+    monthlyProbability: z.number().gt(0).lte(1),
+    repeat: z.enum(["once-per-character", "repeatable"]),
+    narrativeKey: z.string().min(1),
+    choices: z.array(EncounterChoiceDefinitionSchema).min(1),
+    classification: EvidenceClassificationSchema
+  })
+  .refine((enc) => enc.minAgeMonths <= enc.maxAgeMonthsInclusive, {
+    message: "minAgeMonths must be <= maxAgeMonthsInclusive"
+  });
 
 export const WorldPackSchema = z.object({
   id: z.string().min(1),

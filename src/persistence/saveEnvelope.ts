@@ -10,7 +10,13 @@ import {
   asMonthIndex,
   asRegionId
 } from "../domain/types.js";
-import type { BirthContext, Character, Household } from "../domain/character.js";
+import type {
+  BirthContext,
+  Character,
+  EmploymentStatus,
+  Household,
+  Relationship
+} from "../domain/character.js";
 import type { DomainEvent, LifeSummary } from "../domain/events.js";
 import type { GamePhase, GameState } from "../simulation/engine.js";
 import {
@@ -19,7 +25,7 @@ import {
   serializeRngStreams
 } from "../simulation/prng.js";
 
-export const SAVE_SCHEMA_VERSION = 1 as const;
+export const SAVE_SCHEMA_VERSION = 2 as const;
 
 const SerializedPcg32Schema = z.object({
   state: z.string().regex(/^[0-9a-f]+$/i),
@@ -43,6 +49,41 @@ const BirthContextSchema = z.discriminatedUnion("kind", [
   })
 ]);
 
+const EducationStageSchema = z.enum([
+  "none",
+  "preschool",
+  "elementary",
+  "middle",
+  "high",
+  "graduated",
+  "left-early"
+]);
+
+const EmploymentStatusSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("unemployed") }),
+  z.object({
+    kind: z.literal("employed"),
+    occupationId: z.string().min(1),
+    employerNameKey: z.string().min(1),
+    monthlyWageCents: z.number().int().nonnegative(),
+    startedMonth: z.number().int().nonnegative()
+  }),
+  z.object({
+    kind: z.literal("retired"),
+    retiredMonth: z.number().int().nonnegative(),
+    monthlyPensionCents: z.number().int().nonnegative()
+  })
+]);
+
+const RelationshipSchema = z.object({
+  id: z.string().min(1),
+  fromId: z.string().min(1),
+  toId: z.string().min(1),
+  kind: z.enum(["parent", "guardian", "sibling", "friend", "mentor"]),
+  closeness: z.number().min(0).max(1),
+  trust: z.number().min(0).max(1)
+});
+
 const CharacterSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -60,7 +101,10 @@ const CharacterSchema = z.object({
   regionId: z.string().min(1),
   householdId: z.string().min(1),
   birthContext: BirthContextSchema,
-  cashCents: z.number().int(),
+  educationStage: EducationStageSchema.default("none"),
+  employment: EmploymentStatusSchema.default({ kind: "unemployed" }),
+  cashCents: z.number().int().nonnegative(),
+  arrearsCents: z.number().int().nonnegative().default(0),
   attributes: z.object({
     problemSolving: z.number().min(0).max(1),
     practical: z.number().min(0).max(1),
@@ -76,9 +120,11 @@ const CharacterSchema = z.object({
 const HouseholdSchema = z.object({
   id: z.string().min(1),
   regionId: z.string().min(1),
+  housingTypeKey: z.string().min(1).default("housing.rental.small"),
   memberIds: z.array(z.string().min(1)),
   guardianIds: z.array(z.string().min(1)),
   cashCents: z.number().int().nonnegative(),
+  arrearsCents: z.number().int().nonnegative().default(0),
   monthlyIncomeCents: z.number().int().nonnegative(),
   monthlyEssentialCostCents: z.number().int().nonnegative()
 });
@@ -103,7 +149,33 @@ const DomainEventSchema = z.discriminatedUnion("kind", [
     kind: z.literal("month-advanced"),
     month: z.number().int().nonnegative(),
     ageMonths: z.number().int().nonnegative(),
-    householdCashCents: z.number().int()
+    householdCashCents: z.number().int(),
+    personalCashCents: z.number().int().default(0)
+  }),
+  z.object({
+    kind: z.literal("adulthood-reached"),
+    month: z.number().int().nonnegative(),
+    ageMonths: z.number().int().nonnegative(),
+    educationStage: EducationStageSchema,
+    personalCashCents: z.number().int(),
+    householdCashCents: z.number().int(),
+    skillsSnapshot: z.record(z.string(), z.number())
+  }),
+  z.object({
+    kind: z.literal("arrears-incurred"),
+    month: z.number().int().nonnegative(),
+    scope: z.enum(["household", "personal"]),
+    shortfallCents: z.number().int(),
+    totalArrearsCents: z.number().int()
+  }),
+  z.object({
+    kind: z.literal("employment-changed"),
+    month: z.number().int().nonnegative(),
+    status: EmploymentStatusSchema
+  }),
+  z.object({
+    kind: z.literal("job-search-failed"),
+    month: z.number().int().nonnegative()
   }),
   z.object({
     kind: z.literal("encounter-presented"),
@@ -140,7 +212,15 @@ const ActiveEncounterSchema = z.object({
   presentedMonth: z.number().int().nonnegative(),
   narrativeKey: z.string().min(1),
   participantIds: z.array(z.string().min(1)).min(1),
-  availableChoiceIds: z.array(z.string().min(1)).min(1)
+  availableChoiceIds: z.array(z.string().min(1)).min(1),
+  unavailableChoices: z
+    .array(
+      z.object({
+        choiceId: z.string().min(1),
+        reasonKey: z.string().min(1)
+      })
+    )
+    .default([])
 });
 
 const LifeSummarySchema = z.object({
@@ -152,8 +232,13 @@ const LifeSummarySchema = z.object({
   causeKey: z.string().min(1),
   regionId: z.string().min(1),
   birthContext: BirthContextSchema,
+  reachedAdulthood: z.boolean().default(false),
+  finalEducationStage: EducationStageSchema.default("none"),
+  finalEmployment: EmploymentStatusSchema.default({ kind: "unemployed" }),
   finalCashCents: z.number().int(),
   finalHouseholdCashCents: z.number().int(),
+  finalArrearsCents: z.number().int().default(0),
+  relationshipCount: z.number().int().nonnegative().default(0),
   resolvedEncounterCount: z.number().int().nonnegative(),
   notableChoices: z.array(NotableChoiceSchema)
 });
@@ -184,6 +269,8 @@ export const SaveEnvelopeSchema = z.object({
     playerId: z.string().min(1),
     characters: z.record(z.string(), CharacterSchema),
     households: z.record(z.string(), HouseholdSchema),
+    relationships: z.array(RelationshipSchema).default([]),
+    adulthoodSummaryEmitted: z.boolean().default(false),
     triggeredEncounterIds: z.array(z.string().min(1)),
     nextEncounterSeq: z.number().int().positive(),
     notableChoices: z.array(NotableChoiceSchema),
@@ -236,6 +323,27 @@ function toBirthContext(raw: z.infer<typeof BirthContextSchema>): BirthContext {
   };
 }
 
+function toEmploymentStatus(raw: z.infer<typeof EmploymentStatusSchema>): EmploymentStatus {
+  switch (raw.kind) {
+    case "unemployed":
+      return { kind: "unemployed" };
+    case "employed":
+      return {
+        kind: "employed",
+        occupationId: raw.occupationId,
+        employerNameKey: raw.employerNameKey,
+        monthlyWageCents: asCents(raw.monthlyWageCents),
+        startedMonth: asMonthIndex(raw.startedMonth)
+      };
+    case "retired":
+      return {
+        kind: "retired",
+        retiredMonth: asMonthIndex(raw.retiredMonth),
+        monthlyPensionCents: asCents(raw.monthlyPensionCents)
+      };
+  }
+}
+
 function toDomainEvent(raw: z.infer<typeof DomainEventSchema>): DomainEvent {
   switch (raw.kind) {
     case "born":
@@ -252,7 +360,37 @@ function toDomainEvent(raw: z.infer<typeof DomainEventSchema>): DomainEvent {
         kind: "month-advanced",
         month: asMonthIndex(raw.month),
         ageMonths: raw.ageMonths,
-        householdCashCents: asCents(raw.householdCashCents)
+        householdCashCents: asCents(raw.householdCashCents),
+        personalCashCents: asCents(raw.personalCashCents)
+      };
+    case "adulthood-reached":
+      return {
+        kind: "adulthood-reached",
+        month: asMonthIndex(raw.month),
+        ageMonths: raw.ageMonths,
+        educationStage: raw.educationStage,
+        personalCashCents: asCents(raw.personalCashCents),
+        householdCashCents: asCents(raw.householdCashCents),
+        skillsSnapshot: raw.skillsSnapshot
+      };
+    case "arrears-incurred":
+      return {
+        kind: "arrears-incurred",
+        month: asMonthIndex(raw.month),
+        scope: raw.scope,
+        shortfallCents: asCents(raw.shortfallCents),
+        totalArrearsCents: asCents(raw.totalArrearsCents)
+      };
+    case "employment-changed":
+      return {
+        kind: "employment-changed",
+        month: asMonthIndex(raw.month),
+        status: toEmploymentStatus(raw.status)
+      };
+    case "job-search-failed":
+      return {
+        kind: "job-search-failed",
+        month: asMonthIndex(raw.month)
       };
     case "encounter-presented":
       return {
@@ -300,7 +438,8 @@ function serializePhase(
         encounter: {
           ...phase.encounter,
           participantIds: [...phase.encounter.participantIds],
-          availableChoiceIds: [...phase.encounter.availableChoiceIds]
+          availableChoiceIds: [...phase.encounter.availableChoiceIds],
+          unavailableChoices: phase.encounter.unavailableChoices.map((u) => ({ ...u }))
         }
       };
     case "ended":
@@ -355,6 +494,8 @@ export function createSaveEnvelope(
       playerId: state.playerId,
       characters,
       households,
+      relationships: state.relationships.map((r) => ({ ...r })),
+      adulthoodSummaryEmitted: state.adulthoodSummaryEmitted,
       triggeredEncounterIds: [...state.triggeredEncounterIds],
       nextEncounterSeq: state.nextEncounterSeq,
       notableChoices: state.notableChoices.map((c) => ({ ...c })),
@@ -382,7 +523,10 @@ export function restoreGameStateFromEnvelope(
     return { kind: "error", reason: "invalid-format" };
   }
   const env = parsed.data;
-  if (env.schemaVersion !== SAVE_SCHEMA_VERSION || env.rngAlgorithm !== RNG_ALGORITHM_VERSION) {
+  if (
+    (env.schemaVersion !== 1 && env.schemaVersion !== SAVE_SCHEMA_VERSION) ||
+    env.rngAlgorithm !== RNG_ALGORITHM_VERSION
+  ) {
     return { kind: "error", reason: "unsupported-version" };
   }
   if (env.worldPackVersion !== world.pack.version || env.state.worldPackVersion !== world.pack.version) {
@@ -423,7 +567,10 @@ export function restoreGameStateFromEnvelope(
       regionId: asRegionId(char.regionId),
       householdId: asHouseholdId(char.householdId),
       birthContext: toBirthContext(char.birthContext),
+      educationStage: char.educationStage,
+      employment: toEmploymentStatus(char.employment),
       cashCents: asCents(char.cashCents),
+      arrearsCents: asCents(char.arrearsCents),
       attributes: char.attributes,
       skills: char.skills,
       guardianIds: char.guardianIds.map(asCharacterId)
@@ -438,13 +585,24 @@ export function restoreGameStateFromEnvelope(
     households[id] = {
       id: asHouseholdId(hh.id),
       regionId: asRegionId(hh.regionId),
+      housingTypeKey: hh.housingTypeKey,
       memberIds: hh.memberIds.map(asCharacterId),
       guardianIds: hh.guardianIds.map(asCharacterId),
       cashCents: asCents(hh.cashCents),
+      arrearsCents: asCents(hh.arrearsCents),
       monthlyIncomeCents: asCents(hh.monthlyIncomeCents),
       monthlyEssentialCostCents: asCents(hh.monthlyEssentialCostCents)
     };
   }
+
+  const relationships: Relationship[] = rawState.relationships.map((r) => ({
+    id: r.id,
+    fromId: asCharacterId(r.fromId),
+    toId: asCharacterId(r.toId),
+    kind: r.kind,
+    closeness: r.closeness,
+    trust: r.trust
+  }));
 
   let phase: GamePhase;
   if (rawState.phase.kind === "advancing") {
@@ -468,7 +626,11 @@ export function restoreGameStateFromEnvelope(
         presentedMonth: asMonthIndex(enc.presentedMonth),
         narrativeKey: enc.narrativeKey,
         participantIds: enc.participantIds.map(asCharacterId),
-        availableChoiceIds: enc.availableChoiceIds.map(asChoiceId)
+        availableChoiceIds: enc.availableChoiceIds.map(asChoiceId),
+        unavailableChoices: enc.unavailableChoices.map((u) => ({
+          choiceId: asChoiceId(u.choiceId),
+          reasonKey: u.reasonKey
+        }))
       }
     };
   } else {
@@ -482,8 +644,13 @@ export function restoreGameStateFromEnvelope(
       causeKey: s.causeKey,
       regionId: asRegionId(s.regionId),
       birthContext: toBirthContext(s.birthContext),
+      reachedAdulthood: s.reachedAdulthood,
+      finalEducationStage: s.finalEducationStage,
+      finalEmployment: toEmploymentStatus(s.finalEmployment),
       finalCashCents: asCents(s.finalCashCents),
       finalHouseholdCashCents: asCents(s.finalHouseholdCashCents),
+      finalArrearsCents: asCents(s.finalArrearsCents),
+      relationshipCount: s.relationshipCount,
       resolvedEncounterCount: s.resolvedEncounterCount,
       notableChoices: s.notableChoices.map((c) => ({
         month: asMonthIndex(c.month),
@@ -505,6 +672,8 @@ export function restoreGameStateFromEnvelope(
     playerId: asCharacterId(rawState.playerId),
     characters,
     households,
+    relationships,
+    adulthoodSummaryEmitted: rawState.adulthoodSummaryEmitted,
     triggeredEncounterIds: rawState.triggeredEncounterIds,
     nextEncounterSeq: rawState.nextEncounterSeq,
     notableChoices: rawState.notableChoices.map((c) => ({

@@ -1,6 +1,11 @@
 import { loadDefaultWorld, type LoadedWorld } from "../src/content/worldLoader.js";
 import type { ChoiceId } from "../src/domain/types.js";
-import { formatDomainEvent, formatText, formatUsdCents } from "../src/presentation/formatters.js";
+import {
+  formatDomainEvent,
+  formatEmployment,
+  formatText,
+  formatUsdCents
+} from "../src/presentation/formatters.js";
 import { initialize, step, type GameState } from "../src/simulation/engine.js";
 
 type CliOptions = Readonly<{
@@ -120,8 +125,12 @@ function main(): void {
   console.log("--- 결산 ---");
   console.log(`수명: ${String(summary.ageYearsAtDeath)}세 ${String(summary.ageMonthsAtDeath % 12)}개월`);
   console.log(`사망 원인: ${formatText(world.catalog, summary.causeKey)}`);
+  console.log(`성인기 도달: ${summary.reachedAdulthood ? "예" : "아니오"}`);
+  console.log(`최종 학력: ${formatText(world.catalog, `education.${summary.finalEducationStage}`)}`);
+  console.log(`최종 고용: ${formatEmployment(world.catalog, summary.finalEmployment)}`);
   console.log(`최종 개인 현금: ${formatUsdCents(summary.finalCashCents)}`);
   console.log(`최종 가구 현금: ${formatUsdCents(summary.finalHouseholdCashCents)}`);
+  console.log(`최종 미납금: ${formatUsdCents(summary.finalArrearsCents)}`);
 }
 
 const isEntrypoint =

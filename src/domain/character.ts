@@ -11,6 +11,30 @@ import type {
 export type CareType = "foster" | "kinship" | "residential";
 export type OrphanStatus = "not-orphan" | "single-parent-deceased" | "both-parents-deceased";
 
+export type EducationStage =
+  | "none"
+  | "preschool"
+  | "elementary"
+  | "middle"
+  | "high"
+  | "graduated"
+  | "left-early";
+
+export type EmploymentStatus =
+  | Readonly<{ kind: "unemployed" }>
+  | Readonly<{
+      kind: "employed";
+      occupationId: string;
+      employerNameKey: string;
+      monthlyWageCents: Cents;
+      startedMonth: MonthIndex;
+    }>
+  | Readonly<{
+      kind: "retired";
+      retiredMonth: MonthIndex;
+      monthlyPensionCents: Cents;
+    }>;
+
 export type BirthContext =
   | Readonly<{
       kind: "family";
@@ -44,6 +68,17 @@ export type CharacterAttributes = Readonly<{
   creativity: number;
 }>;
 
+export type RelationshipKind = "parent" | "guardian" | "sibling" | "friend" | "mentor";
+
+export type Relationship = Readonly<{
+  id: string;
+  fromId: CharacterId;
+  toId: CharacterId;
+  kind: RelationshipKind;
+  closeness: number;
+  trust: number;
+}>;
+
 export type Character = Readonly<{
   id: CharacterId;
   name: string;
@@ -54,7 +89,10 @@ export type Character = Readonly<{
   regionId: RegionId;
   householdId: HouseholdId;
   birthContext: BirthContext;
+  educationStage: EducationStage;
+  employment: EmploymentStatus;
   cashCents: Cents;
+  arrearsCents: Cents;
   attributes: CharacterAttributes;
   skills: Readonly<Record<string, number>>;
   guardianIds: readonly CharacterId[];
@@ -63,9 +101,11 @@ export type Character = Readonly<{
 export type Household = Readonly<{
   id: HouseholdId;
   regionId: RegionId;
+  housingTypeKey: string;
   memberIds: readonly CharacterId[];
   guardianIds: readonly CharacterId[];
   cashCents: Cents;
+  arrearsCents: Cents;
   monthlyIncomeCents: Cents;
   monthlyEssentialCostCents: Cents;
 }>;

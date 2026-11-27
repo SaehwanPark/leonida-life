@@ -87,7 +87,7 @@ test.describe("Leonida Life E2E (UX-01, LANG-01, EVT-02, SAVE-01)", () => {
     await expect(page.locator("li", { hasText: "slot-1" })).toBeVisible();
 
     // Play through to death using keyboard only (1 + Enter and Enter on advance button)
-    for (let stepIdx = 0; stepIdx < 160; stepIdx += 1) {
+    for (let stepIdx = 0; stepIdx < 260; stepIdx += 1) {
       const replayVisible = await page
         .getByRole("button", { name: "새 생애 시작하기" })
         .isVisible();

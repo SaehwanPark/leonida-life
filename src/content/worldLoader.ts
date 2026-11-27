@@ -415,6 +415,21 @@ export function validateWorldAndCatalog(
     encountersById.set(encounter.id, encounter);
   }
 
+  for (const encounter of pack.encounters) {
+    for (const choice of encounter.choices) {
+      for (const outcome of choice.outcomes) {
+        if (
+          outcome.scheduleFollowup !== undefined &&
+          !encountersById.has(outcome.scheduleFollowup.encounterId)
+        ) {
+          throw new Error(
+            `Encounter ${encounter.id} schedules unknown follow-up encounter ${outcome.scheduleFollowup.encounterId}`
+          );
+        }
+      }
+    }
+  }
+
   for (const key of REQUIRED_UI_KEYS) {
     if (!(key in catalog)) {
       throw new Error(`Missing required Korean UI key: ${key}`);

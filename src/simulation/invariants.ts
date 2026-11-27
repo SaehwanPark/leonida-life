@@ -454,5 +454,19 @@ export function validateGameState(
     shockKeys.add(key);
   }
 
+  for (const encId of Object.keys(state.encounterCooldownUntilMonth)) {
+    if (!world.encountersById.has(encId)) {
+      push("unknown-cooldown-encounter", `Cooldown references unknown encounter ${encId}`);
+    }
+  }
+  for (const sched of state.scheduledEncounters) {
+    if (!world.encountersById.has(sched.encounterId)) {
+      push("unknown-scheduled-encounter", `Scheduled encounter ${sched.encounterId} does not exist`);
+    }
+    if ((sched.expiresMonth as number) < (sched.triggerMonth as number)) {
+      push("invalid-scheduled-window", `Scheduled encounter ${sched.encounterId} expires before trigger`);
+    }
+  }
+
   return violations;
 }

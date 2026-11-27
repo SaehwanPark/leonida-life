@@ -575,6 +575,17 @@ export const SaveEnvelopeSchema = z.object({
     adulthoodSummaryEmitted: z.boolean().default(false),
     lastJobSearchMonth: z.number().int().nonnegative().nullable().default(null),
     triggeredEncounterIds: z.array(z.string().min(1)),
+    encounterCooldownUntilMonth: z.record(z.string(), z.number().int().nonnegative()).default({}),
+    scheduledEncounters: z
+      .array(
+        z.object({
+          encounterId: z.string().min(1),
+          triggerMonth: z.number().int().nonnegative(),
+          expiresMonth: z.number().int().nonnegative(),
+          participantId: z.string().min(1).optional()
+        })
+      )
+      .default([]),
     nextEncounterSeq: z.number().int().positive(),
     notableChoices: z.array(NotableChoiceSchema),
     lifeLog: z.array(DomainEventSchema),
@@ -1032,6 +1043,13 @@ export function createSaveEnvelope(
       adulthoodSummaryEmitted: state.adulthoodSummaryEmitted,
       lastJobSearchMonth: state.lastJobSearchMonth,
       triggeredEncounterIds: [...state.triggeredEncounterIds],
+      encounterCooldownUntilMonth: { ...state.encounterCooldownUntilMonth },
+      scheduledEncounters: state.scheduledEncounters.map((s) => ({
+        encounterId: s.encounterId,
+        triggerMonth: s.triggerMonth,
+        expiresMonth: s.expiresMonth,
+        ...(s.participantId !== undefined ? { participantId: s.participantId } : {})
+      })),
       nextEncounterSeq: state.nextEncounterSeq,
       notableChoices: state.notableChoices.map((c) => ({ ...c })),
       lifeLog: state.lifeLog.map((e) =>
@@ -1169,6 +1187,16 @@ export function restoreGameStateFromEnvelope(
 
   for (const trigId of rawState.triggeredEncounterIds) {
     if (!world.encountersById.has(trigId)) {
+      return { kind: "error", reason: "invalid-format" };
+    }
+  }
+  for (const cooldownEncId of Object.keys(rawState.encounterCooldownUntilMonth)) {
+    if (!world.encountersById.has(cooldownEncId)) {
+      return { kind: "error", reason: "invalid-format" };
+    }
+  }
+  for (const sched of rawState.scheduledEncounters) {
+    if (!world.encountersById.has(sched.encounterId)) {
       return { kind: "error", reason: "invalid-format" };
     }
   }
@@ -1402,6 +1430,15 @@ export function restoreGameStateFromEnvelope(
       lastJobSearchMonth:
         rawState.lastJobSearchMonth !== null ? asMonthIndex(rawState.lastJobSearchMonth) : null,
       triggeredEncounterIds: rawState.triggeredEncounterIds,
+      encounterCooldownUntilMonth: Object.fromEntries(
+        Object.entries(rawState.encounterCooldownUntilMonth).map(([k, v]) => [k, asMonthIndex(v)])
+      ),
+      scheduledEncounters: rawState.scheduledEncounters.map((s) => ({
+        encounterId: asEncounterId(s.encounterId),
+        triggerMonth: asMonthIndex(s.triggerMonth),
+        expiresMonth: asMonthIndex(s.expiresMonth),
+        ...(s.participantId !== undefined ? { participantId: asCharacterId(s.participantId) } : {})
+      })),
       nextEncounterSeq: rawState.nextEncounterSeq,
       notableChoices: rawState.notableChoices.map((c) => ({
         month: asMonthIndex(c.month),

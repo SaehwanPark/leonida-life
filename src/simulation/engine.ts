@@ -118,6 +118,13 @@ export type GamePhase =
   | Readonly<{ kind: "awaiting-choice"; encounter: ActiveEncounter }>
   | Readonly<{ kind: "ended"; summary: LifeSummary }>;
 
+export type ScheduledEncounter = Readonly<{
+  encounterId: EncounterId;
+  triggerMonth: MonthIndex;
+  expiresMonth: MonthIndex;
+  participantId?: Character["id"];
+}>;
+
 export type GameState = Readonly<{
   engineVersion: string;
   worldPackVersion: string;
@@ -135,6 +142,8 @@ export type GameState = Readonly<{
   adulthoodSummaryEmitted: boolean;
   lastJobSearchMonth: MonthIndex | null;
   triggeredEncounterIds: readonly string[];
+  encounterCooldownUntilMonth: Readonly<Record<string, MonthIndex>>;
+  scheduledEncounters: readonly ScheduledEncounter[];
   nextEncounterSeq: number;
   notableChoices: LifeSummary["notableChoices"];
   lifeLog: readonly DomainEvent[];
@@ -824,6 +833,8 @@ export function initialize(seed: string, world: LoadedWorld): GameState {
     adulthoodSummaryEmitted: false,
     lastJobSearchMonth: null,
     triggeredEncounterIds: [],
+    encounterCooldownUntilMonth: {},
+    scheduledEncounters: [],
     nextEncounterSeq: 1,
     notableChoices: [],
     lifeLog: [bornEvent],
@@ -1132,6 +1143,133 @@ function advanceActiveNpcsAndGuardians(params: Readonly<{
     household: nextHousehold,
     events: emittedEvents
   };
+}
+
+/**
+ * Evaluates all contextual prerequisites (age, region, once/cooldown state, skills,
+ * mentor, living relationships, employment, education, legal record, health, choices)
+ * for an encounter at the active month.
+ */
+function evaluateEncounterEligibility(
+  enc: EncounterDefinition,
+  player: Character,
+  household: Household,
+  state: GameState,
+  world: LoadedWorld,
+  organizations: Readonly<Record<string, Organization>>,
+  month: MonthIndex,
+  ageMonths: number,
+  hasMentor: boolean,
+  ignoreCooldown: boolean = false
+): Readonly<{
+  eligible: boolean;
+  participantIds: readonly Character["id"][];
+  availableChoiceIds: readonly ChoiceId[];
+  unavailableChoices: readonly UnavailableChoice[];
+}> {
+  if (enc.regionIds !== undefined && !enc.regionIds.includes(player.regionId)) {
+    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
+  }
+  if (ageMonths < enc.minAgeMonths || ageMonths > enc.maxAgeMonthsInclusive) {
+    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
+  }
+  if (enc.repeat === "once-per-character" && state.triggeredEncounterIds.includes(enc.id)) {
+    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
+  }
+  if (!ignoreCooldown && enc.repeat === "repeatable") {
+    const cooldownUntil = state.encounterCooldownUntilMonth[enc.id];
+    if (cooldownUntil !== undefined && (month as number) < (cooldownUntil as number)) {
+      return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
+    }
+  }
+  if (enc.requiredSkill !== undefined) {
+    const level = player.skills[enc.requiredSkill.skillId] ?? 0;
+    if (level < enc.requiredSkill.level) {
+      return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
+    }
+  }
+  if (enc.requiredMentor === true && !hasMentor) {
+    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
+  }
+  const relCheck = findLivingRelationshipParticipant(
+    state.relationships,
+    state.characters,
+    player,
+    enc.requiredLivingRelationshipKind
+  );
+  if (!relCheck.eligible) {
+    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
+  }
+  if (enc.requiresUnemployed === true && player.employment.kind !== "unemployed") {
+    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
+  }
+  if (enc.requiresEmployment === true && player.employment.kind !== "employed") {
+    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
+  }
+  if (
+    enc.requiresEducationStages !== undefined &&
+    !enc.requiresEducationStages.includes(player.educationStage)
+  ) {
+    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
+  }
+  if (enc.requiresLegalRecord === true && player.legalRecordCount <= 0) {
+    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
+  }
+  if (enc.requiresHealthStrained === true && player.health.condition === "healthy") {
+    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
+  }
+  const { availableChoiceIds, unavailableChoices } = evaluateEncounterChoices(
+    enc,
+    player,
+    household,
+    month,
+    world,
+    organizations
+  );
+  if (availableChoiceIds.length === 0) {
+    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
+  }
+  return {
+    eligible: true,
+    participantIds:
+      relCheck.participantId !== null ? [player.id, relCheck.participantId] : [player.id],
+    availableChoiceIds,
+    unavailableChoices
+  };
+}
+
+/**
+ * Computes order-invariant monthly trigger hazard across eligible encounters and selects
+ * proportionally by relative weight to eliminate alphabetical ID preemption bias.
+ */
+export function selectFairWeightedEncounter(
+  eligibleEncounters: readonly EncounterDefinition[],
+  playerRegionId: string,
+  rngEncounter: RngStreams["encounter"]
+): Readonly<{ selected: EncounterDefinition | null; nextRng: RngStreams["encounter"] }> {
+  if (eligibleEncounters.length === 0) {
+    return { selected: null, nextRng: rngEncounter };
+  }
+  const sorted = [...eligibleEncounters].sort((a, b) => a.id.localeCompare(b.id));
+  const combinedOccurrenceProb = Math.min(
+    0.38,
+    1 -
+      sorted.reduce((acc, enc) => {
+        const p = Math.max(0.001, Math.min(0.95, enc.monthlyProbability));
+        return acc * (1 - p);
+      }, 1)
+  );
+  const occurrenceRoll = sampleBernoulli(rngEncounter, combinedOccurrenceProb);
+  if (!occurrenceRoll.value) {
+    return { selected: null, nextRng: occurrenceRoll.next };
+  }
+  const weighted = sorted.map((enc) => {
+    const baseWeight = enc.weight ?? enc.monthlyProbability;
+    const regionMultiplier = enc.regionIds?.includes(playerRegionId) ? 1.25 : 1.0;
+    return { item: enc, weight: baseWeight * regionMultiplier };
+  });
+  const picked = sampleWeighted(occurrenceRoll.next, weighted);
+  return { selected: picked.value, nextRng: picked.next };
 }
 
 function advanceSingleMonth(
@@ -2083,114 +2221,144 @@ function advanceSingleMonth(
     logAdditions.push(adulthoodEvent);
   }
 
-  // 12. Evaluate eligible encounters (respecting regionIds)
+  // 12. Evaluate due scheduled follow-ups (with expiration) and fair-weighted contextual encounters
+  let nextScheduledEncounters = postNpcState.scheduledEncounters.filter(
+    (s) => (nextMonth as number) <= (s.expiresMonth as number)
+  );
   if (!isIncarcerated) {
     const hasMentor = postNpcState.relationships.some((r) => r.kind === "mentor");
-    const eligibleEncounters = [...world.pack.encounters]
-      .filter((enc) => {
-        if (enc.regionIds !== undefined && !enc.regionIds.includes(updatedPlayer.regionId)) {
-          return false;
-        }
-        if (ageMonths < enc.minAgeMonths || ageMonths > enc.maxAgeMonthsInclusive) {
-          return false;
-        }
-        if (enc.repeat === "once-per-character" && postNpcState.triggeredEncounterIds.includes(enc.id)) {
-          return false;
-        }
-        if (enc.requiredSkill !== undefined) {
-          const level = updatedPlayer.skills[enc.requiredSkill.skillId] ?? 0;
-          if (level < enc.requiredSkill.level) {
-            return false;
-          }
-        }
-        if (enc.requiredMentor === true && !hasMentor) {
-          return false;
-        }
-        const relCheck = findLivingRelationshipParticipant(
-          postNpcState.relationships,
-          postNpcState.characters,
-          updatedPlayer,
-          enc.requiredLivingRelationshipKind
-        );
-        if (!relCheck.eligible) {
-          return false;
-        }
-        if (enc.requiresUnemployed === true && updatedPlayer.employment.kind !== "unemployed") {
-          return false;
-        }
-        if (enc.requiresLegalRecord === true && updatedPlayer.legalRecordCount <= 0) {
-          return false;
-        }
-        if (enc.requiresHealthStrained === true && updatedPlayer.health.condition === "healthy") {
-          return false;
-        }
-        const { availableChoiceIds } = evaluateEncounterChoices(
+    let chosenCandidate: Readonly<{
+      encounter: EncounterDefinition;
+      participantIds: readonly Character["id"][];
+      availableChoiceIds: readonly ChoiceId[];
+      unavailableChoices: readonly UnavailableChoice[];
+    }> | null = null;
+
+    const dueIdx = nextScheduledEncounters.findIndex((sched) => {
+      if ((nextMonth as number) < (sched.triggerMonth as number)) {
+        return false;
+      }
+      const encDef = world.encountersById.get(sched.encounterId);
+      if (encDef === undefined) {
+        return false;
+      }
+      const check = evaluateEncounterEligibility(
+        encDef,
+        updatedPlayer,
+        updatedHousehold,
+        postNpcState,
+        world,
+        nextOrganizations,
+        nextMonth,
+        ageMonths,
+        hasMentor,
+        true
+      );
+      if (!check.eligible) {
+        return false;
+      }
+      chosenCandidate = {
+        encounter: encDef,
+        participantIds: check.participantIds,
+        availableChoiceIds: check.availableChoiceIds,
+        unavailableChoices: check.unavailableChoices
+      };
+      return true;
+    });
+
+    if (dueIdx >= 0) {
+      nextScheduledEncounters = nextScheduledEncounters.filter((_, idx) => idx !== dueIdx);
+    } else {
+      const eligibleList: EncounterDefinition[] = [];
+      const eligibilityById = new Map<
+        string,
+        Readonly<{
+          participantIds: readonly Character["id"][];
+          availableChoiceIds: readonly ChoiceId[];
+          unavailableChoices: readonly UnavailableChoice[];
+        }>
+      >();
+      for (const enc of world.pack.encounters) {
+        const res = evaluateEncounterEligibility(
           enc,
           updatedPlayer,
           updatedHousehold,
-          nextMonth,
+          postNpcState,
           world,
-          nextOrganizations
-        );
-        return availableChoiceIds.length > 0;
-      })
-      .sort((a, b) => a.id.localeCompare(b.id));
-
-    for (const encounter of eligibleEncounters) {
-      const roll = sampleBernoulli(rng.encounter, encounter.monthlyProbability);
-      rng = { ...rng, encounter: roll.next };
-      if (roll.value) {
-        const instanceId = asEncounterInstanceId(`enc-${String(postNpcState.nextEncounterSeq)}`);
-        const relParticipant = findLivingRelationshipParticipant(
-          postNpcState.relationships,
-          postNpcState.characters,
-          updatedPlayer,
-          encounter.requiredLivingRelationshipKind
-        );
-        const { availableChoiceIds, unavailableChoices } = evaluateEncounterChoices(
-          encounter,
-          updatedPlayer,
-          updatedHousehold,
+          nextOrganizations,
           nextMonth,
-          world,
-          nextOrganizations
+          ageMonths,
+          hasMentor
         );
-        const activeEncounter: ActiveEncounter = {
-          instanceId,
-          encounterId: asEncounterId(encounter.id),
-          presentedMonth: nextMonth,
-          narrativeKey: encounter.narrativeKey,
-          participantIds:
-            relParticipant.participantId !== null
-              ? [updatedPlayer.id, relParticipant.participantId]
-              : [updatedPlayer.id],
-          availableChoiceIds,
-          unavailableChoices
-        };
-        const presentedEvent: DomainEvent = {
-          kind: "encounter-presented",
-          month: nextMonth,
-          encounterId: activeEncounter.encounterId,
-          instanceId,
-          narrativeKey: encounter.narrativeKey
-        };
-        events.push(presentedEvent);
-        return {
-          state: {
-            ...postNpcState,
-            adulthoodSummaryEmitted,
-            lastJobSearchMonth: nextLastJobSearchMonth,
-            phase: { kind: "awaiting-choice", encounter: activeEncounter },
-            triggeredEncounterIds: postNpcState.triggeredEncounterIds.includes(encounter.id)
-              ? postNpcState.triggeredEncounterIds
-              : [...postNpcState.triggeredEncounterIds, encounter.id],
-            nextEncounterSeq: postNpcState.nextEncounterSeq + 1,
-            lifeLog: [...postNpcState.lifeLog, ...logAdditions, presentedEvent],
-            rng
-          },
-          events
-        };
+        if (res.eligible) {
+          eligibleList.push(enc);
+          eligibilityById.set(enc.id, res);
+        }
       }
+
+      const fairPick = selectFairWeightedEncounter(
+        eligibleList,
+        updatedPlayer.regionId,
+        rng.encounter
+      );
+      rng = { ...rng, encounter: fairPick.nextRng };
+      if (fairPick.selected !== null) {
+        const pickedElig = eligibilityById.get(fairPick.selected.id);
+        if (pickedElig !== undefined) {
+          chosenCandidate = {
+            encounter: fairPick.selected,
+            participantIds: pickedElig.participantIds,
+            availableChoiceIds: pickedElig.availableChoiceIds,
+            unavailableChoices: pickedElig.unavailableChoices
+          };
+        }
+      }
+    }
+
+    if (chosenCandidate !== null) {
+      const { encounter, participantIds, availableChoiceIds, unavailableChoices } = chosenCandidate;
+      const instanceId = asEncounterInstanceId(`enc-${String(postNpcState.nextEncounterSeq)}`);
+      const activeEncounter: ActiveEncounter = {
+        instanceId,
+        encounterId: asEncounterId(encounter.id),
+        presentedMonth: nextMonth,
+        narrativeKey: encounter.narrativeKey,
+        participantIds,
+        availableChoiceIds,
+        unavailableChoices
+      };
+      const presentedEvent: DomainEvent = {
+        kind: "encounter-presented",
+        month: nextMonth,
+        encounterId: activeEncounter.encounterId,
+        instanceId,
+        narrativeKey: encounter.narrativeKey
+      };
+      events.push(presentedEvent);
+      const nextCooldowns =
+        encounter.cooldownMonths !== undefined
+          ? {
+              ...postNpcState.encounterCooldownUntilMonth,
+              [encounter.id]: addMonths(nextMonth, encounter.cooldownMonths)
+            }
+          : postNpcState.encounterCooldownUntilMonth;
+      return {
+        state: {
+          ...postNpcState,
+          adulthoodSummaryEmitted,
+          lastJobSearchMonth: nextLastJobSearchMonth,
+          phase: { kind: "awaiting-choice", encounter: activeEncounter },
+          triggeredEncounterIds: postNpcState.triggeredEncounterIds.includes(encounter.id)
+            ? postNpcState.triggeredEncounterIds
+            : [...postNpcState.triggeredEncounterIds, encounter.id],
+          encounterCooldownUntilMonth: nextCooldowns,
+          scheduledEncounters: nextScheduledEncounters,
+          nextEncounterSeq: postNpcState.nextEncounterSeq + 1,
+          lifeLog: [...postNpcState.lifeLog, ...logAdditions, presentedEvent],
+          rng
+        },
+        events
+      };
     }
   }
 
@@ -2199,6 +2367,7 @@ function advanceSingleMonth(
       ...postNpcState,
       adulthoodSummaryEmitted,
       lastJobSearchMonth: nextLastJobSearchMonth,
+      scheduledEncounters: nextScheduledEncounters,
       lifeLog:
         logAdditions.length > 0 ? [...postNpcState.lifeLog, ...logAdditions] : postNpcState.lifeLog,
       rng
@@ -2788,6 +2957,25 @@ function handleChoose(
     cashDeltaCents: asCents(realizedCashDeltaCents)
   };
 
+  const nextScheduled =
+    outcome.scheduleFollowup !== undefined
+      ? [
+          ...state.scheduledEncounters,
+          {
+            encounterId: asEncounterId(outcome.scheduleFollowup.encounterId),
+            triggerMonth: addMonths(state.currentMonth, outcome.scheduleFollowup.delayMonths),
+            expiresMonth: addMonths(
+              state.currentMonth,
+              outcome.scheduleFollowup.delayMonths +
+                (outcome.scheduleFollowup.expiresAfterMonths ?? 18)
+            ),
+            ...(active.participantIds[1] !== undefined
+              ? { participantId: active.participantIds[1] }
+              : {})
+          }
+        ]
+      : state.scheduledEncounters;
+
   const emitted = [resolvedEvent, ...extraEvents];
 
   return {
@@ -2800,6 +2988,7 @@ function handleChoose(
         households: nextHouseholds,
         organizations: nextOrganizations,
         relationships: nextRelationships,
+        scheduledEncounters: nextScheduled,
         notableChoices: [
           ...state.notableChoices,
           {

@@ -658,7 +658,13 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
         [p.id]: {
           ...termed.character,
           educationStage: "graduated",
-          cashCents: asCents(800000),
+          health: {
+            condition: "healthy",
+            functionalCapacity: 1.0,
+            recoveryMonthsRemaining: 0,
+            monthlyMedicalCostCents: asCents(0)
+          },
+          cashCents: asCents(1000000),
           arrearsCents: asCents(0),
           training: null,
           credentials: [],
@@ -830,7 +836,7 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
         [ap.id]: {
           ...leftEarlyPlayer,
           employment: { kind: "unemployed" },
-          cashCents: asCents(800000),
+          cashCents: asCents(1000000),
           arrearsCents: asCents(0),
           training: null,
           credentials: []

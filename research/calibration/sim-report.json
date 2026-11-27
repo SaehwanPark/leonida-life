@@ -195,8 +195,8 @@
         "maxArrearsSeed": "cal-holdout-0141",
         "maxArrearsDollars": 1761950
       },
-      "elapsedMs": 1177.3,
-      "msPerLife": 5.89
+      "elapsedMs": 1163.2,
+      "msPerLife": 5.82
     },
     {
       "policy": "frugal-first",
@@ -380,8 +380,8 @@
         "maxArrearsSeed": "cal-holdout-0166",
         "maxArrearsDollars": 188303
       },
-      "elapsedMs": 1110.5,
-      "msPerLife": 5.55
+      "elapsedMs": 1128.7,
+      "msPerLife": 5.64
     },
     {
       "policy": "study-focused",
@@ -565,8 +565,8 @@
         "maxArrearsSeed": "cal-holdout-0111",
         "maxArrearsDollars": 341000
       },
-      "elapsedMs": 1069,
-      "msPerLife": 5.35
+      "elapsedMs": 1176.8,
+      "msPerLife": 5.88
     },
     {
       "policy": "workshop-focused",
@@ -750,8 +750,8 @@
         "maxArrearsSeed": "cal-holdout-0169",
         "maxArrearsDollars": 249671
       },
-      "elapsedMs": 1016.6,
-      "msPerLife": 5.08
+      "elapsedMs": 1070.8,
+      "msPerLife": 5.35
     }
   ],
   "pairedSingleFactorExperiments": [

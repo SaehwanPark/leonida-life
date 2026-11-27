@@ -16,9 +16,11 @@ import {
   formatCommandError,
   formatDomainEvent,
   formatEmployment,
+  formatEncounterChoicePreview,
   formatRegionName,
   formatText,
-  formatUsdCents
+  formatUsdCents,
+  isMilestoneEvent
 } from "../presentation/formatters.js";
 import type { ChildhoodActivityFocus } from "../simulation/development.js";
 import { calculateMonthlyTimeBudget, calculateNetWorthCents } from "../simulation/economy.js";
@@ -49,6 +51,7 @@ export function App({ saveStore }: AppProps) {
     controller.startNewLife("leonida-001")
   );
   const [activeTab, setActiveTab] = useState<ViewTab>("log");
+  const [logFilter, setLogFilter] = useState<"all" | "milestones">("all");
   const [selectedChoiceIdx, setSelectedChoiceIdx] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [slotNameInput, setSlotNameInput] = useState("slot-1");
@@ -380,10 +383,35 @@ export function App({ saveStore }: AppProps) {
           aria-label={formatText(catalog, "ui.lifeLogTitle")}
           aria-live="polite"
         >
-          <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.lifeLogTitle")}</h2>
+          <div className={styles.titleRow}>
+            <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.lifeLogTitle")}</h2>
+            <div className={styles.formRow}>
+              <button
+                type="button"
+                className={cx(styles.button, logFilter === "all" && styles.buttonPrimary)}
+                onClick={() => {
+                  setLogFilter("all");
+                }}
+              >
+                {formatText(catalog, "ui.logFilterAll")}
+              </button>
+              <button
+                type="button"
+                className={cx(styles.button, logFilter === "milestones" && styles.buttonPrimary)}
+                onClick={() => {
+                  setLogFilter("milestones");
+                }}
+              >
+                {formatText(catalog, "ui.logFilterMilestones")}
+              </button>
+            </div>
+          </div>
           <ul className={styles.logList}>
             {player !== undefined &&
-              gameState.lifeLog.map((ev, index) => (
+              (logFilter === "milestones"
+                ? gameState.lifeLog.filter(isMilestoneEvent)
+                : gameState.lifeLog
+              ).map((ev, index) => (
                 <li
                   key={`${ev.kind}-${String(ev.month)}-${String(index)}`}
                   className={styles.logEntry}
@@ -502,7 +530,15 @@ export function App({ saveStore }: AppProps) {
                     const targetName = targetChar?.name ?? rel.toId;
                     const kindLabel = formatText(catalog, `relationship.${rel.kind}`);
                     const deceasedNote = targetChar?.survival.kind === "deceased" ? "·사망" : "";
-                    return `${targetName}(${kindLabel}${deceasedNote}, 유대 ${String(Math.round(rel.closeness * 100))}% · 신뢰 ${String(Math.round(rel.trust * 100))}%)`;
+                    const statusNote =
+                      targetChar === undefined
+                        ? formatText(catalog, "ui.unknownFact")
+                        : targetChar.resolution === "dormant"
+                          ? formatText(catalog, "ui.unknownRemoteFact")
+                          : `유대 ${String(Math.round(rel.closeness * 100))}% · 신뢰 ${String(
+                              Math.round(rel.trust * 100)
+                            )}%`;
+                    return `${targetName}(${kindLabel}${deceasedNote}, ${statusNote})`;
                   })
                   .join(", ")}
               </div>
@@ -596,9 +632,9 @@ export function App({ saveStore }: AppProps) {
                       .filter((o) => o.regionId === player.regionId)
                       .map(
                         (o) =>
-                          `${formatText(catalog, o.nameKey)} (${String(
-                            getTotalOccupiedSlots(o)
-                          )}/${String(o.capacity)}명)`
+                          `${formatText(catalog, o.nameKey)} [${
+                            o.status === "operating" ? "운영 중" : "운영 종료"
+                          }] (${String(getTotalOccupiedSlots(o))}/${String(o.capacity)}명)`
                       )
                       .join(", ") || formatText(catalog, "ui.unknownFact")}
                   </div>
@@ -641,6 +677,22 @@ export function App({ saveStore }: AppProps) {
         {gameState.phase.kind === "awaiting-choice" && activeEncounter !== null && (
           <>
             <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.currentActionTitle")}</h2>
+            {activeEncounter.participantIds.length > 1 && (
+              <p className={styles.hint}>
+                {`${formatText(catalog, "ui.encounterParticipants")}: ${activeEncounter.participantIds
+                  .slice(1)
+                  .map((pid) => {
+                    const targetChar = gameState.characters[pid];
+                    const rel = gameState.relationships.find(
+                      (r) => r.fromId === player?.id && r.toId === pid
+                    );
+                    const relText =
+                      rel !== undefined ? ` (${formatText(catalog, `relationship.${rel.kind}`)})` : "";
+                    return `${targetChar?.name ?? pid}${relText}`;
+                  })
+                  .join(", ")}`}
+              </p>
+            )}
             <p className={styles.encounterBody}>
               {formatText(catalog, activeEncounter.narrativeKey)}
             </p>
@@ -649,6 +701,8 @@ export function App({ saveStore }: AppProps) {
                 const choiceDef = encounterDef?.choices.find((c) => c.id === choiceId);
                 const label =
                   choiceDef !== undefined ? formatText(catalog, choiceDef.labelKey) : choiceId;
+                const previewHint =
+                  choiceDef !== undefined ? formatEncounterChoicePreview(catalog, choiceDef) : "";
                 const isSelected = idx === selectedChoiceIdx;
                 return (
                   <button
@@ -665,7 +719,7 @@ export function App({ saveStore }: AppProps) {
                       });
                     }}
                   >
-                    {`${String(idx + 1)}. ${label}`}
+                    {`${String(idx + 1)}. ${label}${previewHint}`}
                   </button>
                 );
               })}

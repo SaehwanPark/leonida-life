@@ -2,6 +2,12 @@
 
 완료된 제품 변경을 최신 버전부터 기록한다. 버전 증가 및 기록 기준은 [버전 관리 정책](docs/VERSIONING.md)을 따른다.
 
+## 0.9.1 - 2026-11-27
+
+### 추가
+- UI 정보 계층·이해도 개선: 선택지 버튼에 필요 현금·기술·훈련·법적/건강 위험 사전 안내(`formatEncounterChoicePreview`)와 관련 참여 인물 표시를 추가하고, 생애 기록 탭의 `주요 사건만` 필터(`isMilestoneEvent`), 비전지적 원거리 관계 표시(`ui.unknownRemoteFact`), 지역 기관 운영 상태 표시를 구현 (#18)
+- 다중 시드 대표 생애 플레이테스트 평가 도구(`tools/playtest.ts`, `npm run playtest`)와 회귀 테스트(`tests/simulation/playtest.test.ts`), [v0.9.1 플레이테스트 보고서](docs/audit/2026-11-27-v0.9.1-playtest.md) 추가 및 [README.md](README.md) Alpha M0~M6 상태 갱신 (#18)
+
 ## 0.9.0 - 2026-11-27
 
 ### 추가

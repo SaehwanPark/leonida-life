@@ -393,3 +393,78 @@ export function formatCommandError(catalog: KoreanCatalog, reason: CommandError)
       return formatText(catalog, "error.commandRejected.jobSearchLimitReached");
   }
 }
+
+export function isMilestoneEvent(ev: DomainEvent): boolean {
+  switch (ev.kind) {
+    case "month-advanced":
+    case "encounter-presented":
+    case "job-search-failed":
+    case "policy-changed":
+    case "benefits-updated":
+    case "organization-reopened":
+      return false;
+    case "organization-closed":
+      return ev.affectedPlayer;
+    case "born":
+    case "adulthood-reached":
+    case "arrears-incurred":
+    case "household-shock":
+    case "shared-shock":
+    case "region-moved":
+    case "care-placement-changed":
+    case "mentor-met":
+    case "employment-changed":
+    case "training-started":
+    case "training-completed":
+    case "training-interrupted":
+    case "debt-taken":
+    case "debt-defaulted":
+    case "housing-changed":
+    case "business-started":
+    case "business-closed":
+    case "legal-outcome":
+    case "choice-resolved":
+    case "died":
+    case "npc-died":
+    case "relationship-updated":
+    case "health-changed":
+    case "education-changed":
+      return true;
+  }
+}
+
+export function formatEncounterChoicePreview(
+  catalog: KoreanCatalog,
+  choice: Readonly<{
+    minCashCents?: number | undefined;
+    minSkill?: Readonly<{ skillId: string; level: number }> | undefined;
+    outcomes: readonly Readonly<{
+      legalPenalty?: Readonly<{ incarceratedMonths: number }> | undefined;
+      healthEffect?: Readonly<{ condition?: string | undefined }> | undefined;
+      startTrainingProgramId?: string | undefined;
+    }>[];
+  }>
+): string {
+  const hints: string[] = [];
+  if (choice.minCashCents !== undefined && choice.minCashCents > 0) {
+    hints.push(`필요 현금 ${formatUsdCents(choice.minCashCents as Cents)}`);
+  }
+  if (choice.minSkill !== undefined) {
+    const skLabel = catalog[`skill.${choice.minSkill.skillId}`] ?? choice.minSkill.skillId;
+    hints.push(`요구 ${skLabel} ${String(Math.round(choice.minSkill.level * 100))}%`);
+  }
+  if (choice.outcomes.some((o) => o.startTrainingProgramId !== undefined)) {
+    hints.push("훈련 연계");
+  }
+  if (choice.outcomes.some((o) => (o.legalPenalty?.incarceratedMonths ?? 0) > 0)) {
+    hints.push("법적 위험 있음");
+  }
+  if (
+    choice.outcomes.some(
+      (o) => o.healthEffect?.condition === "chronic-strain" || o.healthEffect?.condition === "acute-illness"
+    )
+  ) {
+    hints.push("건강 부담 우려");
+  }
+  return hints.length > 0 ? ` [${hints.join(" · ")}]` : "";
+}

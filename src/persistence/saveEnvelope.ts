@@ -139,6 +139,13 @@ const BenefitsStateSchema = z.object({
   independentLivingSupportActive: z.boolean()
 });
 
+const HealthStateSchema = z.object({
+  condition: z.enum(["healthy", "acute-illness", "chronic-strain"]),
+  functionalCapacity: z.number().min(0).max(1),
+  recoveryMonthsRemaining: z.number().int().nonnegative(),
+  monthlyMedicalCostCents: z.number().int().nonnegative()
+});
+
 const RelationshipSchema = z.object({
   id: z.string().min(1),
   fromId: z.string().min(1),
@@ -175,6 +182,12 @@ const CharacterSchema = z.object({
       causeKey: z.string().min(1)
     })
   ]),
+  health: HealthStateSchema.default({
+    condition: "healthy",
+    functionalCapacity: 1,
+    recoveryMonthsRemaining: 0,
+    monthlyMedicalCostCents: 0
+  }),
   regionId: z.string().min(1),
   householdId: z.string().min(1),
   birthContext: BirthContextSchema,
@@ -462,6 +475,13 @@ const DomainEventSchema = z.discriminatedUnion("kind", [
       "child",
       "coworker"
     ])
+  }),
+  z.object({
+    kind: z.literal("health-changed"),
+    month: z.number().int().nonnegative(),
+    characterId: z.string().min(1),
+    characterName: z.string().min(1),
+    health: HealthStateSchema
   })
 ]);
 
@@ -870,6 +890,17 @@ function toDomainEvent(raw: z.infer<typeof DomainEventSchema>): DomainEvent {
         targetName: raw.targetName,
         relationshipKind: raw.relationshipKind
       };
+    case "health-changed":
+      return {
+        kind: "health-changed",
+        month: asMonthIndex(raw.month),
+        characterId: asCharacterId(raw.characterId),
+        characterName: raw.characterName,
+        health: {
+          ...raw.health,
+          monthlyMedicalCostCents: asCents(raw.health.monthlyMedicalCostCents)
+        }
+      };
   }
 }
 
@@ -920,6 +951,7 @@ export function createSaveEnvelope(
           : null,
       business: char.business !== null ? { ...char.business } : null,
       benefits: { ...char.benefits },
+      health: { ...char.health },
       skills: { ...char.skills },
       guardianIds: [...char.guardianIds]
     };
@@ -1144,6 +1176,10 @@ export function restoreGameStateFromEnvelope(
                 deathMonth: asMonthIndex(char.survival.deathMonth),
                 causeKey: char.survival.causeKey
               },
+        health: {
+          ...char.health,
+          monthlyMedicalCostCents: asCents(char.health.monthlyMedicalCostCents)
+        },
         regionId: asRegionId(char.regionId),
         householdId: asHouseholdId(char.householdId),
         birthContext: toBirthContext(char.birthContext),

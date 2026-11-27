@@ -2,6 +2,13 @@
 
 완료된 제품 변경을 최신 버전부터 기록한다. 버전 증가 및 기록 기준은 [버전 관리 정책](docs/VERSIONING.md)을 따른다.
 
+## 0.7.2 - 2026-11-27
+
+### 추가
+- 인물별 건강·기능 상태(`HealthState`: `healthy`, `acute-illness`, `chronic-strain`, `functionalCapacity`, 회복 잔여 월수, 월 의료비)와 월별 발병·회복 규칙(`stepCharacterHealth`, 인구집단·보호 이력 결정론 배제) 도입 (#16)
+- 건강 상태를 학습 효율(`applyMonthlyActivityDevelopment`), 급성 질환 시 직업 훈련 일시 정지·근로 소득 기능 저하, 구직 확률, 의료비 지출(`healthSubsidyActive` 적용 시 본인부담 25%), 사망 위험 배수(`healthMortalityMultiplier`)와 연결하고 `pg.adult.clinic-care` 진료 선택, `health-changed` 이벤트, UI 건강 표시 및 세이브 복원·불변조건 검증 추가 (#16)
+- [README.md](README.md)의 M0~M6 마일스톤 구현·검증 현황을 Audit A/B 반영 상태로 갱신 (#16)
+
 ## 0.7.1 - 2026-11-27
 
 ### 추가

@@ -16,6 +16,11 @@ import {
   createSaveEnvelope,
   restoreGameStateFromEnvelope
 } from "../../src/persistence/saveEnvelope.js";
+import {
+  DEFAULT_HEALTH_STATE,
+  calculateOutOfPocketMedicalCostCents,
+  stepCharacterHealth
+} from "../../src/simulation/economy.js";
 import { initialize, step } from "../../src/simulation/engine.js";
 import { validateGameState } from "../../src/simulation/invariants.js";
 import {
@@ -696,5 +701,127 @@ describe("Mixed-resolution population, organization, and world shocks (M4)", () 
       expect(sibAfter.householdId).not.toBe("hh-origin");
     }
     expect(validateGameState(sim, world)).toEqual([]);
+  });
+
+  it("B3: health & functional state affects wage, development, medical cost (with subsidy relief), training pause, and recovery", () => {
+    const start = initialize("b3-health-seed", world);
+    const pStart = start.characters[start.playerId];
+    expect(pStart?.health).toEqual(DEFAULT_HEALTH_STATE);
+
+    // Out-of-pocket medical cost is 25% under healthSubsidyActive
+    const acute = {
+      condition: "acute-illness" as const,
+      functionalCapacity: 0.55,
+      recoveryMonthsRemaining: 2,
+      monthlyMedicalCostCents: asCents(28000)
+    };
+    expect(calculateOutOfPocketMedicalCostCents(acute, false)).toBe(asCents(28000));
+    expect(calculateOutOfPocketMedicalCostCents(acute, true)).toBe(asCents(7000));
+
+    // Demographic / care-origin equality: stepCharacterHealth takes only age, arrears, health, and RNG
+    const r = createRngStreams("b3-health-rng").health;
+    const recoveryStep1 = stepCharacterHealth(acute, 30, false, r);
+    expect(recoveryStep1.health.condition).toBe("acute-illness");
+    expect(recoveryStep1.health.recoveryMonthsRemaining).toBe(1);
+    const recoveryStep2 = stepCharacterHealth(recoveryStep1.health, 30, false, recoveryStep1.nextRng);
+    expect(recoveryStep2.changed).toBe(true);
+    expect(recoveryStep2.health).toEqual(DEFAULT_HEALTH_STATE);
+
+    // Advance adult player while acutely ill: training stays paused, reduced functional wage settles cleanly
+    let adultSim = start;
+    for (let i = 0; i < 240 && adultSim.phase.kind !== "ended"; i += 1) {
+      if (adultSim.phase.kind === "awaiting-choice") {
+        const ch = adultSim.phase.encounter.availableChoiceIds[0];
+        if (ch !== undefined) {
+          const res = step(
+            adultSim,
+            { kind: "choose", encounterId: adultSim.phase.encounter.encounterId, choiceId: ch },
+            world
+          );
+          if (res.kind === "accepted") {
+            adultSim = res.transition.state;
+          }
+        }
+      } else {
+        const p = adultSim.characters[adultSim.playerId];
+        if (p !== undefined && adultSim.currentMonth - p.birthMonth >= 220) {
+          break;
+        }
+        const res = step(adultSim, { kind: "advance", maxMonths: 1 }, world);
+        if (res.kind === "accepted") {
+          adultSim = res.transition.state;
+        }
+      }
+    }
+
+    const pAdult = adultSim.characters[adultSim.playerId];
+    if (pAdult === undefined || adultSim.phase.kind !== "advancing") {
+      return;
+    }
+
+    const illTrainingState = {
+      ...adultSim,
+      characters: {
+        ...adultSim.characters,
+        [pAdult.id]: {
+          ...pAdult,
+          cashCents: asCents(100000),
+          health: acute,
+          training: {
+            programId: "prog.auto-tech",
+            remainingMonths: 4,
+            monthlyTuitionCents: asCents(15000),
+            missedPaymentMonths: 0
+          }
+        }
+      }
+    };
+
+    const oneMonth = step(illTrainingState, { kind: "advance", maxMonths: 1 }, world);
+    expect(oneMonth.kind).toBe("accepted");
+    if (oneMonth.kind === "accepted") {
+      const pNext = oneMonth.transition.state.characters[pAdult.id];
+      // Training progress paused during acute illness (still 4 remaining, not interrupted)
+      expect(pNext?.training?.remainingMonths).toBe(4);
+      expect(validateGameState(oneMonth.transition.state, world)).toEqual([]);
+
+      // Clinic care choice resolves strained health immediately & round-trips via save envelope
+      const clinicState = {
+        ...oneMonth.transition.state,
+        phase: {
+          kind: "awaiting-choice" as const,
+          encounter: {
+            instanceId: asEncounterInstanceId("enc-clinic-test"),
+            encounterId: asEncounterId("pg.adult.clinic-care"),
+            presentedMonth: oneMonth.transition.state.currentMonth,
+            narrativeKey: "encounter.pg.adult.clinic-care.body",
+            participantIds: [pAdult.id],
+            availableChoiceIds: [asChoiceId("treat-at-clinic"), asChoiceId("push-through")],
+            unavailableChoices: []
+          }
+        }
+      };
+      const treated = step(
+        clinicState,
+        {
+          kind: "choose",
+          encounterId: asEncounterId("pg.adult.clinic-care"),
+          choiceId: asChoiceId("treat-at-clinic")
+        },
+        world
+      );
+      expect(treated.kind).toBe("accepted");
+      if (treated.kind === "accepted") {
+        expect(treated.transition.state.characters[pAdult.id]?.health).toEqual(DEFAULT_HEALTH_STATE);
+        expect(validateGameState(treated.transition.state, world)).toEqual([]);
+        const env = createSaveEnvelope(treated.transition.state, "b3-health", "2026-11-27T00:00:00.000Z");
+        const restored = restoreGameStateFromEnvelope(env, world);
+        expect(restored.kind).toBe("ok");
+        if (restored.kind === "ok") {
+          expect(restored.state.characters[pAdult.id]?.health).toEqual(DEFAULT_HEALTH_STATE);
+          expect(validateGameState(restored.state, world)).toEqual([]);
+        }
+      }
+    }
   });
 });

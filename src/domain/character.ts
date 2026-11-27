@@ -116,6 +116,15 @@ export type SurvivalState =
       causeKey: string;
     }>;
 
+export type HealthConditionKind = "healthy" | "acute-illness" | "chronic-strain";
+
+export type HealthState = Readonly<{
+  condition: HealthConditionKind;
+  functionalCapacity: number;
+  recoveryMonthsRemaining: number;
+  monthlyMedicalCostCents: Cents;
+}>;
+
 export type CharacterAttributes = Readonly<{
   problemSolving: number;
   practical: number;
@@ -155,6 +164,7 @@ export type Character = Readonly<{
   resolution: Resolution;
   lastUpdatedMonth: MonthIndex;
   survival: SurvivalState;
+  health: HealthState;
   regionId: RegionId;
   householdId: HouseholdId;
   birthContext: BirthContext;

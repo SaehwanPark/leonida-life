@@ -27,7 +27,7 @@ import {
   type RegionId,
   type Resolution
 } from "../domain/types.js";
-import { calculateCountableMonthlyIncomeCents } from "./economy.js";
+import { DEFAULT_HEALTH_STATE, calculateCountableMonthlyIncomeCents } from "./economy.js";
 import type { Organization } from "../domain/world.js";
 import {
   hireEmployeeIntoOrganization,
@@ -166,6 +166,7 @@ export function createNpcCharacter(params: Readonly<{
     resolution: params.resolution,
     lastUpdatedMonth: params.lastUpdatedMonth,
     survival: { kind: "alive" },
+    health: { ...DEFAULT_HEALTH_STATE },
     regionId: params.regionId,
     householdId: params.householdId,
     birthContext: params.birthContext ?? {

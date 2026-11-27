@@ -330,6 +330,15 @@ export function formatDomainEvent(
         kindParticle: selectParticle(kindLabel, "으로/로")
       })}`;
     }
+    case "health-changed": {
+      const conditionLabel = formatText(world.catalog, `health.condition.${event.health.condition}`);
+      return `[${dateLabel}] ${formatText(world.catalog, "health.changed.log", {
+        name: event.characterName,
+        nameParticle: selectParticle(event.characterName, "이/가"),
+        condition: conditionLabel,
+        capacityPct: Math.round(event.health.functionalCapacity * 100)
+      })}`;
+    }
   }
 }
 

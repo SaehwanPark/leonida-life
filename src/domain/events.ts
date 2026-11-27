@@ -14,6 +14,7 @@ import type {
   CarePlacement,
   EducationStage,
   EmploymentStatus,
+  HealthState,
   HousingTier,
   RelationshipKind
 } from "./character.js";
@@ -204,6 +205,13 @@ export type DomainEvent =
       targetId: CharacterId;
       targetName: string;
       relationshipKind: RelationshipKind;
+    }>
+  | Readonly<{
+      kind: "health-changed";
+      month: MonthIndex;
+      characterId: CharacterId;
+      characterName: string;
+      health: HealthState;
     }>;
 
 export type UnavailableChoice = Readonly<{

@@ -1636,6 +1636,52 @@
           ]
         }
       ]
+    },
+    {
+      "id": "pg.adult.clinic-care",
+      "scope": "personal",
+      "minAgeMonths": 216,
+      "maxAgeMonthsInclusive": 960,
+      "monthlyProbability": 0.45,
+      "repeat": "repeatable",
+      "requiresHealthStrained": true,
+      "narrativeKey": "encounter.pg.adult.clinic-care.body",
+      "classification": "designed",
+      "choices": [
+        {
+          "id": "treat-at-clinic",
+          "labelKey": "encounter.pg.adult.clinic-care.choice.treat-at-clinic",
+          "minCashCents": 18000,
+          "cashScope": "personal",
+          "outcomes": [
+            {
+              "id": "recovered-care",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.clinic-care.outcome.recovered-care",
+              "cashDeltaCents": -18000,
+              "cashScope": "personal",
+              "healthEffect": {
+                "condition": "healthy"
+              }
+            }
+          ]
+        },
+        {
+          "id": "push-through",
+          "labelKey": "encounter.pg.adult.clinic-care.choice.push-through",
+          "outcomes": [
+            {
+              "id": "kept-straining",
+              "weight": 1.0,
+              "outcomeKey": "encounter.pg.adult.clinic-care.outcome.kept-straining",
+              "cashDeltaCents": 0,
+              "healthEffect": {
+                "recoveryMonthsDelta": 1
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }

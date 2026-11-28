@@ -5,11 +5,18 @@ import {
   type SessionController
 } from "../application/session.js";
 import { loadDefaultWorld } from "../content/worldLoader.js";
-import { asCents, asRegionId, deriveAgeMonths, deriveAgeYears } from "../domain/types.js";
+import {
+  asCents,
+  asCharacterId,
+  asRegionId,
+  deriveAgeMonths,
+  deriveAgeYears
+} from "../domain/types.js";
 import type { CareerFocus, LifeFocus, SavingsFocus } from "../domain/events.js";
 import type { SaveSlotRecord } from "../persistence/saveEnvelope.js";
 import { createBrowserSaveStore, type SaveStore } from "../persistence/storage.js";
 import {
+  buildCompactLifeLog,
   formatAge,
   formatCalendarMonth,
   formatCarePlacement,
@@ -57,7 +64,7 @@ export function App({ saveStore }: AppProps) {
     controller.startNewLife("leonida-001")
   );
   const [activeTab, setActiveTab] = useState<ViewTab>("log");
-  const [logFilter, setLogFilter] = useState<"all" | "milestones">("all");
+  const [logFilter, setLogFilter] = useState<"all" | "compact" | "milestones">("all");
   const [selectedChoiceIdx, setSelectedChoiceIdx] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [slotNameInput, setSlotNameInput] = useState("slot-1");
@@ -66,6 +73,7 @@ export function App({ saveStore }: AppProps) {
   const [exportedText, setExportedText] = useState("");
   const [showHelp, setShowHelp] = useState(false);
   const [selectedOccupationId, setSelectedOccupationId] = useState("auto");
+  const [selectedRelTargetId, setSelectedRelTargetId] = useState("auto");
   const loadSeqRef = useRef(0);
 
   const refreshSlots = useCallback(async () => {
@@ -225,6 +233,34 @@ export function App({ saveStore }: AppProps) {
     eligibleAdultOccupations.some((occ) => occ.id === selectedOccupationId)
       ? selectedOccupationId
       : "auto";
+
+  const livingRelationships = useMemo(() => {
+    if (player === undefined) {
+      return [];
+    }
+    return gameState.relationships
+      .filter((rel) => {
+        if (rel.fromId !== player.id) {
+          return false;
+        }
+        const target = gameState.characters[rel.toId];
+        return target !== undefined && target.survival.kind === "alive";
+      })
+      .sort((a, b) => b.closeness - a.closeness || a.toId.localeCompare(b.toId));
+  }, [gameState.characters, gameState.relationships, player]);
+
+  const effectiveRelTargetId =
+    selectedRelTargetId === "auto" ||
+    livingRelationships.some((rel) => rel.toId === selectedRelTargetId)
+      ? selectedRelTargetId
+      : "auto";
+
+  const adultTimeBudget = useMemo(() => {
+    if (player === undefined || household === undefined || ageYears < 18) {
+      return null;
+    }
+    return calculateMonthlyTimeBudget(player, household, gameState.characters, gameState.currentMonth);
+  }, [ageYears, gameState.characters, gameState.currentMonth, household, player]);
 
   const handleSaveSlot = async () => {
     const slotName = slotNameInput.trim();
@@ -396,6 +432,8 @@ export function App({ saveStore }: AppProps) {
           <button
             key={tabKey}
             type="button"
+            aria-pressed={activeTab === tabKey}
+            aria-current={activeTab === tabKey ? "page" : undefined}
             className={cx(styles.tabButton, activeTab === tabKey && styles.tabButtonActive)}
             onClick={() => {
               setActiveTab(tabKey);
@@ -423,6 +461,7 @@ export function App({ saveStore }: AppProps) {
             <div className={styles.formRow}>
               <button
                 type="button"
+                aria-pressed={logFilter === "all"}
                 className={cx(styles.button, logFilter === "all" && styles.buttonPrimary)}
                 onClick={() => {
                   setLogFilter("all");
@@ -432,6 +471,17 @@ export function App({ saveStore }: AppProps) {
               </button>
               <button
                 type="button"
+                aria-pressed={logFilter === "compact"}
+                className={cx(styles.button, logFilter === "compact" && styles.buttonPrimary)}
+                onClick={() => {
+                  setLogFilter("compact");
+                }}
+              >
+                {formatText(catalog, "ui.logFilterCompact")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={logFilter === "milestones"}
                 className={cx(styles.button, logFilter === "milestones" && styles.buttonPrimary)}
                 onClick={() => {
                   setLogFilter("milestones");
@@ -443,17 +493,25 @@ export function App({ saveStore }: AppProps) {
           </div>
           <ul className={styles.logList}>
             {player !== undefined &&
-              (logFilter === "milestones"
-                ? gameState.lifeLog.filter(isMilestoneEvent)
-                : gameState.lifeLog
-              ).map((ev, index) => (
-                <li
-                  key={`${ev.kind}-${String(ev.month)}-${String(index)}`}
-                  className={styles.logEntry}
-                >
-                  {formatDomainEvent(ev, player.birthMonth, controller.world)}
-                </li>
-              ))}
+              (logFilter === "compact"
+                ? buildCompactLifeLog(gameState.lifeLog, player.birthMonth, controller.world).map(
+                    (entry) => (
+                      <li key={entry.id} className={styles.logEntry}>
+                        {entry.text}
+                      </li>
+                    )
+                  )
+                : (logFilter === "milestones"
+                    ? gameState.lifeLog.filter(isMilestoneEvent)
+                    : gameState.lifeLog
+                  ).map((ev, index) => (
+                    <li
+                      key={`${ev.kind}-${String(ev.month)}-${String(index)}`}
+                      className={styles.logEntry}
+                    >
+                      {formatDomainEvent(ev, player.birthMonth, controller.world)}
+                    </li>
+                  )))}
           </ul>
         </section>
       )}
@@ -506,6 +564,12 @@ export function App({ saveStore }: AppProps) {
                     )}% · 사회성 ${String(Math.round(player.attributes.social * 100))}% · 자기조절 ${String(
                       Math.round(player.attributes.selfRegulation * 100)
                     )}%`}
+                  </div>
+                </div>
+                <div className={styles.detailBox}>
+                  <div className={styles.statusLabel}>{formatText(catalog, "ui.lifeFocusLabel")}</div>
+                  <div className={styles.statusValue}>
+                    {formatText(catalog, `lifeFocus.${gameState.policy.lifeFocus ?? "balanced"}`)}
                   </div>
                 </div>
                 <div className={styles.detailBox}>
@@ -720,6 +784,11 @@ export function App({ saveStore }: AppProps) {
         {gameState.phase.kind === "awaiting-choice" && activeEncounter !== null && (
           <>
             <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.currentActionTitle")}</h2>
+            {activeEncounter.sourceEncounterId !== undefined && (
+              <div className={styles.followupBadge}>
+                {formatText(catalog, "ui.followupContext")}
+              </div>
+            )}
             {activeEncounter.participantIds.length > 1 && (
               <p className={styles.hint}>
                 {`${formatText(catalog, "ui.encounterParticipants")}: ${activeEncounter.participantIds
@@ -1029,11 +1098,40 @@ export function App({ saveStore }: AppProps) {
                   >
                     {formatText(catalog, "ui.withdrawSavings")}
                   </button>
+                  {livingRelationships.length > 0 && (
+                    <select
+                      aria-label={formatText(catalog, "ui.targetRelationshipLabel")}
+                      className={styles.select}
+                      value={effectiveRelTargetId}
+                      onChange={(e) => {
+                        setSelectedRelTargetId(e.target.value);
+                      }}
+                    >
+                      <option value="auto">{formatText(catalog, "ui.targetRelationshipAuto")}</option>
+                      {livingRelationships.map((rel) => {
+                        const targetChar = gameState.characters[rel.toId];
+                        return (
+                          <option key={rel.toId} value={rel.toId}>
+                            {`${targetChar?.name ?? rel.toId} (${formatText(
+                              catalog,
+                              `relationship.${rel.kind}`
+                            )}, 유대 ${String(Math.round(rel.closeness * 100))}%)`}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  )}
                   <button
                     type="button"
                     className={styles.button}
                     onClick={() => {
-                      dispatchCommand({ kind: "perform-action", action: "nurture-relationship" });
+                      dispatchCommand({
+                        kind: "perform-action",
+                        action: "nurture-relationship",
+                        ...(effectiveRelTargetId !== "auto"
+                          ? { targetCharacterId: asCharacterId(effectiveRelTargetId) }
+                          : {})
+                      });
                     }}
                   >
                     {formatText(catalog, "ui.nurtureRelationship")}
@@ -1066,6 +1164,16 @@ export function App({ saveStore }: AppProps) {
                 </>
               )}
             </div>
+            {adultTimeBudget !== null && player !== undefined && (
+              <p className={styles.hint}>
+                {`현재 여력: ${String(adultTimeBudget.remainingHours)}h / ${String(
+                  adultTimeBudget.totalHours
+                )}h · 미납금: ${formatUsdCents(player.arrearsCents)} · 방향: ${formatText(
+                  catalog,
+                  `lifeFocus.${gameState.policy.lifeFocus ?? "balanced"}`
+                )}`}
+              </p>
+            )}
           </>
         )}
 
@@ -1096,6 +1204,29 @@ export function App({ saveStore }: AppProps) {
                 gameState.phase.summary.finalArrearsCents
               )}`}
             </p>
+            <p className={styles.hint}>
+              {`${formatText(catalog, "ui.lifeSummaryGoalLabel")}: ${formatText(
+                catalog,
+                `lifeFocus.${gameState.phase.summary.finalLifeFocus ?? "balanced"}`
+              )} · ${formatText(catalog, "ui.lifeSummaryRelationshipsLabel")}: ${String(
+                gameState.phase.summary.relationshipCount
+              )}명 중 깊은 유대 ${String(
+                gameState.phase.summary.closeRelationshipCount ?? 0
+              )}명`}
+            </p>
+            {gameState.phase.summary.lifeActionCounts !== undefined && (
+              <p className={styles.hint}>
+                {`${formatText(catalog, "ui.lifeSummaryExperiencesLabel")}: 채무 조정 ${String(
+                  gameState.phase.summary.lifeActionCounts["negotiate-arrears"]
+                )}회 · 관계 돌봄 ${String(
+                  gameState.phase.summary.lifeActionCounts["nurture-relationship"]
+                )}회 · 공동체 ${String(
+                  gameState.phase.summary.lifeActionCounts["community-engagement"]
+                )}회 · 여유 경험 ${String(
+                  gameState.phase.summary.lifeActionCounts["enjoy-surplus-experience"]
+                )}회 · 주요 결정 ${String(gameState.phase.summary.resolvedEncounterCount)}건`}
+              </p>
+            )}
             <div className={styles.buttonRow}>
               <button
                 type="button"

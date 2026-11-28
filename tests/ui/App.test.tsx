@@ -6,7 +6,7 @@ import { loadDefaultWorld } from "../../src/content/worldLoader.js";
 import type { ChoiceId } from "../../src/domain/types.js";
 import { asCents, asRegionId } from "../../src/domain/types.js";
 import { MemorySaveStore, type SaveStore } from "../../src/persistence/storage.js";
-import { importSaveJson } from "../../src/persistence/saveEnvelope.js";
+import { exportSaveJson, importSaveJson } from "../../src/persistence/saveEnvelope.js";
 import { initialize, step, type GameState } from "../../src/simulation/engine.js";
 import { validateGameState } from "../../src/simulation/invariants.js";
 import {
@@ -384,5 +384,81 @@ describe("App UI integration (DET-01, SAVE-01, UX-01)", () => {
         );
       }
     });
+  });
+
+  it("G2 UI: collapses quiet routine streaks in compact view without mutating state and selects relationship targets", async () => {
+    const store = new MemorySaveStore();
+    render(<App saveStore={store} />);
+
+    // Advance and change policy repeatedly so both routine events and resolved encounters compact cleanly
+    fireEvent.change(screen.getByLabelText("생활 방침"), { target: { value: "frugal" } });
+    fireEvent.change(screen.getByLabelText("활동 방향"), { target: { value: "study" } });
+    fireEvent.click(screen.getByRole("button", { name: "12개월 진행" }));
+    const firstChoiceBtn = screen.queryByRole("button", { name: /^1\./ });
+    if (firstChoiceBtn !== null) {
+      fireEvent.click(firstChoiceBtn);
+    }
+    const logRegion = screen.getByRole("region", { name: "생애 기록" });
+    const allCount = logRegion.querySelectorAll("li").length;
+
+    fireEvent.click(screen.getByRole("button", { name: "조용한 달 요약" }));
+    const compactItems = logRegion.querySelectorAll("li");
+    expect(compactItems.length).toBeLessThan(allCount);
+    expect(logRegion).toHaveTextContent(/일상·방침 기록 .*건을 묶어 표시했다/);
+
+    fireEvent.click(screen.getByRole("button", { name: "전체 기록" }));
+    expect(logRegion.querySelectorAll("li")).toHaveLength(allCount);
+
+    // Resume an adult snapshot with living relationships to verify lifeFocus & targetCharacterId UI
+    let state = initialize("g2-ui-adult", world);
+    for (let guard = 0; guard < 240; guard += 1) {
+      if (state.phase.kind === "ended") {
+        break;
+      }
+      if (state.phase.kind === "awaiting-choice") {
+        const cid = state.phase.encounter.availableChoiceIds[0];
+        if (cid === undefined) {
+          break;
+        }
+        const chosen = step(
+          state,
+          { kind: "choose", encounterId: state.phase.encounter.encounterId, choiceId: cid },
+          world
+        );
+        if (chosen.kind !== "accepted") {
+          break;
+        }
+        state = chosen.transition.state;
+        continue;
+      }
+      const p = state.characters[state.playerId];
+      if (p !== undefined && (state.currentMonth as number) - (p.birthMonth as number) >= 220) {
+        break;
+      }
+      const adv = step(state, { kind: "advance", maxMonths: 1 }, world);
+      if (adv.kind !== "accepted") {
+        break;
+      }
+      state = adv.transition.state;
+    }
+    const adultReady = state.phase.kind === "awaiting-choice" ? { ...state, phase: { kind: "advancing" as const } } : state;
+    const adultJson = exportSaveJson(adultReady, "adult-g2", "2026-11-28T00:00:00.000Z");
+
+    fireEvent.change(screen.getByLabelText("JSON 가져오기"), { target: { value: adultJson } });
+    fireEvent.click(screen.getByRole("button", { name: "JSON 가져오기" }));
+    await waitFor(() => {
+      expect(screen.getByLabelText("삶의 방향")).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByLabelText("삶의 방향"), { target: { value: "family-care" } });
+    expect(screen.getByText(/방향: 가족·돌봄 우선/)).toBeInTheDocument();
+
+    if (screen.queryByLabelText("돌봄·연락 대상") !== null) {
+      fireEvent.click(screen.getByRole("button", { name: "가까운 이 돌봄·연락" }));
+      await waitFor(() => {
+        expect(screen.getByRole("region", { name: "생애 기록" })).toHaveTextContent(
+          /유대를 다졌다|신뢰와 관계를 이어갔다/
+        );
+      });
+    }
   });
 });

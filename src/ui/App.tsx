@@ -81,6 +81,7 @@ export function App({ saveStore }: AppProps) {
   const [selectedRelTargetId, setSelectedRelTargetId] = useState("auto");
   const [selectedNurtureMode, setSelectedNurtureMode] = useState<NurtureMode>("contact");
   const loadSeqRef = useRef(0);
+  const detailTabRef = useRef<HTMLButtonElement | null>(null);
 
   const refreshSlots = useCallback(async () => {
     try {
@@ -161,6 +162,10 @@ export function App({ saveStore }: AppProps) {
       if (event.key === "Escape" && activeTab !== "log") {
         event.preventDefault();
         setActiveTab("log");
+        detailTabRef.current?.focus();
+        return;
+      }
+      if (activeTab !== "log") {
         return;
       }
       if (activeEncounter === null) {
@@ -425,7 +430,11 @@ export function App({ saveStore }: AppProps) {
           </div>
         )}
 
-        {player !== undefined && household !== undefined && (
+      </header>
+
+      {player !== undefined && household !== undefined && (
+        <aside className={cx(styles.card, styles.summaryPanel)} aria-label="현재 인물 요약">
+          <h2 className={styles.sectionTitle}>현재 인물</h2>
           <div className={styles.statusGrid}>
             <div className={styles.statusItem}>
               <span className={styles.statusLabel}>인물</span>
@@ -454,10 +463,10 @@ export function App({ saveStore }: AppProps) {
               <span className={styles.statusValue}>{formatUsdCents(household.cashCents)}</span>
             </div>
           </div>
-        )}
-      </header>
+        </aside>
+      )}
 
-      <nav className={styles.tabBar} aria-label="정보 탐색">
+      <nav className={cx(styles.tabBar, styles.explorerNav)} aria-label="정보 탐색">
         {(
           [
             ["log", "ui.tab.log"],
@@ -473,8 +482,11 @@ export function App({ saveStore }: AppProps) {
             aria-pressed={activeTab === tabKey}
             aria-current={activeTab === tabKey ? "page" : undefined}
             className={cx(styles.tabButton, activeTab === tabKey && styles.tabButtonActive)}
-            onClick={() => {
-              setActiveTab(tabKey);
+            onClick={(event) => {
+              if (tabKey !== "log") {
+                detailTabRef.current = event.currentTarget;
+              }
+              setActiveTab((current) => (current === tabKey ? "log" : tabKey));
             }}
           >
             {formatText(catalog, labelKey)}
@@ -483,79 +495,80 @@ export function App({ saveStore }: AppProps) {
       </nav>
 
       {errorMessage !== null && (
-        <div role="alert" className={styles.errorBanner}>
+        <div role="alert" className={cx(styles.errorBanner, styles.layoutAlert)}>
           {errorMessage}
         </div>
       )}
 
-      {activeTab === "log" && (
-        <section
-          className={styles.card}
-          aria-label={formatText(catalog, "ui.lifeLogTitle")}
-          aria-live="polite"
-        >
-          <div className={styles.titleRow}>
-            <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.lifeLogTitle")}</h2>
-            <div className={styles.formRow}>
-              <button
-                type="button"
-                aria-pressed={logFilter === "all"}
-                className={cx(styles.button, logFilter === "all" && styles.buttonPrimary)}
-                onClick={() => {
-                  setLogFilter("all");
-                }}
-              >
-                {formatText(catalog, "ui.logFilterAll")}
-              </button>
-              <button
-                type="button"
-                aria-pressed={logFilter === "compact"}
-                className={cx(styles.button, logFilter === "compact" && styles.buttonPrimary)}
-                onClick={() => {
-                  setLogFilter("compact");
-                }}
-              >
-                {formatText(catalog, "ui.logFilterCompact")}
-              </button>
-              <button
-                type="button"
-                aria-pressed={logFilter === "milestones"}
-                className={cx(styles.button, logFilter === "milestones" && styles.buttonPrimary)}
-                onClick={() => {
-                  setLogFilter("milestones");
-                }}
-              >
-                {formatText(catalog, "ui.logFilterMilestones")}
-              </button>
-            </div>
+      <section
+        className={cx(styles.card, styles.logPanel)}
+        aria-label={formatText(catalog, "ui.lifeLogTitle")}
+        aria-live="polite"
+      >
+        <div className={styles.titleRow}>
+          <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.lifeLogTitle")}</h2>
+          <div className={styles.formRow}>
+            <button
+              type="button"
+              aria-pressed={logFilter === "all"}
+              className={cx(styles.button, logFilter === "all" && styles.buttonPrimary)}
+              onClick={() => {
+                setLogFilter("all");
+              }}
+            >
+              {formatText(catalog, "ui.logFilterAll")}
+            </button>
+            <button
+              type="button"
+              aria-pressed={logFilter === "compact"}
+              className={cx(styles.button, logFilter === "compact" && styles.buttonPrimary)}
+              onClick={() => {
+                setLogFilter("compact");
+              }}
+            >
+              {formatText(catalog, "ui.logFilterCompact")}
+            </button>
+            <button
+              type="button"
+              aria-pressed={logFilter === "milestones"}
+              className={cx(styles.button, logFilter === "milestones" && styles.buttonPrimary)}
+              onClick={() => {
+                setLogFilter("milestones");
+              }}
+            >
+              {formatText(catalog, "ui.logFilterMilestones")}
+            </button>
           </div>
-          <ul className={styles.logList}>
-            {player !== undefined &&
-              (logFilter === "compact"
-                ? buildCompactLifeLog(gameState.lifeLog, player.birthMonth, controller.world).map(
-                    (entry) => (
-                      <li key={entry.id} className={styles.logEntry}>
-                        {entry.text}
-                      </li>
-                    )
-                  )
-                : (logFilter === "milestones"
-                    ? gameState.lifeLog.filter(isMilestoneEvent)
-                    : gameState.lifeLog
-                  ).map((ev, index) => (
-                    <li
-                      key={`${ev.kind}-${String(ev.month)}-${String(index)}`}
-                      className={styles.logEntry}
-                    >
-                      {formatDomainEvent(ev, player.birthMonth, controller.world)}
+        </div>
+        <ul className={styles.logList}>
+          {player !== undefined &&
+            (logFilter === "compact"
+              ? buildCompactLifeLog(gameState.lifeLog, player.birthMonth, controller.world).map(
+                  (entry) => (
+                    <li key={entry.id} className={styles.logEntry}>
+                      {entry.text}
                     </li>
-                  )))}
-          </ul>
-        </section>
-      )}
+                  )
+                )
+              : (logFilter === "milestones"
+                  ? gameState.lifeLog.filter(isMilestoneEvent)
+                  : gameState.lifeLog
+                ).map((ev, index) => (
+                  <li
+                    key={`${ev.kind}-${String(ev.month)}-${String(index)}`}
+                    className={styles.logEntry}
+                  >
+                    {formatDomainEvent(ev, player.birthMonth, controller.world)}
+                  </li>
+                )))}
+        </ul>
+      </section>
 
       {activeTab === "character" && player !== undefined && household !== undefined && (
-        <section className={styles.card} aria-label={formatText(catalog, "ui.tab.character")}>
+        <section
+          className={cx(styles.card, styles.detailPanel)}
+          aria-label={formatText(catalog, "ui.tab.character")}
+        >
           <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.tab.character")}</h2>
           {(() => {
             const timeBudget = calculateMonthlyTimeBudget(
@@ -628,7 +641,10 @@ export function App({ saveStore }: AppProps) {
       )}
 
       {activeTab === "household" && player !== undefined && household !== undefined && (
-        <section className={styles.card} aria-label={formatText(catalog, "ui.tab.household")}>
+        <section
+          className={cx(styles.card, styles.detailPanel)}
+          aria-label={formatText(catalog, "ui.tab.household")}
+        >
           <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.tab.household")}</h2>
           <div className={styles.detailGrid}>
             <div className={styles.detailBox}>
@@ -686,7 +702,10 @@ export function App({ saveStore }: AppProps) {
       )}
 
       {activeTab === "finance" && player !== undefined && household !== undefined && (
-        <section className={styles.card} aria-label={formatText(catalog, "ui.tab.finance")}>
+        <section
+          className={cx(styles.card, styles.detailPanel)}
+          aria-label={formatText(catalog, "ui.tab.finance")}
+        >
           <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.tab.finance")}</h2>
           <div className={styles.detailGrid}>
             <div className={styles.detailBox}>
@@ -740,7 +759,10 @@ export function App({ saveStore }: AppProps) {
       )}
 
       {activeTab === "world" && player !== undefined && (
-        <section className={styles.card} aria-label={formatText(catalog, "ui.tab.world")}>
+        <section
+          className={cx(styles.card, styles.detailPanel)}
+          aria-label={formatText(catalog, "ui.tab.world")}
+        >
           <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.tab.world")}</h2>
           {currentRegionDef !== undefined && currentRegionState !== undefined && (
             <>
@@ -808,7 +830,7 @@ export function App({ saveStore }: AppProps) {
       )}
 
       <section
-        className={styles.card}
+        className={cx(styles.card, styles.actionPanel)}
         aria-label={formatText(catalog, "ui.currentActionTitle")}
         aria-live="polite"
       >
@@ -1379,7 +1401,10 @@ export function App({ saveStore }: AppProps) {
         )}
       </section>
 
-      <section className={styles.card} aria-label={formatText(catalog, "ui.newLife")}>
+      <section
+        className={cx(styles.card, styles.newLifePanel)}
+        aria-label={formatText(catalog, "ui.newLife")}
+      >
         <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.newLife")}</h2>
         <div className={styles.formRow}>
           <label htmlFor="seed-input">{formatText(catalog, "ui.seedLabel")}</label>
@@ -1400,7 +1425,10 @@ export function App({ saveStore }: AppProps) {
         </div>
       </section>
 
-      <section className={styles.card} aria-label={formatText(catalog, "ui.saveSectionTitle")}>
+      <section
+        className={cx(styles.card, styles.savePanel)}
+        aria-label={formatText(catalog, "ui.saveSectionTitle")}
+      >
         <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.saveSectionTitle")}</h2>
         <div className={styles.formRow}>
           <label htmlFor="slot-input">{formatText(catalog, "ui.slotNameLabel")}</label>

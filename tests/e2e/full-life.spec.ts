@@ -37,6 +37,7 @@ test.describe("Leonida Life E2E (UX-01, LANG-01, EVT-02, SAVE-01)", () => {
     await expect(page.getByText("지역 배경 인구(추정)")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("heading", { name: "생애 기록" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "세계" })).toBeFocused();
 
     // Advance via keyboard until first encounter stops progression
     await pressEnterOn(page.getByRole("button", { name: "다음 선택까지 진행" }), page);
@@ -114,12 +115,78 @@ test.describe("Leonida Life E2E (UX-01, LANG-01, EVT-02, SAVE-01)", () => {
     await expect(page.locator("li", { hasText: "slot-1" })).toBeVisible();
   });
 
-  test("responsive mobile viewport fits without horizontal overflow", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/");
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
-    );
-    expect(overflow).toBe(false);
+  test("responsive panels keep choices and log available at desktop and narrow viewports", async ({
+    page
+  }) => {
+    for (const viewport of [
+      { width: 1280, height: 720 },
+      { width: 390, height: 844 },
+      { width: 320, height: 844 },
+      // 390×844 at 200% browser zoom has an approximately 195×422 CSS viewport.
+      { width: 195, height: 422 }
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto("/");
+      await page.getByRole("button", { name: "다음 선택까지 진행" }).click();
+
+      const firstChoice = page.locator("button[data-choice-idx='0']");
+      const choiceBox = await firstChoice.boundingBox();
+      expect(choiceBox).not.toBeNull();
+      if (choiceBox !== null && viewport.width >= 320) {
+        expect(choiceBox.y).toBeGreaterThanOrEqual(0);
+        expect(choiceBox.y + choiceBox.height).toBeLessThanOrEqual(viewport.height);
+        expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      }
+      await expect(firstChoice).toBeVisible();
+      await expect(page.getByRole("heading", { name: "생애 기록" })).toBeVisible();
+      await expect(page.locator("section[aria-label='현재 상황 및 선택']")).toHaveAttribute(
+        "aria-live",
+        "polite"
+      );
+      await expect(page.locator("section[aria-label='생애 기록']")).toHaveAttribute(
+        "aria-live",
+        "polite"
+      );
+
+      const dateBefore = await page.locator("header").innerText();
+      const logList = page.locator("section[aria-label='생애 기록'] ul");
+      const scrollBefore = await logList.evaluate((element) => {
+        // The audited first encounter has a short log, so force the existing scroll container
+        // to overflow and verify that a detail-panel render does not replace it.
+        element.style.maxHeight = "96px";
+        element.scrollTop = 120;
+        return element.scrollTop;
+      });
+      expect(scrollBefore).toBeGreaterThan(0);
+      const choiceTextBefore = await firstChoice.innerText();
+
+      const householdTab = page.getByRole("button", { name: "가구/관계" });
+      await pressEnterOn(householdTab, page);
+      await expect(page.getByRole("region", { name: "가구/관계" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "생애 기록" })).toBeVisible();
+      await expect(firstChoice).toBeVisible();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("button", { name: "전체 기록" })).toBeFocused();
+      await page.keyboard.press("2");
+      expect(await firstChoice.innerText()).toBe(choiceTextBefore);
+      await expect(firstChoice).toHaveClass(/choiceButtonSelected/);
+      await expect(page.locator("button[data-choice-idx='1']")).not.toHaveClass(
+        /choiceButtonSelected/
+      );
+      expect(await page.locator("header").innerText()).toBe(dateBefore);
+      expect(await logList.evaluate((element) => element.scrollTop)).toBe(scrollBefore);
+
+      await page.keyboard.press("Escape");
+      await expect(householdTab).toBeFocused();
+      await expect(page.getByRole("region", { name: "가구/관계" })).toHaveCount(0);
+      await expect(firstChoice).toBeVisible();
+
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+      );
+      expect(overflow).toBe(false);
+    }
   });
 });

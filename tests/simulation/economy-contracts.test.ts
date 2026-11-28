@@ -14,6 +14,7 @@ import {
   DEFAULT_HEALTH_STATE,
   calculateCoResidentSupportCents,
   calculateCoResidentSupportTransfers,
+  calculateCountableMonthlyIncomeCents,
   calculateDynamicOccupationWageCents,
   calculateMonthlyTimeBudget,
   calculateNetWorthCents,
@@ -1149,7 +1150,7 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
     }
   });
 
-  it("E2: spouse and child household costs balance with co-resident transfers and save restore", () => {
+  it("E2: spouse job loss preserves the shared home and household ledger across save restore", () => {
     const initial = makeHealthyAdult("e2-co-resident-ledger", 240);
     const originalPlayer = initial.characters[initial.playerId];
     if (originalPlayer === undefined) {
@@ -1272,6 +1273,37 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
     expect(validateGameState(state, noEncounterWorld)).toEqual([]);
 
     for (let month = 0; month < 12; month += 1) {
+      if (month === 6) {
+        const spouseBeforeJobLoss = state.characters[spouseId];
+        const householdBeforeJobLoss = state.households[jointHouseholdId];
+        if (spouseBeforeJobLoss === undefined || householdBeforeJobLoss === undefined) {
+          return;
+        }
+        const jobLoss = terminateCharacterEmployment(
+          spouseBeforeJobLoss,
+          state.organizations,
+          state.currentMonth,
+          { kind: "unemployed" }
+        );
+        const incomeDelta =
+          (calculateCountableMonthlyIncomeCents(jobLoss.character) as number) -
+          (calculateCountableMonthlyIncomeCents(spouseBeforeJobLoss) as number);
+        state = {
+          ...state,
+          characters: { ...state.characters, [spouseId]: jobLoss.character },
+          organizations: jobLoss.organizations,
+          households: {
+            ...state.households,
+            [jointHouseholdId]: {
+              ...householdBeforeJobLoss,
+              monthlyIncomeCents: asCents(
+                Math.max(0, (householdBeforeJobLoss.monthlyIncomeCents as number) + incomeDelta)
+              )
+            }
+          }
+        };
+      }
+
       const playerBefore = state.characters[state.playerId];
       const spouseBefore = state.characters[spouseId];
       const householdBefore = state.households[jointHouseholdId];
@@ -1315,8 +1347,12 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
         monthlyCost,
         nextMonth
       );
-      expect(monthlyTransfer?.characterId).toBe(spouseId);
-      if (monthlyTransfer === undefined) {
+      if (spouseBefore.employment.kind === "unemployed") {
+        expect(monthlyTransfer).toBeUndefined();
+      } else {
+        expect(monthlyTransfer?.characterId).toBe(spouseId);
+      }
+      if (spouseBefore.employment.kind !== "unemployed" && monthlyTransfer === undefined) {
         return;
       }
 
@@ -1332,18 +1368,26 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
       if (playerAfter === undefined || spouseAfter === undefined) {
         return;
       }
+      const monthlyIncome = monthlyTransfer?.incomeCents as number | undefined;
+      const monthlySupport = monthlyTransfer?.supportCents as number | undefined;
+      const incomeCents = monthlyIncome ?? 0;
+      const supportCents = monthlySupport ?? 0;
       expect((playerAfter.cashCents as number) - (playerBefore.cashCents as number)).toBe(
-        (monthlyTransfer.supportCents as number) - monthlyCost
+        supportCents - monthlyCost
       );
       expect((spouseAfter.cashCents as number) - (spouseBefore.cashCents as number)).toBe(
-        (monthlyTransfer.incomeCents as number) - (monthlyTransfer.supportCents as number)
+        incomeCents - supportCents
       );
       expect(
         (playerAfter.cashCents as number) +
           (spouseAfter.cashCents as number) -
           (playerBefore.cashCents as number) -
           (spouseBefore.cashCents as number)
-      ).toBe((monthlyTransfer.incomeCents as number) - monthlyCost);
+      ).toBe(incomeCents - monthlyCost);
+      expect(spouseAfter.householdId).toBe(jointHouseholdId);
+      expect(state.households[jointHouseholdId]?.memberIds).toEqual(
+        expect.arrayContaining([player.id, spouseId, childHousehold.child.id])
+      );
       expect(validateGameState(state, noEncounterWorld)).toEqual([]);
 
       if (month === 5) {

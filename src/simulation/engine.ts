@@ -54,6 +54,7 @@ import {
   evaluateBenefitsEligibility,
   hasOutOfHomeCareHistory,
   healthMortalityMultiplier,
+  calculateMonthlyIncomeTaxCents,
   selectEligibleOccupations,
   stepCharacterHealth,
   stepDebtContract,
@@ -107,7 +108,7 @@ export {
   type ScheduledParticipantPolicy
 };
 
-export const ENGINE_VERSION = "0.5.8" as const;
+export const ENGINE_VERSION = "0.5.9" as const;
 
 export type PlayerPolicy = Readonly<{
   savingsFocus: SavingsFocus;
@@ -1368,8 +1369,20 @@ function advanceSingleMonth(
         : baseWageOrPension;
 
     const ilStipend = updatedPlayer.benefits.independentLivingSupportActive ? 45000 : 0;
+    const earnedIncomeCents =
+      (updatedPlayer.employment.kind === "employed" ? (wageOrPension as number) : 0) +
+      (businessDrawCents as number);
+    const monthlyTaxCents = calculateMonthlyIncomeTaxCents(
+      asCents(earnedIncomeCents),
+      savingsYield
+    ) as number;
+    const taxFromEarned = Math.min(earnedIncomeCents, monthlyTaxCents);
+    const remainingTax = monthlyTaxCents - taxFromEarned;
+    if (remainingTax > 0) {
+      nextSavings = subtractCents(nextSavings, asCents(Math.min(nextSavings, remainingTax)));
+    }
     const totalIncome = asCents(
-      (wageOrPension as number) + (businessDrawCents as number) + ilStipend
+      Math.max(0, (wageOrPension as number) + (businessDrawCents as number) - taxFromEarned + ilStipend)
     );
 
     const singleAdultBaseline = calculateSingleAdultBaselineCostCents(

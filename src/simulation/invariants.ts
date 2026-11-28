@@ -45,6 +45,15 @@ export function validateGameState(
   ) {
     push("future-job-search", "lastJobSearchMonth cannot exceed currentMonth");
   }
+  if (
+    state.discretionaryHoursUsedThisMonth !== undefined &&
+    !isNonNegativeSafeInt(state.discretionaryHoursUsedThisMonth)
+  ) {
+    push(
+      "invalid-discretionary-hours",
+      "discretionaryHoursUsedThisMonth must be a non-negative integer"
+    );
+  }
 
   const player = state.characters[state.playerId];
   if (player === undefined) {

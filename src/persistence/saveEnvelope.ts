@@ -54,7 +54,8 @@ const COMPATIBLE_PRIOR_ENGINE_VERSIONS_BY_SCHEMA = new Map<number, ReadonlySet<s
       "0.5.8",
       "0.5.9",
       "0.5.10",
-      "0.5.11"
+      "0.5.11",
+      "0.5.12"
     ])
   ]
 ]);
@@ -670,6 +671,7 @@ export const SaveEnvelopeSchema = z.object({
     relationships: z.array(RelationshipSchema).default([]),
     adulthoodSummaryEmitted: z.boolean().default(false),
     lastJobSearchMonth: z.number().int().nonnegative().nullable().default(null),
+    discretionaryHoursUsedThisMonth: z.number().int().nonnegative().default(0),
     triggeredEncounterIds: z.array(z.string().min(1)),
     encounterCooldownUntilMonth: z.record(z.string(), z.number().int().nonnegative()).default({}),
     scheduledEncounters: z
@@ -1165,6 +1167,7 @@ export function createSaveEnvelope(
       relationships: state.relationships.map((r) => ({ ...r })),
       adulthoodSummaryEmitted: state.adulthoodSummaryEmitted,
       lastJobSearchMonth: state.lastJobSearchMonth,
+      discretionaryHoursUsedThisMonth: state.discretionaryHoursUsedThisMonth ?? 0,
       triggeredEncounterIds: [...state.triggeredEncounterIds],
       encounterCooldownUntilMonth: { ...state.encounterCooldownUntilMonth },
       scheduledEncounters: state.scheduledEncounters.map((s) => ({
@@ -1605,6 +1608,7 @@ export function restoreGameStateFromEnvelope(
       adulthoodSummaryEmitted: rawState.adulthoodSummaryEmitted,
       lastJobSearchMonth:
         rawState.lastJobSearchMonth !== null ? asMonthIndex(rawState.lastJobSearchMonth) : null,
+      discretionaryHoursUsedThisMonth: rawState.discretionaryHoursUsedThisMonth,
       triggeredEncounterIds: rawState.triggeredEncounterIds,
       encounterCooldownUntilMonth: Object.fromEntries(
         Object.entries(rawState.encounterCooldownUntilMonth).map(([k, v]) => [k, asMonthIndex(v)])

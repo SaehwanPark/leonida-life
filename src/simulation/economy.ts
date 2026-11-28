@@ -690,6 +690,43 @@ export function calculateCoResidentSupportCents(
   );
 }
 
+export function calculateAdultEssentialCostBeforeSupportCents(params: Readonly<{
+  housingTier: HousingTier;
+  adultMonthlyEssentialCostCents: number;
+  householdMonthlyEssentialCostCents: number;
+  costFactor: number;
+  benefits: BenefitsState;
+  health: HealthState;
+  sharedShockCostCents?: number;
+}>): Cents {
+  const singleAdultBaseline = calculateSingleAdultBaselineCostCents(
+    params.housingTier,
+    params.adultMonthlyEssentialCostCents
+  ) as number;
+  const rentCost =
+    singleAdultBaseline - Math.max(10000, Math.round(params.adultMonthlyEssentialCostCents * 0.45));
+  const sharedHouseholdCostDelta = Math.max(
+    0,
+    params.householdMonthlyEssentialCostCents - singleAdultBaseline
+  );
+  const nonRentBase = Math.round(
+    params.adultMonthlyEssentialCostCents * 0.45 * params.costFactor
+  );
+  const foodDiscount = params.benefits.foodAssistanceActive ? 22000 : 0;
+  const healthDiscount = params.benefits.healthSubsidyActive ? 12000 : 0;
+  const medicalCost = calculateOutOfPocketMedicalCostCents(
+    params.health,
+    params.benefits.healthSubsidyActive
+  ) as number;
+  return asCents(
+    rentCost +
+      Math.max(10000, nonRentBase - foodDiscount - healthDiscount) +
+      Math.round(sharedHouseholdCostDelta * params.costFactor) +
+      medicalCost +
+      (params.sharedShockCostCents ?? 0)
+  );
+}
+
 export const MONTHLY_ACTIVE_TIME_HOURS = 240;
 
 export type MonthlyTimeBudget = Readonly<{
@@ -699,6 +736,7 @@ export type MonthlyTimeBudget = Readonly<{
   trainingHours: number;
   childcareHours: number;
   recoveryHours: number;
+  discretionaryHoursUsed: number;
   usedHours: number;
   remainingHours: number;
   overbookedHours: number;
@@ -708,13 +746,14 @@ export type MonthlyTimeBudget = Readonly<{
 
 /**
  * Computes competing monthly time commitments across paid work, business operation,
- * vocational training, dependent childcare, and illness recovery.
+ * vocational training, dependent childcare, illness recovery, and discretionary life actions.
  */
 export function calculateMonthlyTimeBudget(
   player: Character,
   household: Household,
   characters: Readonly<Record<string, Character>>,
-  month: MonthIndex
+  month: MonthIndex,
+  discretionaryHoursUsed: number = 0
 ): MonthlyTimeBudget {
   if (player.incarceratedMonthsRemaining > 0 || player.survival.kind === "deceased") {
     return {
@@ -724,6 +763,7 @@ export function calculateMonthlyTimeBudget(
       trainingHours: 0,
       childcareHours: 0,
       recoveryHours: 0,
+      discretionaryHoursUsed: 0,
       usedHours: 0,
       remainingHours: 0,
       overbookedHours: 0,
@@ -768,9 +808,11 @@ export function calculateMonthlyTimeBudget(
         ? 30
         : 0;
 
-  const usedHours = workHours + businessHours + trainingHours + childcareHours + recoveryHours;
+  const fixedUsedHours = workHours + businessHours + trainingHours + childcareHours + recoveryHours;
+  const safeDiscretionaryUsed = Math.max(0, Math.round(discretionaryHoursUsed));
+  const usedHours = fixedUsedHours + safeDiscretionaryUsed;
   const remainingHours = Math.max(0, MONTHLY_ACTIVE_TIME_HOURS - usedHours);
-  const overbookedHours = Math.max(0, usedHours - MONTHLY_ACTIVE_TIME_HOURS);
+  const overbookedHours = Math.max(0, fixedUsedHours - MONTHLY_ACTIVE_TIME_HOURS);
   const discretionaryFactor = clampUnit(remainingHours / 120);
   const businessCapacityFactor =
     workHours > 0
@@ -788,6 +830,7 @@ export function calculateMonthlyTimeBudget(
     trainingHours,
     childcareHours,
     recoveryHours,
+    discretionaryHoursUsed: safeDiscretionaryUsed,
     usedHours,
     remainingHours,
     overbookedHours,

@@ -36,7 +36,8 @@ import {
   calculateNetWorthCents,
   selectEligibleOccupations
 } from "../simulation/economy.js";
-import type { Command, GameState } from "../simulation/engine.js";
+import type { Command, GameState, NurtureMode } from "../simulation/engine.js";
+import { LIFE_FOCUS_QUARTERLY_HOURS, queryAdultActionAvailability } from "../simulation/engine.js";
 import { getRegionPopulationTotal, getTotalOccupiedSlots } from "../simulation/population.js";
 import { checkEmploymentEligibility } from "../simulation/transitions.js";
 import styles from "./App.module.css";
@@ -74,6 +75,7 @@ export function App({ saveStore }: AppProps) {
   const [showHelp, setShowHelp] = useState(false);
   const [selectedOccupationId, setSelectedOccupationId] = useState("auto");
   const [selectedRelTargetId, setSelectedRelTargetId] = useState("auto");
+  const [selectedNurtureMode, setSelectedNurtureMode] = useState<NurtureMode>("contact");
   const loadSeqRef = useRef(0);
 
   const refreshSlots = useCallback(async () => {
@@ -259,8 +261,41 @@ export function App({ saveStore }: AppProps) {
     if (player === undefined || household === undefined || ageYears < 18) {
       return null;
     }
-    return calculateMonthlyTimeBudget(player, household, gameState.characters, gameState.currentMonth);
-  }, [ageYears, gameState.characters, gameState.currentMonth, household, player]);
+    return calculateMonthlyTimeBudget(
+      player,
+      household,
+      gameState.characters,
+      gameState.currentMonth,
+      gameState.discretionaryHoursUsedThisMonth ?? 0
+    );
+  }, [
+    ageYears,
+    gameState.characters,
+    gameState.currentMonth,
+    gameState.discretionaryHoursUsedThisMonth,
+    household,
+    player
+  ]);
+
+  const adultActionAvailability = useMemo(() => {
+    if (player === undefined || household === undefined || ageYears < 18) {
+      return null;
+    }
+    return queryAdultActionAvailability(gameState, controller.world, {
+      ...(effectiveRelTargetId !== "auto"
+        ? { targetCharacterId: asCharacterId(effectiveRelTargetId) }
+        : {}),
+      nurtureMode: selectedNurtureMode
+    });
+  }, [
+    ageYears,
+    controller.world,
+    effectiveRelTargetId,
+    gameState,
+    household,
+    player,
+    selectedNurtureMode
+  ]);
 
   const handleSaveSlot = async () => {
     const slotName = slotNameInput.trim();
@@ -1034,6 +1069,10 @@ export function App({ saveStore }: AppProps) {
                   <button
                     type="button"
                     className={styles.button}
+                    disabled={
+                      adultActionAvailability !== null &&
+                      !adultActionAvailability.actions["negotiate-arrears"].available
+                    }
                     onClick={() => {
                       dispatchCommand({ kind: "perform-action", action: "negotiate-arrears" });
                     }}
@@ -1099,35 +1138,61 @@ export function App({ saveStore }: AppProps) {
                     {formatText(catalog, "ui.withdrawSavings")}
                   </button>
                   {livingRelationships.length > 0 && (
-                    <select
-                      aria-label={formatText(catalog, "ui.targetRelationshipLabel")}
-                      className={styles.select}
-                      value={effectiveRelTargetId}
-                      onChange={(e) => {
-                        setSelectedRelTargetId(e.target.value);
-                      }}
-                    >
-                      <option value="auto">{formatText(catalog, "ui.targetRelationshipAuto")}</option>
-                      {livingRelationships.map((rel) => {
-                        const targetChar = gameState.characters[rel.toId];
-                        return (
-                          <option key={rel.toId} value={rel.toId}>
-                            {`${targetChar?.name ?? rel.toId} (${formatText(
-                              catalog,
-                              `relationship.${rel.kind}`
-                            )}, 유대 ${String(Math.round(rel.closeness * 100))}%)`}
-                          </option>
-                        );
-                      })}
-                    </select>
+                    <>
+                      <select
+                        aria-label={formatText(catalog, "ui.targetRelationshipLabel")}
+                        className={styles.select}
+                        value={effectiveRelTargetId}
+                        onChange={(e) => {
+                          setSelectedRelTargetId(e.target.value);
+                        }}
+                      >
+                        <option value="auto">{formatText(catalog, "ui.targetRelationshipAuto")}</option>
+                        {livingRelationships.map((rel) => {
+                          const targetChar = gameState.characters[rel.toId];
+                          return (
+                            <option key={rel.toId} value={rel.toId}>
+                              {`${targetChar?.name ?? rel.toId} (${formatText(
+                                catalog,
+                                `relationship.${rel.kind}`
+                              )}, 유대 ${String(Math.round(rel.closeness * 100))}%)`}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <select
+                        aria-label={formatText(catalog, "ui.nurtureModeLabel")}
+                        className={styles.select}
+                        value={selectedNurtureMode}
+                        onChange={(e) => {
+                          const mode = e.target.value;
+                          if (mode === "contact" || mode === "gift-support" || mode === "shared-outing") {
+                            setSelectedNurtureMode(mode);
+                          }
+                        }}
+                      >
+                        <option value="contact">{formatText(catalog, "ui.nurtureMode.contact")}</option>
+                        <option value="gift-support">
+                          {formatText(catalog, "ui.nurtureMode.gift-support")}
+                        </option>
+                        <option value="shared-outing">
+                          {formatText(catalog, "ui.nurtureMode.shared-outing")}
+                        </option>
+                      </select>
+                    </>
                   )}
                   <button
                     type="button"
                     className={styles.button}
+                    disabled={
+                      adultActionAvailability !== null &&
+                      !adultActionAvailability.actions["nurture-relationship"].available
+                    }
                     onClick={() => {
                       dispatchCommand({
                         kind: "perform-action",
                         action: "nurture-relationship",
+                        nurtureMode: selectedNurtureMode,
                         ...(effectiveRelTargetId !== "auto"
                           ? { targetCharacterId: asCharacterId(effectiveRelTargetId) }
                           : {})
@@ -1139,40 +1204,115 @@ export function App({ saveStore }: AppProps) {
                   <button
                     type="button"
                     className={styles.button}
+                    disabled={
+                      adultActionAvailability !== null &&
+                      !adultActionAvailability.actions["community-engagement"].available
+                    }
                     onClick={() => {
                       dispatchCommand({ kind: "perform-action", action: "community-engagement" });
                     }}
                   >
                     {formatText(catalog, "ui.communityEngagement")}
                   </button>
-                  {player !== undefined &&
-                    (player.cashCents as number) >= 80000 &&
-                    (player.cashCents as number) + (player.savingsAssetsCents as number) >= 200000 && (
-                    <button
-                      type="button"
-                      className={styles.button}
-                      onClick={() => {
-                        dispatchCommand({
-                          kind: "perform-action",
-                          action: "enjoy-surplus-experience"
-                        });
-                      }}
-                    >
-                      {formatText(catalog, "ui.enjoySurplusExperience")}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className={styles.button}
+                    disabled={
+                      adultActionAvailability !== null &&
+                      !adultActionAvailability.actions["enjoy-surplus-experience"].available
+                    }
+                    onClick={() => {
+                      dispatchCommand({
+                        kind: "perform-action",
+                        action: "enjoy-surplus-experience"
+                      });
+                    }}
+                  >
+                    {formatText(catalog, "ui.enjoySurplusExperience")}
+                  </button>
                 </>
               )}
             </div>
-            {adultTimeBudget !== null && player !== undefined && (
-              <p className={styles.hint}>
-                {`현재 여력: ${String(adultTimeBudget.remainingHours)}h / ${String(
-                  adultTimeBudget.totalHours
-                )}h · 미납금: ${formatUsdCents(player.arrearsCents)} · 방향: ${formatText(
-                  catalog,
-                  `lifeFocus.${gameState.policy.lifeFocus ?? "balanced"}`
-                )}`}
-              </p>
+            {adultTimeBudget !== null && adultActionAvailability !== null && player !== undefined && (
+              <>
+                <p className={styles.hint}>
+                  {`현재 여력: ${String(adultTimeBudget.remainingHours)}h / ${String(
+                    adultTimeBudget.totalHours
+                  )}h (자유·방향 ${String(adultTimeBudget.discretionaryHoursUsed)}h 사용) · 미납금: ${formatUsdCents(
+                    player.arrearsCents
+                  )} · 방향: ${formatText(
+                    catalog,
+                    `lifeFocus.${gameState.policy.lifeFocus ?? "balanced"}`
+                  )} (분기 ${String(
+                    LIFE_FOCUS_QUARTERLY_HOURS[gameState.policy.lifeFocus ?? "balanced"]
+                  )}h)`}
+                </p>
+                <div className={styles.hint} aria-label="개인 목표 행동 안내">
+                  {(() => {
+                    const nurture = adultActionAvailability.actions["nurture-relationship"];
+                    const comm = adultActionAvailability.actions["community-engagement"];
+                    const surplus = adultActionAvailability.actions["enjoy-surplus-experience"];
+                    const neg = adultActionAvailability.actions["negotiate-arrears"];
+                    const statusSuffix = (
+                      item: typeof nurture
+                    ): string => {
+                      if (item.available) {
+                        return "실행 가능";
+                      }
+                      if (item.cooldownMonthsRemaining > 0 && item.reason === "action-cooldown") {
+                        return `쿨타임 ${String(item.cooldownMonthsRemaining)}개월 남음`;
+                      }
+                      return item.reason !== undefined
+                        ? `불가: ${formatCommandError(catalog, item.reason)}`
+                        : "실행 불가";
+                    };
+                    const nurtureRecipient =
+                      nurture.resolvedTargetName !== undefined
+                        ? (nurture.recipientCashGainCents ?? 0) > 0
+                          ? ` · 대상 ${nurture.resolvedTargetName} (+${formatUsdCents(
+                              nurture.recipientCashGainCents ?? asCents(0)
+                            )} 수령)`
+                          : ` · 대상 ${nurture.resolvedTargetName} (현금 수령 없음)`
+                        : "";
+                    const surplusUpcoming =
+                      surplus.upcomingEssentialCostCents !== undefined
+                        ? ` · 다음 달 예상 필수 생활비 ${formatUsdCents(surplus.upcomingEssentialCostCents)}`
+                        : "";
+                    const surplusWarning = surplus.opportunityCostWarning
+                      ? ` · 기회비용 주의: 지출 후 현금이 다음 달 필수 생활비보다 적거나 미납·부채(${formatUsdCents(
+                          surplus.outstandingArrearsAndDebtCents ?? asCents(0)
+                        )})가 남아 있습니다.`
+                      : "";
+                    return (
+                      <>
+                        <div>
+                          {`돌봄·연락: ${String(nurture.hoursRequired)}h · ${formatUsdCents(
+                            nurture.cashCostCents
+                          )}${nurtureRecipient} — ${statusSuffix(nurture)}`}
+                        </div>
+                        <div>
+                          {`지역사회 활동: ${String(comm.hoursRequired)}h · $0 — ${statusSuffix(comm)}`}
+                        </div>
+                        <div>
+                          {`여유 생활·경험: ${String(surplus.hoursRequired)}h · ${formatUsdCents(
+                            surplus.cashCostCents
+                          )} (현금 ${formatUsdCents(
+                            surplus.minimumCashRequiredCents ?? asCents(80000)
+                          )} & 유동자산 ${formatUsdCents(
+                            surplus.minimumLiquidAssetsCents ?? asCents(200000)
+                          )} 이상 필요)${surplusUpcoming} — ${statusSuffix(surplus)}${surplusWarning}`}
+                        </div>
+                        {((player.arrearsCents as number) > 0 ||
+                          ((household?.arrearsCents ?? 0) as number) > 0) && (
+                          <div>
+                            {`미납금 조정: ${String(neg.hoursRequired)}h · $0 — ${statusSuffix(neg)}`}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+              </>
             )}
           </>
         )}

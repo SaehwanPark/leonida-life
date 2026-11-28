@@ -461,4 +461,109 @@ describe("App UI integration (DET-01, SAVE-01, UX-01)", () => {
       });
     }
   });
+
+  it("displays action costs, remaining hours, nurture mode selector, cooldowns, and surplus opportunity-cost feedback", async () => {
+    const store = new MemorySaveStore();
+    render(<App saveStore={store} />);
+    const world = loadDefaultWorld();
+    let state = initialize("ui-h3-action-guidance", world);
+    for (let i = 0; i < 260; i += 1) {
+      if (state.phase.kind === "ended") {
+        break;
+      }
+      if (state.phase.kind === "awaiting-choice") {
+        const cid = state.phase.encounter.availableChoiceIds[0];
+        if (cid === undefined) {
+          break;
+        }
+        const chosen = step(
+          state,
+          { kind: "choose", encounterId: state.phase.encounter.encounterId, choiceId: cid },
+          world
+        );
+        if (chosen.kind !== "accepted") {
+          break;
+        }
+        state = chosen.transition.state;
+        continue;
+      }
+      const p = state.characters[state.playerId];
+      if (p !== undefined && (state.currentMonth as number) - (p.birthMonth as number) >= 220) {
+        break;
+      }
+      const adv = step(state, { kind: "advance", maxMonths: 1 }, world);
+      if (adv.kind !== "accepted") {
+        break;
+      }
+      state = adv.transition.state;
+    }
+
+    const baseState = state.phase.kind === "awaiting-choice" ? { ...state, phase: { kind: "advancing" as const } } : state;
+    const basePlayer = baseState.characters[baseState.playerId];
+    const baseHousehold = basePlayer !== undefined ? baseState.households[basePlayer.householdId] : undefined;
+    if (basePlayer === undefined || baseHousehold === undefined) {
+      throw new Error("Expected adult player and household");
+    }
+
+    const seededState = {
+      ...baseState,
+      discretionaryHoursUsedThisMonth: 0,
+      characters: {
+        ...baseState.characters,
+        [basePlayer.id]: {
+          ...basePlayer,
+          employment: { kind: "unemployed" as const },
+          training: null,
+          cashCents: asCents(180000),
+          savingsAssetsCents: asCents(100000),
+          arrearsCents: asCents(20000)
+        }
+      },
+      households: {
+        ...baseState.households,
+        [baseHousehold.id]: {
+          ...baseHousehold,
+          cashCents: asCents(80000)
+        }
+      }
+    };
+    const saveJson = exportSaveJson(seededState, "ui-h3-seed", "2026-11-28T00:00:00.000Z");
+
+    fireEvent.change(screen.getByLabelText("JSON 가져오기"), { target: { value: saveJson } });
+    fireEvent.click(screen.getByRole("button", { name: "JSON 가져오기" }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("개인 목표 행동 안내")).toBeInTheDocument();
+    });
+
+    const guidance = screen.getByLabelText("개인 목표 행동 안내");
+    expect(guidance).toHaveTextContent(/돌봄·연락: 10h · US\$0/);
+    expect(guidance).toHaveTextContent(/지역사회 활동: 15h · \$0/);
+    expect(guidance).toHaveTextContent(/여유 생활·경험: 15h · US\$800/);
+    expect(guidance).toHaveTextContent(/기회비용 주의/);
+
+    // Switch nurture mode to gift-support to verify paid cost readout, then back to contact
+    fireEvent.change(screen.getByLabelText("돌봄·연락 방식"), { target: { value: "gift-support" } });
+    expect(screen.getByLabelText("개인 목표 행동 안내")).toHaveTextContent(/돌봄·연락: 10h · US\$120/);
+    fireEvent.change(screen.getByLabelText("돌봄·연락 방식"), { target: { value: "contact" } });
+
+    const beforeRemainingMatch = /현재 여력: (\d+)h/.exec(document.body.textContent);
+    const beforeHours = Number(beforeRemainingMatch?.[1] ?? 0);
+
+    fireEvent.click(screen.getByRole("button", { name: "가까운 이 돌봄·연락" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "가까운 이 돌봄·연락" })).toBeDisabled();
+    });
+    expect(screen.getByLabelText("개인 목표 행동 안내")).toHaveTextContent(/쿨타임 2개월 남음/);
+    expect(document.body.textContent).toContain(`현재 여력: ${String(beforeHours - 10)}h`);
+
+    // Enjoy surplus experience deducts $800 from personal cash ($1,800 -> $1,000) without touching household cash ($800)
+    fireEvent.click(screen.getByRole("button", { name: "여유 시간·문화·회복 누리기" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "여유 시간·문화·회복 누리기" })).toBeDisabled();
+    });
+    expect(screen.getByLabelText("개인 목표 행동 안내")).toHaveTextContent(/쿨타임 3개월 남음/);
+    expect(document.body.textContent).toContain("US$1,000");
+    expect(document.body.textContent).toContain("US$800");
+  });
 });

@@ -33,11 +33,105 @@ body {
     "header header header"
     "alert alert alert"
     "summary action nav"
-    "summary log detail"
-    "newLife newLife newLife"
-    "save save save";
+    "summary log detail";
   align-items: start;
   gap: 16px;
+}
+
+.menuShell {
+  width: min(100% - 32px, 960px);
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: clamp(24px, 7vh, 72px) 0 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.menuHeader {
+  padding: 12px 4px 8px;
+}
+
+.menuHeader .title {
+  font-size: clamp(30px, 4vw, 42px);
+}
+
+.menuActionGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.menuCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.menuCard .sectionTitle {
+  margin: 0;
+}
+
+.menuForm {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.seedDetails {
+  width: 100%;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.seedDetails summary {
+  width: fit-content;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.seedDetails .formRow {
+  margin-top: 12px;
+}
+
+.menuSaveItem,
+.slotManageItem {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.slotManageItem {
+  flex-wrap: wrap;
+}
+
+.slotManageItem > div:first-child {
+  min-width: min(100%, 220px);
+}
+
+.confirmPanel {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface-elevated);
+}
+
+.confirmPanel .sectionTitle {
+  margin: 0;
+}
+
+.menuAlert {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
 }
 
 .summaryPanel {
@@ -75,14 +169,6 @@ body {
 .actionPanel {
   grid-area: action;
   min-width: 0;
-}
-
-.newLifePanel {
-  grid-area: newLife;
-}
-
-.savePanel {
-  grid-area: save;
 }
 
 .header {
@@ -410,9 +496,7 @@ body {
       "alert alert"
       "action nav"
       "log detail"
-      "summary summary"
-      "newLife newLife"
-      "save save";
+      "summary summary";
   }
 
   .summaryPanel .statusGrid {
@@ -434,10 +518,28 @@ body {
       "nav"
       "detail"
       "log"
-      "summary"
-      "newLife"
-      "save";
+      "summary";
     gap: 10px;
+  }
+
+  .menuActionGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .menuShell {
+    width: min(100% - 20px, 960px);
+    padding-top: 20px;
+  }
+
+  .menuSaveItem,
+  .slotManageItem {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .menuAlert {
+    align-items: flex-start;
+    flex-direction: column;
   }
 
   .explorerNav {

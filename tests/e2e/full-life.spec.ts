@@ -9,8 +9,8 @@ async function pressEnterOn(locator: Locator, page: Page): Promise<void> {
   await page.keyboard.press("Enter");
 }
 
-test.describe("Leonida Life E2E (UX-01, LANG-01, EVT-02, SAVE-01)", () => {
-  test("keyboard-only full playthrough, Korean completeness, mid-encounter reload, and replay", async ({
+test.describe("Leonida Life E2E (UX-01/02, LANG-01, EVT-02, SAVE-01/02)", () => {
+  test("keyboard-only title, save management, full playthrough, reload, and replay", async ({
     page
   }) => {
     await page.goto("/");
@@ -21,10 +21,27 @@ test.describe("Leonida Life E2E (UX-01, LANG-01, EVT-02, SAVE-01)", () => {
     expect(initialBodyText).not.toMatch(/ui\.|encounter\.|error\.|\{[a-zA-Z0-9_]+\}/);
     expect(initialBodyText).not.toMatch(/\(으\)로|을\(를\)|이\(가\)|은\(는\)/);
 
-    // Verify Tab keyboard traversal does not trap focus on initial screen
+    // UX-02: the title appears before a life is initialized; start and final confirmation are keyboard reachable.
+    const startLifeButton = page.getByRole("button", { name: "새 인생 시작" });
+    await expect(startLifeButton).toBeEnabled();
     await page.keyboard.press("Tab");
-    const firstFocusedTag = await page.evaluate(() => document.activeElement?.tagName ?? "");
-    expect(["BUTTON", "INPUT", "SELECT"]).toContain(firstFocusedTag);
+    await expect(startLifeButton).toBeFocused();
+    const seedSummary = page.locator("summary");
+    await page.keyboard.press("Tab");
+    await expect(seedSummary).toBeFocused();
+    await page.keyboard.press("Enter");
+    const seedInput = page.getByLabel("시드");
+    await page.keyboard.press("Tab");
+    await expect(seedInput).toBeFocused();
+    await seedInput.pressSequentially("leonida-001");
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(startLifeButton).toBeFocused();
+    await page.keyboard.press("Enter");
+    const confirmNewLifeButton = page.getByRole("button", { name: "확정하고 시작" });
+    await expect(confirmNewLifeButton).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: "생애 기록" })).toBeVisible();
 
     // Help toggle via keyboard Enter
     const helpBtn = page.getByRole("button", { name: "도움말" });
@@ -44,10 +61,13 @@ test.describe("Leonida Life E2E (UX-01, LANG-01, EVT-02, SAVE-01)", () => {
     const firstChoiceBtn = page.locator("button", { hasText: /^1\./ });
     await expect(firstChoiceBtn).toBeVisible();
 
-    // EVT-02: Save mid-encounter into IndexedDB via keyboard, reload, restore, and verify resolved outcome matches
+    // EVT-02 / SAVE-02: save a named slot from management, reload to the title, restore it, and compare the outcome.
+    await pressEnterOn(page.getByRole("button", { name: "타이틀" }), page);
+    await pressEnterOn(page.getByRole("button", { name: "저장 관리" }), page);
     await pressEnterOn(page.getByRole("button", { name: "현재 상태 저장" }), page);
     const slotItem = page.locator("li", { hasText: "slot-1" });
     await expect(slotItem).toBeVisible();
+    await pressEnterOn(page.getByRole("button", { name: "현재 세션으로 돌아가기" }), page);
     const encounterPromptBefore = await page
       .locator("section[aria-label='현재 상황 및 선택'] p")
       .first()
@@ -62,6 +82,7 @@ test.describe("Leonida Life E2E (UX-01, LANG-01, EVT-02, SAVE-01)", () => {
       .innerText();
 
     await page.reload();
+    await pressEnterOn(page.getByRole("button", { name: "저장 관리" }), page);
     await expect(page.locator("li", { hasText: "slot-1" })).toBeVisible();
     await pressEnterOn(page.getByRole("button", { name: "불러오기" }).first(), page);
 
@@ -80,12 +101,15 @@ test.describe("Leonida Life E2E (UX-01, LANG-01, EVT-02, SAVE-01)", () => {
     expect(restoredLastLogEntry).toBe(directLastLogEntry);
 
     // SAVE-01: Invalid JSON import via keyboard shows Korean error without removing existing slot
+    await pressEnterOn(page.getByRole("button", { name: "타이틀" }), page);
+    await pressEnterOn(page.getByRole("button", { name: "저장 관리" }), page);
     const importArea = page.getByLabel("JSON 가져오기");
     await importArea.focus();
     await importArea.fill("{corrupt");
     await pressEnterOn(page.getByRole("button", { name: "JSON 가져오기" }), page);
     await expect(page.getByRole("alert")).toContainText("올바르지 않거나");
     await expect(page.locator("li", { hasText: "slot-1" })).toBeVisible();
+    await pressEnterOn(page.getByRole("button", { name: "현재 세션으로 돌아가기" }), page);
 
     // Play through to death using keyboard only (1 + Enter and Enter on advance button)
     for (let stepIdx = 0; stepIdx < 260; stepIdx += 1) {
@@ -109,10 +133,19 @@ test.describe("Leonida Life E2E (UX-01, LANG-01, EVT-02, SAVE-01)", () => {
     expect(finalBody).not.toMatch(/ui\.|encounter\.|error\.|\{[a-zA-Z0-9_]+\}/);
     expect(finalBody).not.toMatch(/\(으\)로|을\(를\)|이\(가\)|은\(는\)/);
 
+    // SAVE-02: the ended autosave remains resumable from the title screen.
+    await pressEnterOn(page.getByRole("button", { name: "타이틀" }), page);
+    await pressEnterOn(page.getByRole("button", { name: "자동 저장 이어하기" }), page);
+    await expect(page.getByRole("heading", { name: "생애 결산" })).toBeVisible();
+
     // Replay starts a fresh 0-year life via keyboard without deleting slot-1
     await pressEnterOn(page.getByRole("button", { name: "새 생애 시작하기" }), page);
+    await pressEnterOn(page.getByRole("button", { name: "확정하고 시작" }), page);
     await expect(page.getByText("0세 0개월")).toBeVisible();
+    await pressEnterOn(page.getByRole("button", { name: "타이틀" }), page);
+    await pressEnterOn(page.getByRole("button", { name: "저장 관리" }), page);
     await expect(page.locator("li", { hasText: "slot-1" })).toBeVisible();
+    await pressEnterOn(page.getByRole("button", { name: "현재 세션으로 돌아가기" }), page);
   });
 
   test("responsive panels keep choices and log available at desktop and narrow viewports", async ({
@@ -127,6 +160,10 @@ test.describe("Leonida Life E2E (UX-01, LANG-01, EVT-02, SAVE-01)", () => {
     ]) {
       await page.setViewportSize(viewport);
       await page.goto("/");
+      const startLifeButton = page.getByRole("button", { name: "새 인생 시작" });
+      await expect(startLifeButton).toBeEnabled();
+      await pressEnterOn(startLifeButton, page);
+      await pressEnterOn(page.getByRole("button", { name: "확정하고 시작" }), page);
       await page.getByRole("button", { name: "다음 선택까지 진행" }).click();
 
       const firstChoice = page.locator("button[data-choice-idx='0']");

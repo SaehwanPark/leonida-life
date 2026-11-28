@@ -350,6 +350,65 @@ body {
   color: var(--text);
 }
 
+.lifeSummary {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.lifeSummary > .sectionTitle {
+  margin-bottom: 8px;
+}
+
+.lifeSummaryHeading:focus {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 4px;
+  border-radius: 3px;
+}
+
+.lifeSummaryPeople {
+  margin-top: 16px;
+}
+
+.lifeSummaryPeople .sectionTitle {
+  margin-bottom: 6px;
+  font-size: 15px;
+}
+
+.lifeSummaryPeopleList,
+.lifeSummaryRecordList {
+  margin: 0;
+  padding-left: 22px;
+}
+
+.lifeSummaryPeopleList li + li,
+.lifeSummaryRecordList li + li {
+  margin-top: 6px;
+}
+
+.lifeSummaryRecords {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.lifeSummaryRecords > summary {
+  width: fit-content;
+  color: var(--accent-strong);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.lifeSummaryRecords > summary:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 3px;
+}
+
+.lifeSummaryRecordList {
+  max-height: 22rem;
+  overflow-y: auto;
+}
+
 .choiceList {
   display: flex;
   flex-direction: column;

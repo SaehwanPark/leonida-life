@@ -32,6 +32,7 @@ import {
 } from "../presentation/formatters.js";
 import type { ChildhoodActivityFocus } from "../simulation/development.js";
 import { getBirthPreviewFacts } from "./birthPreview.js";
+import { getLifeSummaryRelationships } from "./lifeSummary.js";
 import {
   calculateDynamicOccupationWageCents,
   calculateMonthlyTimeBudget,
@@ -107,8 +108,10 @@ export function App({ saveStore }: AppProps) {
   const randomSeedSequenceRef = useRef(0);
   const detailTabRef = useRef<HTMLButtonElement | null>(null);
   const viewHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const lifeSummaryHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const newLifeStartButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousViewRef = useRef(view);
+  const previousPhaseKindRef = useRef(gameState.phase.kind);
   const focusNewLifeStartOnTitleRef = useRef(false);
 
   const autosaveSlot = savedSlots.find((s) => s.slotName === AUTOSAVE_SLOT_NAME);
@@ -131,16 +134,26 @@ export function App({ saveStore }: AppProps) {
   }, [refreshSlots]);
 
   useEffect(() => {
-    if (previousViewRef.current !== view) {
+    const viewChanged = previousViewRef.current !== view;
+    const deathJustOccurred =
+      gameState.phase.kind === "ended" && previousPhaseKindRef.current !== "ended";
+    const shouldFocusLifeSummary =
+      view === "game" &&
+      gameState.phase.kind === "ended" &&
+      (viewChanged || deathJustOccurred);
+    if (shouldFocusLifeSummary) {
+      lifeSummaryHeadingRef.current?.focus();
+    } else if (viewChanged) {
       if (view === "title" && focusNewLifeStartOnTitleRef.current) {
         newLifeStartButtonRef.current?.focus();
         focusNewLifeStartOnTitleRef.current = false;
       } else {
         viewHeadingRef.current?.focus();
       }
-      previousViewRef.current = view;
     }
-  }, [view]);
+    previousViewRef.current = view;
+    previousPhaseKindRef.current = gameState.phase.kind;
+  }, [gameState.phase.kind, view]);
 
   const nextRandomSeed = useCallback(() => {
     const sequence = randomSeedSequenceRef.current;
@@ -287,6 +300,20 @@ export function App({ saveStore }: AppProps) {
     setBirthPreviewState(null);
     setBirthPreviewAnnouncement("");
     setView("game");
+  };
+
+  const handleReviewCurrentEnding = () => {
+    if (gameState.phase.kind !== "ended") {
+      return;
+    }
+    setActiveTab("log");
+    setView("game");
+  };
+
+  const handleReturnToBirthPreview = () => {
+    if (birthPreviewState !== null) {
+      setView("birth-preview");
+    }
   };
 
   const handleBackFromBirthPreview = () => {
@@ -500,7 +527,8 @@ export function App({ saveStore }: AppProps) {
   const activateRestoredState = async (
     state: GameState,
     requestSequence: number,
-    persistAsAutosave: boolean
+    persistAsAutosave: boolean,
+    preserveBirthPreview = false
   ) => {
     try {
       if (persistAsAutosave) {
@@ -515,8 +543,11 @@ export function App({ saveStore }: AppProps) {
       setGameState(state);
       setHasActiveSession(true);
       setSelectedChoiceIdx(0);
-      setBirthPreviewState(null);
-      setBirthPreviewAnnouncement("");
+      setActiveTab("log");
+      if (!preserveBirthPreview) {
+        setBirthPreviewState(null);
+        setBirthPreviewAnnouncement("");
+      }
       setView("game");
       if (persistAsAutosave) {
         await refreshSlots();
@@ -532,7 +563,8 @@ export function App({ saveStore }: AppProps) {
   const applyImportedSaveResult = async (
     res: Awaited<ReturnType<SessionController["loadFromSlot"]>>,
     requestSequence: number,
-    persistAsAutosave: boolean
+    persistAsAutosave: boolean,
+    preserveBirthPreview = false
   ) => {
     if (res === undefined) {
       setErrorMessage(formatText(catalog, "error.saveNotFound"));
@@ -555,7 +587,7 @@ export function App({ saveStore }: AppProps) {
       setShowSaveRecovery(true);
       return;
     }
-    await activateRestoredState(res.state, requestSequence, persistAsAutosave);
+    await activateRestoredState(res.state, requestSequence, persistAsAutosave, preserveBirthPreview);
   };
 
   const handleLoadSlot = async (slotName: string) => {
@@ -594,6 +626,31 @@ export function App({ saveStore }: AppProps) {
         return;
       }
       await applyImportedSaveResult(res, reqSeq, false);
+    } catch {
+      setErrorMessage(formatText(catalog, "error.loadFailed"));
+      setShowSaveRecovery(true);
+    } finally {
+      setIsLoadingSave(false);
+    }
+  };
+
+  const handleReviewEndedAutosave = async () => {
+    if (isLoadingSave) {
+      return;
+    }
+    const requestSequence = ++loadSeqRef.current;
+    setIsLoadingSave(true);
+    try {
+      const result = await controller.loadAutosave();
+      if (requestSequence !== loadSeqRef.current) {
+        return;
+      }
+      if (result?.kind === "ok" && result.state.phase.kind !== "ended") {
+        setErrorMessage(formatText(catalog, "error.saveNotEnded"));
+        setShowSaveRecovery(false);
+        return;
+      }
+      await applyImportedSaveResult(result, requestSequence, false, true);
     } catch {
       setErrorMessage(formatText(catalog, "error.loadFailed"));
       setShowSaveRecovery(true);
@@ -683,6 +740,15 @@ export function App({ saveStore }: AppProps) {
 
   const birthPreviewFacts =
     birthPreviewState === null ? undefined : getBirthPreviewFacts(birthPreviewState);
+  const lifeSummaryRelationships =
+    gameState.phase.kind === "ended" ? getLifeSummaryRelationships(gameState) : [];
+  const lifeSummary = gameState.phase.kind === "ended" ? gameState.phase.summary : null;
+  const lifeSummaryMilestones =
+    lifeSummary === null ? [] : gameState.lifeLog.filter(isMilestoneEvent);
+  const lifeSummaryBirthEvent =
+    lifeSummary === null
+      ? undefined
+      : gameState.lifeLog.find((event) => event.kind === "born");
   const birthPreviewMonthlyMargin =
     birthPreviewFacts === undefined
       ? 0
@@ -828,9 +894,13 @@ export function App({ saveStore }: AppProps) {
         <section className={cx(styles.card, styles.birthPreviewCard)} aria-label={formatText(catalog, "ui.birthPreviewAcceptTitle")}>
           <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.birthPreviewAcceptTitle")}</h2>
           <p className={styles.hint}>
-            {hasActiveSession || autosaveSlot !== undefined
-              ? formatText(catalog, "ui.birthPreviewReplaceAutosave")
-              : formatText(catalog, "ui.birthPreviewFirstLife")}
+            {hasActiveSession && gameState.phase.kind === "ended"
+              ? formatText(catalog, "ui.birthPreviewEndedRecordRetention")
+              : !hasActiveSession && autosaveSlot?.ended === true
+                ? formatText(catalog, "ui.birthPreviewEndedAutosaveRetention")
+                : hasActiveSession || autosaveSlot !== undefined
+                  ? formatText(catalog, "ui.birthPreviewReplaceAutosave")
+                  : formatText(catalog, "ui.birthPreviewFirstLife")}
           </p>
           <p className={styles.hint}>{`${formatText(catalog, "ui.seedLabel")}: ${birthPreviewFacts.seed}`}</p>
           <p className={styles.statusMessage} role="status" aria-live="polite">
@@ -863,6 +933,26 @@ export function App({ saveStore }: AppProps) {
             >
               {formatText(catalog, "ui.birthPreviewBack")}
             </button>
+            {hasActiveSession && gameState.phase.kind === "ended" && (
+              <button
+                type="button"
+                className={styles.button}
+                disabled={isStartingNewLife || isLoadingSave}
+                onClick={handleReviewCurrentEnding}
+              >
+                {formatText(catalog, "ui.birthPreviewReviewEnding")}
+              </button>
+            )}
+            {!hasActiveSession && autosaveSlot?.ended === true && (
+              <button
+                type="button"
+                className={styles.button}
+                disabled={isStartingNewLife || isLoadingSave}
+                onClick={() => void handleReviewEndedAutosave()}
+              >
+                {formatText(catalog, "ui.birthPreviewReviewAutosave")}
+              </button>
+            )}
           </div>
         </section>
       </main>
@@ -933,14 +1023,30 @@ export function App({ saveStore }: AppProps) {
             <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.continueLife")}</h2>
             {hasActiveSession && (
               <div className={styles.menuSaveItem}>
-                <span>{formatText(catalog, "ui.currentSessionKept")}</span>
+                <span>
+                  {formatText(
+                    catalog,
+                    gameState.phase.kind === "ended"
+                      ? "ui.endedLifeSessionAvailable"
+                      : "ui.currentSessionKept"
+                  )}
+                </span>
                 <button
                   type="button"
                   className={cx(styles.button, styles.buttonPrimary)}
                   disabled={isStartingNewLife || isLoadingSave}
-                  onClick={handleReturnToSession}
+                  onClick={
+                    gameState.phase.kind === "ended"
+                      ? handleReviewCurrentEnding
+                      : handleReturnToSession
+                  }
                 >
-                  {formatText(catalog, "ui.returnCurrentSession")}
+                  {formatText(
+                    catalog,
+                    gameState.phase.kind === "ended"
+                      ? "ui.reviewLifeSummary"
+                      : "ui.returnCurrentSession"
+                  )}
                 </button>
               </div>
             )}
@@ -965,7 +1071,10 @@ export function App({ saveStore }: AppProps) {
                   disabled={isStartingNewLife || isLoadingSave}
                   onClick={() => void handleResumeAutosave()}
                 >
-                  {formatText(catalog, "ui.resumeAutosave")}
+                  {formatText(
+                    catalog,
+                    autosaveSlot.ended ? "ui.reviewSavedEnding" : "ui.resumeAutosave"
+                  )}
                 </button>
               </div>
             )}
@@ -1083,7 +1192,10 @@ export function App({ saveStore }: AppProps) {
               </div>
               <div className={styles.formRow}>
                 <button type="button" className={styles.button} disabled={isLoadingSave} onClick={() => void handleResumeAutosave()}>
-                  {formatText(catalog, "ui.resumeAutosave")}
+                  {formatText(
+                    catalog,
+                    autosaveSlot.ended ? "ui.reviewSavedEnding" : "ui.resumeAutosave"
+                  )}
                 </button>
                 <button type="button" className={styles.button} disabled={isLoadingSave} onClick={() => { handleExportSavedSlot(autosaveSlot); }}>
                   {formatText(catalog, "ui.exportButton")}
@@ -1229,10 +1341,12 @@ export function App({ saveStore }: AppProps) {
                 {formatRegionName(controller.world, player.regionId)}
               </span>
             </div>
-            <div className={styles.statusItem}>
-              <span className={styles.statusLabel}>{formatText(catalog, "ui.employmentLabel")}</span>
-              <span className={styles.statusValue}>{formatEmployment(catalog, player.employment)}</span>
-            </div>
+            {(gameState.phase.kind !== "ended" || gameState.phase.summary.reachedAdulthood) && (
+              <div className={styles.statusItem}>
+                <span className={styles.statusLabel}>{formatText(catalog, "ui.employmentLabel")}</span>
+                <span className={styles.statusValue}>{formatEmployment(catalog, player.employment)}</span>
+              </div>
+            )}
             <div className={styles.statusItem}>
               <span className={styles.statusLabel}>{formatText(catalog, "ui.personalCash")}</span>
               <span className={styles.statusValue}>{formatUsdCents(player.cashCents)}</span>
@@ -2119,60 +2233,158 @@ export function App({ saveStore }: AppProps) {
           </>
         )}
 
-        {gameState.phase.kind === "ended" && (
-          <>
-            <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.lifeSummaryTitle")}</h2>
+        {lifeSummary !== null && (
+          <section className={styles.lifeSummary} aria-label={formatText(catalog, "ui.lifeSummaryTitle")}>
+            <h2
+              ref={lifeSummaryHeadingRef}
+              tabIndex={-1}
+              className={cx(styles.sectionTitle, styles.lifeSummaryHeading)}
+            >
+              {formatText(catalog, "ui.lifeSummaryTitle")}
+            </h2>
             <p className={styles.encounterBody}>
-              {`${gameState.phase.summary.playerName} — ${formatAge(
+              {`${lifeSummary.playerName} — ${formatAge(
                 catalog,
-                gameState.phase.summary.ageMonthsAtDeath
-              )} (${formatText(catalog, gameState.phase.summary.causeKey)})`}
+                lifeSummary.ageMonthsAtDeath
+              )} (${formatText(catalog, lifeSummary.causeKey)})`}
             </p>
             <p className={styles.hint}>
-              {`${formatText(catalog, "ui.educationLabel")}: ${formatText(
-                catalog,
-                `education.${gameState.phase.summary.finalEducationStage}`
-              )} · ${formatText(catalog, "ui.employmentLabel")}: ${formatEmployment(
-                catalog,
-                gameState.phase.summary.finalEmployment
+              {`${formatText(catalog, "ui.lifeSummaryBornLabel")}: ${formatCalendarMonth(
+                lifeSummary.birthMonth
+              )} · ${formatText(catalog, "ui.lifeSummaryRegionLabel")}: ${formatRegionName(
+                controller.world,
+                lifeSummary.regionId
               )}`}
             </p>
+            {lifeSummaryBirthEvent !== undefined && (
+              <>
+                <p className={styles.hint}>
+                  {formatDomainEvent(
+                    lifeSummaryBirthEvent,
+                    lifeSummary.birthMonth,
+                    controller.world
+                  )}
+                </p>
+                {lifeSummaryBirthEvent.birthContext.kind === "family" && (
+                  <p className={styles.hint}>
+                    {formatText(catalog, "ui.birthPreviewFpgNote")}
+                  </p>
+                )}
+              </>
+            )}
+            {lifeSummary.reachedAdulthood ? (
+              <p className={styles.hint}>
+                {`${formatText(catalog, "ui.educationLabel")}: ${formatText(
+                  catalog,
+                  `education.${lifeSummary.finalEducationStage}`
+                )} · ${formatText(catalog, "ui.employmentLabel")}: ${formatEmployment(
+                  catalog,
+                  lifeSummary.finalEmployment
+                )}`}
+              </p>
+            ) : (
+              <p className={styles.hint}>{formatText(catalog, "ui.lifeSummaryBeforeAdulthood")}</p>
+            )}
             <p className={styles.hint}>
               {`${formatText(catalog, "ui.personalCash")}: ${formatUsdCents(
-                gameState.phase.summary.finalCashCents
+                lifeSummary.finalCashCents
               )} · ${formatText(catalog, "ui.savingsAssets")}: ${formatUsdCents(
-                gameState.phase.summary.finalSavingsAssetsCents
-              )} · ${formatText(catalog, "ui.personalArrears")}: ${formatUsdCents(
-                gameState.phase.summary.finalArrearsCents
+                lifeSummary.finalSavingsAssetsCents
+              )} · ${formatText(catalog, "ui.lifeSummaryPersonalDebtRemaining")}: ${formatUsdCents(
+                lifeSummary.finalDebtRemainingCents
               )}`}
             </p>
             <p className={styles.hint}>
-              {`${formatText(catalog, "ui.lifeSummaryGoalLabel")}: ${formatText(
-                catalog,
-                `lifeFocus.${gameState.phase.summary.finalLifeFocus ?? "balanced"}`
-              )} · ${formatText(catalog, "ui.lifeSummaryRelationshipsLabel")}: 평생 ${String(
-                gameState.phase.summary.relationshipCount
+              {`${formatText(catalog, "ui.lifeSummaryHouseholdCash")}: ${formatUsdCents(
+                lifeSummary.finalHouseholdCashCents
+              )} · ${formatText(catalog, "ui.lifeSummaryCombinedArrears")}: ${formatUsdCents(
+                lifeSummary.finalArrearsCents
+              )}`}
+            </p>
+            <p className={styles.hint}>
+              {`${formatText(catalog, "ui.lifeSummaryRelationshipsLabel")}: 평생 ${String(
+                lifeSummary.relationshipCount
               )}명 (생존 ${String(
-                gameState.phase.summary.livingRelationshipCount ??
-                  gameState.phase.summary.relationshipCount
+                lifeSummary.livingRelationshipCount ??
+                  lifeSummary.relationshipCount
               )}명 · 깊은 유대 ${String(
-                gameState.phase.summary.closeRelationshipCount ?? 0
+                lifeSummary.closeRelationshipCount ?? 0
               )}명, 고인 포함)`}
             </p>
-            {gameState.phase.summary.lifeActionCounts !== undefined && (
-              <p className={styles.hint}>
-                {`${formatText(catalog, "ui.lifeSummaryExperiencesLabel")}: 채무 조정 ${String(
-                  gameState.phase.summary.lifeActionCounts["negotiate-arrears"]
-                )}회 · 관계 돌봄 ${String(
-                  gameState.phase.summary.lifeActionCounts["nurture-relationship"]
-                )}회 · 공동체 ${String(
-                  gameState.phase.summary.lifeActionCounts["community-engagement"]
-                )}회 · 여유 경험 ${String(
-                  gameState.phase.summary.lifeActionCounts["enjoy-surplus-experience"]
-                )}회 · 주요 결정 ${String(gameState.phase.summary.resolvedEncounterCount)}건`}
-              </p>
+            <section className={styles.lifeSummaryPeople} aria-label={formatText(catalog, "ui.lifeSummaryKnownPeopleTitle")}>
+              <h3 className={styles.sectionTitle}>{formatText(catalog, "ui.lifeSummaryKnownPeopleTitle")}</h3>
+              {lifeSummaryRelationships.length === 0 ? (
+                <p className={styles.hint}>{formatText(catalog, "ui.lifeSummaryNoKnownPeople")}</p>
+              ) : (
+                <ul className={styles.lifeSummaryPeopleList}>
+                  {lifeSummaryRelationships.map((relationship) => (
+                    <li key={relationship.id}>
+                      <strong>{relationship.name}</strong>
+                      {` · ${formatText(catalog, `relationship.${relationship.kind}`)}`}
+                      {relationship.knownDeceased &&
+                        ` · ${formatText(catalog, "ui.lifeSummaryKnownDeceased")}`}
+                      {relationship.isRemoteUnobserved
+                        ? ` · ${formatText(catalog, "ui.unknownRemoteFact")}`
+                        : ` · ${formatText(catalog, "ui.lifeSummaryBondStatus", {
+                            closeness: Math.round((relationship.closeness ?? 0) * 100),
+                            trust: Math.round((relationship.trust ?? 0) * 100)
+                          })}`}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+            {lifeSummary.reachedAdulthood && (
+              <>
+                <p className={styles.hint}>
+                  {`${formatText(catalog, "ui.lifeSummaryGoalLabel")}: ${formatText(
+                    catalog,
+                    `lifeFocus.${lifeSummary.finalLifeFocus ?? "balanced"}`
+                  )}`}
+                </p>
+                {lifeSummary.lifeActionCounts !== undefined && (
+                  <p className={styles.hint}>
+                    {`${formatText(catalog, "ui.lifeSummaryExperiencesLabel")}: 채무 조정 ${String(
+                      lifeSummary.lifeActionCounts["negotiate-arrears"]
+                    )}회 · 관계 돌봄 ${String(
+                      lifeSummary.lifeActionCounts["nurture-relationship"]
+                    )}회 · 공동체 ${String(
+                      lifeSummary.lifeActionCounts["community-engagement"]
+                    )}회 · 여유 경험 ${String(
+                      lifeSummary.lifeActionCounts["enjoy-surplus-experience"]
+                    )}회 · 주요 결정 ${String(lifeSummary.resolvedEncounterCount)}건`}
+                  </p>
+                )}
+              </>
             )}
+            <details className={styles.lifeSummaryRecords}>
+              <summary>{formatText(catalog, "ui.lifeSummaryViewRecord")}</summary>
+              <p className={styles.hint}>{formatText(catalog, "ui.lifeSummaryRecordNote")}</p>
+              {lifeSummaryMilestones.length === 0 ? (
+                <p className={styles.hint}>{formatText(catalog, "ui.lifeSummaryNoMilestones")}</p>
+              ) : (
+                <ol className={styles.lifeSummaryRecordList}>
+                  {lifeSummaryMilestones.map((event, index) => (
+                    <li key={`${event.kind}-${String(event.month)}-${String(index)}`}>
+                      {formatDomainEvent(
+                        event,
+                        lifeSummary.birthMonth,
+                        controller.world
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </details>
             <div className={styles.buttonRow}>
+              {birthPreviewState !== null && (
+                <button type="button" className={styles.button} onClick={handleReturnToBirthPreview}>
+                  {formatText(catalog, "ui.lifeSummaryReturnToCandidate")}
+                </button>
+              )}
+              <button type="button" className={styles.button} onClick={handleReturnToTitle}>
+                {formatText(catalog, "ui.lifeSummaryBackToTitle")}
+              </button>
               <button
                 type="button"
                 className={cx(styles.button, styles.buttonPrimary)}
@@ -2181,7 +2393,7 @@ export function App({ saveStore }: AppProps) {
                 {formatText(catalog, "ui.replayButton")}
               </button>
             </div>
-          </>
+          </section>
         )}
       </section>
 

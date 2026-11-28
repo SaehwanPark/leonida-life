@@ -6,7 +6,7 @@ import { deriveAgeMonths, type Cents, type ChoiceId } from "../src/domain/types.
 import { SAVE_SCHEMA_VERSION } from "../src/persistence/saveEnvelope.js";
 import { sumOutstandingDebtCents } from "../src/simulation/economy.js";
 import { initialize, step, type GameState, type PlayerPolicy } from "../src/simulation/engine.js";
-import { annualToMonthlyProbability } from "../src/simulation/prng.js";
+import { annualToMonthlyProbability, createRngStreams, sampleBernoulli } from "../src/simulation/prng.js";
 
 export type SimulationPolicyName =
   | "first-choice"
@@ -107,6 +107,16 @@ export type PairedExperimentComparison = Readonly<{
   deltaMeanCredentialsAt30: number;
 }>;
 
+export type BaseMortalitySamplerReport = Readonly<{
+  sampleCount: number;
+  seedPrefix: string;
+  analyticalMonthlyLifeExpectancyYears: number;
+  meanLifespanYears: number;
+  lifespanSeYears: number;
+  survivalByAge: readonly SurvivalComparisonPoint[];
+  elapsedMs: number;
+}>;
+
 export type CalibrationReport = Readonly<{
   productVersion: string;
   engineVersion: string;
@@ -118,8 +128,11 @@ export type CalibrationReport = Readonly<{
   sampleCount: number;
   notRealWorldCausalEstimate: true;
   designNotes: readonly string[];
+  officialPublishedLifeExpectancyYears: number;
+  empiricalSingleYearLifeExpectancyYears: number;
   analyticalLifeExpectancyYears: number;
   empiricalLifeExpectancyYears: number;
+  baseMortalitySampler: BaseMortalitySamplerReport;
   policies: readonly PolicyMetrics[];
   pairedSingleFactorExperiments: readonly PairedExperimentComparison[];
   validation: Readonly<{
@@ -214,14 +227,15 @@ function computeMeanAndSe(values: readonly number[]): Readonly<{ mean: number; s
   return { mean, se: Math.sqrt(variance / n) };
 }
 
-function computeAnalyticalSurvivalMap(
+function computeAnalyticalMortalitySummary(
   world: LoadedWorld,
   ages: readonly number[]
-): Map<number, number> {
+): Readonly<{ survivalMap: Map<number, number>; monthlyExpectedYears: number }> {
   const bands = world.calibration.mortalityBaseline.bands;
   const targetMonths = new Map<number, number>(ages.map((a) => [a * 12, a]));
-  const result = new Map<number, number>();
+  const survivalMap = new Map<number, number>();
   let survival = 1.0;
+  let monthlyExpectedYears = 0;
 
   // Engine draws monthly death at ageMonths = 1..maxMonth where ageYears = floor(ageMonths / 12)
   for (let ageMonth = 1; ageMonth <= 120 * 12; ageMonth += 1) {
@@ -234,12 +248,84 @@ function computeAnalyticalSurvivalMap(
     }
     const monthlyProb = annualToMonthlyProbability(band.calibratedAnnualProb);
     survival *= 1 - monthlyProb;
+    monthlyExpectedYears += survival / 12;
     const milestoneAge = targetMonths.get(ageMonth);
     if (milestoneAge !== undefined) {
-      result.set(milestoneAge, survival);
+      survivalMap.set(milestoneAge, survival);
     }
   }
-  return result;
+  return { survivalMap, monthlyExpectedYears: roundTo(monthlyExpectedYears, 2) };
+}
+
+function runBaseMortalitySampler(
+  world: LoadedWorld,
+  count: number,
+  seedPrefix: string
+): BaseMortalitySamplerReport {
+  const startMs = performance.now();
+  const bands = world.calibration.mortalityBaseline.bands;
+  const { survivalMap, monthlyExpectedYears } = computeAnalyticalMortalitySummary(
+    world,
+    SURVIVAL_CHECK_AGES
+  );
+  const aliveCounts = new Map<number, number>(SURVIVAL_CHECK_AGES.map((a) => [a, 0]));
+  const lifespans: number[] = [];
+
+  for (let i = 0; i < count; i += 1) {
+    const seed = `${seedPrefix}-base-${String(i).padStart(4, "0")}`;
+    let healthRng = createRngStreams(seed).health;
+    let deathMonth = 120 * 12;
+    for (let ageMonth = 1; ageMonth <= 120 * 12; ageMonth += 1) {
+      const ageYears = Math.floor(ageMonth / 12);
+      const band =
+        bands.find((b) => ageYears >= b.minAgeYears && ageYears <= b.maxAgeYearsInclusive) ??
+        bands[bands.length - 1];
+      if (band === undefined) {
+        throw new Error("Calibration mortality baseline has no bands");
+      }
+      const roll = sampleBernoulli(healthRng, annualToMonthlyProbability(band.calibratedAnnualProb));
+      healthRng = roll.next;
+      if (roll.value) {
+        deathMonth = ageMonth;
+        break;
+      }
+    }
+    lifespans.push(deathMonth / 12);
+    for (const checkAge of SURVIVAL_CHECK_AGES) {
+      if (deathMonth > checkAge * 12) {
+        aliveCounts.set(checkAge, (aliveCounts.get(checkAge) ?? 0) + 1);
+      }
+    }
+  }
+
+  const denom = Math.max(1, count);
+  const stats = computeMeanAndSe(lifespans);
+  const survivalByAge: SurvivalComparisonPoint[] = SURVIVAL_CHECK_AGES.map((ageYears) => {
+    const aliveCount = aliveCounts.get(ageYears) ?? 0;
+    const observedRate = aliveCount / denom;
+    const analyticalRate = survivalMap.get(ageYears) ?? 0;
+    const standardError = Math.sqrt((analyticalRate * (1 - analyticalRate)) / denom);
+    const zScore = standardError > 0 ? (observedRate - analyticalRate) / standardError : 0;
+    return {
+      ageYears,
+      aliveCount,
+      denominatorCount: count,
+      observedRate: roundTo(observedRate, 4),
+      analyticalRate: roundTo(analyticalRate, 4),
+      standardError: roundTo(standardError, 4),
+      zScore: roundTo(zScore, 2)
+    };
+  });
+
+  return {
+    sampleCount: count,
+    seedPrefix,
+    analyticalMonthlyLifeExpectancyYears: monthlyExpectedYears,
+    meanLifespanYears: roundTo(stats.mean, 2),
+    lifespanSeYears: roundTo(stats.se, 2),
+    survivalByAge,
+    elapsedMs: roundTo(performance.now() - startMs, 1)
+  };
 }
 
 function policyConfig(name: SimulationPolicyName): PlayerPolicy {
@@ -315,7 +401,10 @@ function runCohortWithSpec(
   seedPrefix: string
 ): PolicyMetrics {
   const startMs = performance.now();
-  const analyticalSurvival = computeAnalyticalSurvivalMap(world, SURVIVAL_CHECK_AGES);
+  const { survivalMap: analyticalSurvival } = computeAnalyticalMortalitySummary(
+    world,
+    SURVIVAL_CHECK_AGES
+  );
   let ineligibleFamilyStarts = 0;
   let fosterCareStarts = 0;
   let earlyDeathsBefore18 = 0;
@@ -693,6 +782,7 @@ export function generateCalibrationReport(
   ];
   const policies = policyNames.map((p) => runPolicyCohort(world, p, sampleCount, seedPrefix));
   const baseline = policies[0];
+  const baseMortalitySampler = runBaseMortalitySampler(world, sampleCount, seedPrefix);
   const targets = world.calibration.validationTargets;
 
   const pairedSeedPrefix = `${seedPrefix}-paired`;
@@ -747,27 +837,25 @@ export function generateCalibrationReport(
     trainingExp
   ];
 
-  // 1. Mathematical & Implementation Verification Checks
+  // 1. Mathematical & Base Mortality Sampler Verification Checks (pure hazard sampler without health-strain effects)
   const implementationChecks: ValidationCheck[] = [];
-  if (baseline !== undefined) {
-    const diffYears = Math.abs(
-      baseline.meanLifespanYears - world.calibration.mortalityBaseline.analyticalLifeExpectancyYears
-    );
-    const tol = Math.max(targets.lifeExpectancyToleranceYears, 3 * baseline.lifespanSeYears + 0.5);
+  const baseDiffYears = Math.abs(
+    baseMortalitySampler.meanLifespanYears -
+      baseMortalitySampler.analyticalMonthlyLifeExpectancyYears
+  );
+  const baseTol = Math.max(2.5, 3 * baseMortalitySampler.lifespanSeYears + 0.5);
+  implementationChecks.push({
+    name: "base-sampler-lifespan-matches-analytical",
+    passed: baseDiffYears <= baseTol,
+    detail: `baseSampler=${String(baseMortalitySampler.meanLifespanYears)}y (SE=${String(baseMortalitySampler.lifespanSeYears)}y) vs monthlyAnalytical=${String(baseMortalitySampler.analyticalMonthlyLifeExpectancyYears)}y`
+  });
+  for (const point of baseMortalitySampler.survivalByAge) {
+    const maxDiff = 3.5 * point.standardError + 1 / Math.max(1, sampleCount);
     implementationChecks.push({
-      name: "mc-lifespan-matches-analytical",
-      passed: diffYears <= tol,
-      detail: `observed=${String(baseline.meanLifespanYears)}y (SE=${String(baseline.lifespanSeYears)}y) vs analytical=${String(world.calibration.mortalityBaseline.analyticalLifeExpectancyYears)}y`
+      name: `base-sampler-survival-at-${String(point.ageYears)}`,
+      passed: Math.abs(point.observedRate - point.analyticalRate) <= maxDiff,
+      detail: `age=${String(point.ageYears)} alive=${String(point.aliveCount)}/${String(point.denominatorCount)} obs=${String(point.observedRate)} analytical=${String(point.analyticalRate)} z=${String(point.zScore)}`
     });
-    for (const point of baseline.survivalByAge) {
-      const margin = Math.max(3.5, Math.abs(point.zScore) <= 3.5 ? 3.5 : 0);
-      const maxDiff = 3.5 * point.standardError + 1 / Math.max(1, sampleCount);
-      implementationChecks.push({
-        name: `survival-at-${String(point.ageYears)}-matches-analytical`,
-        passed: Math.abs(point.observedRate - point.analyticalRate) <= maxDiff && margin > 0,
-        detail: `age=${String(point.ageYears)} alive=${String(point.aliveCount)}/${String(point.denominatorCount)} obs=${String(point.observedRate)} analytical=${String(point.analyticalRate)} z=${String(point.zScore)}`
-      });
-    }
   }
 
   // 2. Starting Eligibility & Empirical Distribution Checks
@@ -790,8 +878,23 @@ export function generateCalibrationReport(
     });
   }
 
-  // 3. Single-Factor Game Model Checks
+  // 3. Full Game Model Checks (includes health-strain/illness multipliers, economy, and single-factor policy sensitivity)
+  const baselineAge18Survival =
+    baseline?.survivalByAge.find((s) => s.ageYears === 18)?.observedRate ?? 0;
+  const fullGameHealthDeltaYears =
+    baseline !== undefined
+      ? roundTo(baseline.meanLifespanYears - baseMortalitySampler.meanLifespanYears, 2)
+      : 0;
   const gameModelChecks: ValidationCheck[] = [
+    {
+      name: "full-game-baseline-survival-range",
+      passed:
+        baseline !== undefined &&
+        baselineAge18Survival >= 0.94 &&
+        baseline.meanLifespanYears >= 60 &&
+        baseline.meanLifespanYears <= 82,
+      detail: `fullGameMean=${String(baseline?.meanLifespanYears ?? 0)}y, age18=${String(baselineAge18Survival)}, healthHazardDelta=${String(fullGameHealthDeltaYears)}y vs baseSampler`
+    },
     {
       name: "paired-activity-skill-divergence",
       passed: activityExp.deltaLiteracy > 0 && activityExp.deltaMechanics < 0,
@@ -833,13 +936,19 @@ export function generateCalibrationReport(
     sampleCount,
     notRealWorldCausalEstimate: true,
     designNotes: [
-      "Implementation checks verify Monte Carlo survival against analytical hazard curves derived from port-gellhorn bands; mortality is calibrated as a fictionalized gap (~73.13y) below CDC US 2010 empirical life expectancy (~76.08y).",
+      "Implementation checks verify the pure PCG32 monthly mortality sampler (`baseMortalitySampler`, without game health-strain multipliers) directly against the monthly analytical hazard curve from designed GAME_BANDS (~73.13y annual / ~72.62y monthly discrete vs official CDC US 2010 Table 1 e0 = 78.7y, exact 78.66y, 7-band discrete cap-100 = 76.7y).",
+      "Full game cohorts (`policies`) include health strain, acute illness mortality multipliers, economy, and encounters, kept separate from base-hazard sampler verification.",
       "Eligibility checks verify 2008 HHS FPG birth eligibility on actual generated household sizes and incomes, plus out-of-home care share.",
       "Paired single-factor comparisons vary one policy axis on shared seeds; composite policies and paired deltas reflect internal game mechanics, not real-world causal treatment effects."
     ],
+    officialPublishedLifeExpectancyYears:
+      world.calibration.mortalityBaseline.officialPublishedLifeExpectancyYears,
+    empiricalSingleYearLifeExpectancyYears:
+      world.calibration.mortalityBaseline.empiricalSingleYearLifeExpectancyYears,
     analyticalLifeExpectancyYears:
       world.calibration.mortalityBaseline.analyticalLifeExpectancyYears,
     empiricalLifeExpectancyYears: world.calibration.mortalityBaseline.empiricalLifeExpectancyYears,
+    baseMortalitySampler,
     policies,
     pairedSingleFactorExperiments,
     validation: {

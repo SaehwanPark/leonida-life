@@ -1,7 +1,7 @@
 {
-  "calibrationVersion": "0.6.4-a4",
-  "sourceManifestSha256": "f4f6dff93e2c44ef87a6f1a323176ba263c042d1cd97cda3b44757bcecd3a0f2",
-  "mortalitySourceSha256": "73f5cc421cff35f5a9006e51497a953adc505737d9a6d55da27aef1ab7f7bb70",
+  "calibrationVersion": "0.6.5-f1",
+  "sourceManifestSha256": "45e5f9749e08b35e195f7a7a0e7ba2f337a34259d284c8a2c2961253fb805ac9",
+  "mortalitySourceSha256": "7d7962a6ee0c34c191fd99f8e1a762de2f7e41e84cf999375f99e56cb483e2b2",
   "fpgGuidelines": {
     "year": 2008,
     "baseCents": 1040000,
@@ -52,54 +52,57 @@
   },
   "mortalityBaseline": {
     "classification": "empirical",
-    "empiricalLifeExpectancyYears": 76.08,
+    "gameCalibrationClassification": "designed",
+    "officialPublishedLifeExpectancyYears": 78.7,
+    "empiricalSingleYearLifeExpectancyYears": 78.66,
+    "empiricalLifeExpectancyYears": 76.7,
     "analyticalLifeExpectancyYears": 73.13,
     "bands": [
       {
         "minAgeYears": 0,
         "maxAgeYearsInclusive": 0,
-        "empiricalAnnualProb": 0.00615,
-        "leonidaAdjustment": -0.00015,
+        "empiricalAnnualProb": 0.00612,
+        "leonidaAdjustment": -0.00012,
         "calibratedAnnualProb": 0.006,
         "causeKey": "death.cause.infant"
       },
       {
         "minAgeYears": 1,
         "maxAgeYearsInclusive": 17,
-        "empiricalAnnualProb": 0.00023,
-        "leonidaAdjustment": 0.00027,
+        "empiricalAnnualProb": 0.00021,
+        "leonidaAdjustment": 0.00029,
         "calibratedAnnualProb": 0.0005,
         "causeKey": "death.cause.accident"
       },
       {
         "minAgeYears": 18,
         "maxAgeYearsInclusive": 44,
-        "empiricalAnnualProb": 0.00123,
-        "leonidaAdjustment": 0.00077,
+        "empiricalAnnualProb": 0.00122,
+        "leonidaAdjustment": 0.00078,
         "calibratedAnnualProb": 0.002,
         "causeKey": "death.cause.illness"
       },
       {
         "minAgeYears": 45,
         "maxAgeYearsInclusive": 64,
-        "empiricalAnnualProb": 0.00711,
-        "leonidaAdjustment": 0.00089,
+        "empiricalAnnualProb": 0.00636,
+        "leonidaAdjustment": 0.00164,
         "calibratedAnnualProb": 0.008,
         "causeKey": "death.cause.chronic"
       },
       {
         "minAgeYears": 65,
         "maxAgeYearsInclusive": 84,
-        "empiricalAnnualProb": 0.03742,
-        "leonidaAdjustment": 0.00758,
+        "empiricalAnnualProb": 0.03484,
+        "leonidaAdjustment": 0.01016,
         "calibratedAnnualProb": 0.045,
         "causeKey": "death.cause.aging"
       },
       {
         "minAgeYears": 85,
         "maxAgeYearsInclusive": 99,
-        "empiricalAnnualProb": 0.17084,
-        "leonidaAdjustment": 0.04916,
+        "empiricalAnnualProb": 0.18391,
+        "leonidaAdjustment": 0.03609,
         "calibratedAnnualProb": 0.22,
         "causeKey": "death.cause.aging"
       },

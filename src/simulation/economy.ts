@@ -212,6 +212,15 @@ export function getHousingMonthlyRentCents(
   return asCents(Math.round(baseAdultCostCents * rentFraction));
 }
 
+export function calculateSingleAdultBaselineCostCents(
+  tier: HousingTier,
+  baseAdultCostCents: number
+): Cents {
+  const rentCost = getHousingMonthlyRentCents(tier, baseAdultCostCents) as number;
+  const nonRentCost = Math.max(10000, Math.round(baseAdultCostCents * 0.45));
+  return asCents(rentCost + nonRentCost);
+}
+
 export function calculateSavingsYieldCents(savingsAssetsCents: Cents): Cents {
   if ((savingsAssetsCents as number) <= 0) {
     return asCents(0);

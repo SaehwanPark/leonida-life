@@ -2,6 +2,10 @@
 
 완료된 제품 변경을 최신 버전부터 기록한다. 버전 증가 및 기록 기준은 [버전 관리 정책](docs/VERSIONING.md)을 따른다.
 
+## 0.9.10 - 2026-11-28
+- 인카운터 모듈 분리 및 확률·가중치·상한 진단 추가: `src/simulation/encounters.ts`로 평가·예약·결과 전이를 추출하고, 명목 확률·조건부 가중치·월간 상한(`0.38`)·주변 발생 확률·콘텐츠 확장 희석 진단(`computeEncounterPoolProfile`, `compareEncounterPoolExpansion`)과 예약 전용(`scheduledOnly`) 구분을 도입(엔진 `0.5.8`, 제품 `0.9.10`).
+- 예약 참여자 구속·선행 맥락·동일 월 공정 경합 구현: 후속 사건에 `participantId`·`sourceEncounterId`·`sourceChoiceId`·`participantPolicy`(`strict`/`rebind`)를 연결해 사망·관계 변화 시 명시적으로 취소하고, 이동·쿨다운·구금 중에는 연기하며, 동일 월 복수 예약을 사전순 편향 없이 공정 추첨으로 처리.
+
 ## 0.9.9 - 2026-11-28
 - 고용 자격 단일화 및 성인 경력 선택 추가: `checkEmploymentEligibility`·`selectEligibleOccupations`·직접 구직(`seek-adult-employment`)·인카운터(`grantEmployment`)의 고교 졸업(`graduated`/`cred.ged`), 자격증, 기술, 전과, 지역·정원 검증을 일원화하고 UI에서 지원 직종 선택(`지원 직종`)을 지원(엔진 `0.5.7`, 제품 `0.9.9`).
 - 시간 예산·멘토·완납 채무불이행 규칙 보완: 비고용 자영업자의 시간 초과 시 사업 가동률(`businessCapacityFactor`) 저하를 반영하고, `requiredMentor` 인카운터에 생존·활성·동일 지역 멘토 요건을 적용하며, 완납된 `defaulted` 부채가 부채 잔액 합계에서는 0으로 계산되되 불이행 이력을 유지하도록 정비.

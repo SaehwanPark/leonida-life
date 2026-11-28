@@ -182,6 +182,24 @@ export const REQUIRED_UI_KEYS = [
   "ui.policyLabel",
   "ui.activityFocusLabel",
   "ui.careerFocusLabel",
+  "ui.lifeFocusLabel",
+  "ui.negotiateArrears",
+  "ui.nurtureRelationship",
+  "ui.communityEngagement",
+  "ui.enjoySurplusExperience",
+  "lifeFocus.balanced",
+  "lifeFocus.family-care",
+  "lifeFocus.career-craft",
+  "lifeFocus.community-roots",
+  "lifeFocus.personal-freedom",
+  "policy.changed.withGoal.log",
+  "lifeAction.negotiateArrears.installment",
+  "lifeAction.negotiateArrears.hardship",
+  "lifeAction.nurtureRelationship.supportive",
+  "lifeAction.nurtureRelationship.time",
+  "lifeAction.communityEngagement",
+  "lifeAction.enjoySurplusExperience",
+  "lifeAction.enjoySurplusExperience.withCompanion",
   "ui.lifeLogTitle",
   "ui.logFilterAll",
   "ui.logFilterMilestones",
@@ -232,7 +250,12 @@ export const REQUIRED_UI_KEYS = [
   "error.commandRejected.incarcerated",
   "error.commandRejected.retired",
   "error.commandRejected.jobSearchLimitReached",
-  "error.commandRejected.ineligibleOccupation"
+  "error.commandRejected.ineligibleOccupation",
+  "error.commandRejected.insufficientTime",
+  "error.commandRejected.noLivingRelationship",
+  "error.commandRejected.actionCooldown",
+  "error.commandRejected.insufficientSurplus",
+  "error.commandRejected.invalidTarget"
 ] as const;
 
 export function validateWorldAndCatalog(

@@ -2,6 +2,10 @@
 
 완료된 제품 변경을 최신 버전부터 기록한다. 버전 증가 및 기록 기준은 [버전 관리 정책](docs/VERSIONING.md)을 따른다.
 
+## 0.9.13 - 2026-11-28
+- 개인 생애 방향(`lifeFocus`) 및 분기별 비금전적 성장·관계·회복 전이 도입 (#37-1): `balanced` / `family-care` / `career-craft` / `community-roots` / `personal-freedom` 선택에 따라 보편적 성공 점수나 메인 퀘스트 없이 가족·공동체 관계 유대, 직무 기술·실용 역량, 창의·체력·만성 피로 회복이 서로 다르게 축적되도록 확장(엔진 `0.5.10`, 제품 `0.9.13`).
+- 빈곤 위기 조정 및 여유 자산·관계 직접 행동 추가: 성인 직접 행동 `negotiate-arrears`(저금리 분할 상환 또는 곤란 감면), `nurture-relationship`(여건에 따라 무비용 시간 교류 또는 비동거 가족·지인 실질 지원), `community-engagement`(지속적 지역 이웃 형성·공동체 유대), `enjoy-surplus-experience`(여유 자금과 시간을 활용한 회복·경험)를 추가하고, `LifeSummary`와 세이브 스키마 6(이전 `0.5.0`~`0.5.9` 호환)을 동기화.
+
 ## 0.9.12 - 2026-11-28
 - 장기 경제 밸런싱 및 코호트 심층 분포 추적 (#36-2): `SPECIFICATION.md` 5장의 추상화된 세금(`calculateMonthlyIncomeTaxCents`: 근로/사업소득 급여세 7.65% 및 월 $1,100 공제 초과 누진 소득세)과 2008 불변 달러 기준 저축 수익률 상한(월 0.2%, 최대 $600/월)을 도입해 무세금 무한 복리 누적과 과도한 순자산 편차를 완화(엔진 `0.5.9`, 제품 `0.9.12`).
 - 보정·플레이테스트 분포 보고 확장: 18/30/50/65세 부채·미납·가구원 수·주거 계층·건강·학력/직업 분포를 `tools/calibrate.ts`에 추가하고, 능동 정책(`frugal-first`, `study-focused`, `workshop-focused`)과 `tools/playtest.ts`에서 복지 신청·미납 상환·주거 상향 이동을 반영해 `sim-report.json`을 재생성.

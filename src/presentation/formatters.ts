@@ -1,7 +1,7 @@
 import type { LoadedWorld } from "../content/worldLoader.js";
 import type { CarePlacement, EmploymentStatus } from "../domain/character.js";
 import type { DomainEvent } from "../domain/events.js";
-import { fromMonthIndex, type Cents, type MonthIndex } from "../domain/types.js";
+import { asCents, fromMonthIndex, type Cents, type MonthIndex } from "../domain/types.js";
 import type { CommandError } from "../simulation/engine.js";
 
 const USD_FORMATTER = new Intl.NumberFormat("ko-KR", {
@@ -30,7 +30,7 @@ export function hasFinalConsonant(text: string): boolean {
 
 export function selectParticle(
   text: string,
-  pair: "이/가" | "을/를" | "은/는" | "으로/로"
+  pair: "이/가" | "을/를" | "은/는" | "으로/로" | "와/과"
 ): string {
   const batchim = hasFinalConsonant(text);
   switch (pair) {
@@ -40,6 +40,8 @@ export function selectParticle(
       return batchim ? "을" : "를";
     case "은/는":
       return batchim ? "은" : "는";
+    case "와/과":
+      return batchim ? "과" : "와";
     case "으로/로": {
       const code = text.trim().charCodeAt(text.trim().length - 1);
       const jong = code >= 0xac00 && code <= 0xd7a3 ? (code - 0xac00) % 28 : 0;
@@ -312,11 +314,34 @@ export function formatDomainEvent(
       const savings = formatText(world.catalog, `policy.${event.savingsFocus}`);
       const activity = formatText(world.catalog, `activity.${event.activityFocus}`);
       const career = formatText(world.catalog, `career.${event.careerFocus}`);
+      if (event.lifeFocus !== undefined) {
+        const lifeFocus = formatText(world.catalog, `lifeFocus.${event.lifeFocus}`);
+        return `[${dateLabel}] ${formatText(world.catalog, "policy.changed.withGoal.log", {
+          savings,
+          activity,
+          career,
+          lifeFocus,
+          particle: selectParticle(lifeFocus, "으로/로")
+        })}`;
+      }
       return `[${dateLabel}] ${formatText(world.catalog, "policy.changed.log", {
         savings,
         activity,
         career,
         particle: selectParticle(career, "으로/로")
+      })}`;
+    }
+    case "life-action-taken": {
+      const cashAmount = formatUsdCents(asCents(Math.abs(event.cashDeltaCents)));
+      const reliefCents = event.arrearsReliefCents ?? asCents(0);
+      const relief = formatUsdCents(reliefCents);
+      const targetName = event.targetName ?? "";
+      return `[${dateLabel}] ${formatText(world.catalog, event.summaryKey, {
+        cash: cashAmount,
+        relief,
+        reliefParticle: selectParticle(relief, "을/를"),
+        targetName,
+        targetParticle: targetName.length > 0 ? selectParticle(targetName, "와/과") : ""
       })}`;
     }
     case "died": {
@@ -393,6 +418,16 @@ export function formatCommandError(catalog: KoreanCatalog, reason: CommandError)
       return formatText(catalog, "error.commandRejected.jobSearchLimitReached");
     case "ineligible-occupation":
       return formatText(catalog, "error.commandRejected.ineligibleOccupation");
+    case "insufficient-time":
+      return formatText(catalog, "error.commandRejected.insufficientTime");
+    case "no-living-relationship":
+      return formatText(catalog, "error.commandRejected.noLivingRelationship");
+    case "action-cooldown":
+      return formatText(catalog, "error.commandRejected.actionCooldown");
+    case "insufficient-surplus":
+      return formatText(catalog, "error.commandRejected.insufficientSurplus");
+    case "invalid-target":
+      return formatText(catalog, "error.commandRejected.invalidTarget");
   }
 }
 
@@ -431,6 +466,7 @@ export function isMilestoneEvent(ev: DomainEvent): boolean {
     case "relationship-updated":
     case "health-changed":
     case "education-changed":
+    case "life-action-taken":
       return true;
   }
 }

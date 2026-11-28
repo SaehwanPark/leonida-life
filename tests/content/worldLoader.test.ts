@@ -71,7 +71,11 @@ describe("World pack & Korean localization validation (LANG-01)", () => {
       { kind: "legal-outcome", month: m, incarceratedMonths: 4, recordAdded: true },
       { kind: "encounter-presented", month: m, encounterId: asEncounterId("pg.toddler.curiosity"), instanceId: asEncounterInstanceId("enc-1"), narrativeKey: "encounter.pg.toddler.curiosity.body" },
       { kind: "choice-resolved", month: m, encounterId: asEncounterId("pg.toddler.curiosity"), instanceId: asEncounterInstanceId("enc-1"), choiceId: asChoiceId("explore-yard"), outcomeKey: "encounter.pg.toddler.curiosity.outcome.curious-steps", cashDeltaCents: asCents(0) },
-      { kind: "policy-changed", month: m, savingsFocus: "frugal", activityFocus: "study", careerFocus: "auto-job-search" },
+      { kind: "policy-changed", month: m, savingsFocus: "frugal", activityFocus: "study", careerFocus: "auto-job-search", lifeFocus: "family-care" },
+      { kind: "life-action-taken", month: m, actionKind: "negotiate-arrears", cashDeltaCents: asCents(0), arrearsReliefCents: asCents(45000), summaryKey: "lifeAction.negotiateArrears.installment" },
+      { kind: "life-action-taken", month: m, actionKind: "nurture-relationship", targetId: asCharacterId("char-partner-1"), targetName: "마르코 로페즈", cashDeltaCents: asCents(-12000), summaryKey: "lifeAction.nurtureRelationship.supportive" },
+      { kind: "life-action-taken", month: m, actionKind: "community-engagement", targetId: asCharacterId("char-neighbor-1"), targetName: "다니엘 카터", cashDeltaCents: asCents(0), summaryKey: "lifeAction.communityEngagement" },
+      { kind: "life-action-taken", month: m, actionKind: "enjoy-surplus-experience", targetId: asCharacterId("char-partner-1"), targetName: "마르코 로페즈", cashDeltaCents: asCents(-80000), summaryKey: "lifeAction.enjoySurplusExperience.withCompanion" },
       { kind: "died", month: m, ageMonths: 800, causeKey: "death.cause.aging" },
       { kind: "npc-died", month: m, characterId: asCharacterId("char-guardian-1"), name: "엘레나 고메즈", causeKey: "death.cause.chronic" },
       { kind: "relationship-updated", month: m, targetId: asCharacterId("char-partner-1"), targetName: "마르코 로페즈", relationshipKind: "spouse" },
@@ -89,7 +93,9 @@ describe("World pack & Korean localization validation (LANG-01)", () => {
       "invalid-advance-months", "forbidden-for-age", "insufficient-cash",
       "insufficient-savings", "no-arrears", "already-employed",
       "loan-limit-reached", "max-housing-reached", "min-housing-reached",
-      "invalid-route", "incarcerated", "retired", "job-search-limit-reached"
+      "invalid-route", "incarcerated", "retired", "job-search-limit-reached",
+      "ineligible-occupation", "insufficient-time", "no-living-relationship",
+      "action-cooldown", "insufficient-surplus", "invalid-target"
     ];
     for (const err of errors) {
       const msg = formatCommandError(world.catalog, err);

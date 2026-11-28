@@ -40,7 +40,7 @@ const LEGACY_ENGINE_VERSION_BY_SCHEMA = new Map<number, string>([
 ]);
 const LEGACY_SCHEMA5_ENGINE_VERSION = "0.4.0";
 const COMPATIBLE_PRIOR_ENGINE_VERSIONS_BY_SCHEMA = new Map<number, ReadonlySet<string>>([
-  [6, new Set(["0.5.0", "0.5.1", "0.5.2", "0.5.3", "0.5.4", "0.5.5", "0.5.6", "0.5.7", "0.5.8"])]
+  [6, new Set(["0.5.0", "0.5.1", "0.5.2", "0.5.3", "0.5.4", "0.5.5", "0.5.6", "0.5.7", "0.5.8", "0.5.9"])]
 ]);
 
 const SerializedPcg32Schema = z.object({
@@ -288,6 +288,19 @@ const ActivityFocusSchema = z.enum([
 
 const SavingsFocusSchema = z.enum(["balanced", "frugal", "invest-savings"]);
 const CareerFocusSchema = z.enum(["steady", "auto-job-search", "prioritize-training"]);
+const LifeFocusSchema = z.enum([
+  "balanced",
+  "family-care",
+  "career-craft",
+  "community-roots",
+  "personal-freedom"
+]);
+const LifeActionKindSchema = z.enum([
+  "negotiate-arrears",
+  "nurture-relationship",
+  "community-engagement",
+  "enjoy-surplus-experience"
+]);
 
 const DomainEventSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -467,7 +480,18 @@ const DomainEventSchema = z.discriminatedUnion("kind", [
     month: z.number().int().nonnegative(),
     savingsFocus: SavingsFocusSchema,
     activityFocus: ActivityFocusSchema.default("balanced"),
-    careerFocus: CareerFocusSchema.default("steady")
+    careerFocus: CareerFocusSchema.default("steady"),
+    lifeFocus: LifeFocusSchema.optional()
+  }),
+  z.object({
+    kind: z.literal("life-action-taken"),
+    month: z.number().int().nonnegative(),
+    actionKind: LifeActionKindSchema,
+    targetId: z.string().min(1).optional(),
+    targetName: z.string().min(1).optional(),
+    cashDeltaCents: z.number().int(),
+    arrearsReliefCents: z.number().int().optional(),
+    summaryKey: z.string().min(1)
   }),
   z.object({
     kind: z.literal("died"),
@@ -550,6 +574,16 @@ const LifeSummarySchema = z.object({
   legalRecordCount: z.number().int().nonnegative().default(0),
   relationshipCount: z.number().int().nonnegative().default(0),
   resolvedEncounterCount: z.number().int().nonnegative(),
+  finalLifeFocus: LifeFocusSchema.optional(),
+  closeRelationshipCount: z.number().int().nonnegative().optional(),
+  lifeActionCounts: z
+    .object({
+      "negotiate-arrears": z.number().int().nonnegative().default(0),
+      "nurture-relationship": z.number().int().nonnegative().default(0),
+      "community-engagement": z.number().int().nonnegative().default(0),
+      "enjoy-surplus-experience": z.number().int().nonnegative().default(0)
+    })
+    .optional(),
   notableChoices: z.array(NotableChoiceSchema)
 });
 
@@ -608,7 +642,8 @@ export const SaveEnvelopeSchema = z.object({
     policy: z.object({
       savingsFocus: SavingsFocusSchema,
       activityFocus: ActivityFocusSchema.default("balanced"),
-      careerFocus: CareerFocusSchema.default("steady")
+      careerFocus: CareerFocusSchema.default("steady"),
+      lifeFocus: LifeFocusSchema.default("balanced")
     }),
     playerId: z.string().min(1),
     characters: z.record(z.string(), CharacterSchema),
@@ -956,7 +991,21 @@ function toDomainEvent(raw: z.infer<typeof DomainEventSchema>): DomainEvent {
         month: asMonthIndex(raw.month),
         savingsFocus: raw.savingsFocus,
         activityFocus: raw.activityFocus,
-        careerFocus: raw.careerFocus
+        careerFocus: raw.careerFocus,
+        ...(raw.lifeFocus !== undefined ? { lifeFocus: raw.lifeFocus } : {})
+      };
+    case "life-action-taken":
+      return {
+        kind: "life-action-taken",
+        month: asMonthIndex(raw.month),
+        actionKind: raw.actionKind,
+        ...(raw.targetId !== undefined ? { targetId: asCharacterId(raw.targetId) } : {}),
+        ...(raw.targetName !== undefined ? { targetName: raw.targetName } : {}),
+        cashDeltaCents: asCents(raw.cashDeltaCents),
+        ...(raw.arrearsReliefCents !== undefined
+          ? { arrearsReliefCents: asCents(raw.arrearsReliefCents) }
+          : {}),
+        summaryKey: raw.summaryKey
       };
     case "died":
       return {
@@ -1087,7 +1136,10 @@ export function createSaveEnvelope(
       seed: state.seed,
       currentMonth: state.currentMonth,
       phase: serializePhase(state.phase),
-      policy: state.policy,
+      policy: {
+        ...state.policy,
+        lifeFocus: state.policy.lifeFocus ?? "balanced"
+      },
       playerId: state.playerId,
       characters,
       households,
@@ -1502,6 +1554,11 @@ export function restoreGameStateFromEnvelope(
         legalRecordCount: s.legalRecordCount,
         relationshipCount: s.relationshipCount,
         resolvedEncounterCount: s.resolvedEncounterCount,
+        ...(s.finalLifeFocus !== undefined ? { finalLifeFocus: s.finalLifeFocus } : {}),
+        ...(s.closeRelationshipCount !== undefined
+          ? { closeRelationshipCount: s.closeRelationshipCount }
+          : {}),
+        ...(s.lifeActionCounts !== undefined ? { lifeActionCounts: s.lifeActionCounts } : {}),
         notableChoices: s.notableChoices.map((c) => ({
           month: asMonthIndex(c.month),
           encounterId: asEncounterId(c.encounterId),

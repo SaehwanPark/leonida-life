@@ -15,4 +15,8 @@
 
 ## 열린 기록
 
+- 없음
+
+## 완료 기록
+
 - [npm audit의 기존 Zod/Vitest 권고](2026-11-28-existing-npm-audit-advisories.md)

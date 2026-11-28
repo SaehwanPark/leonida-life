@@ -1,5 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/server";
-import * as z from "zod4";
+import * as z from "zod";
 import packageMetadata from "../package.json" with { type: "json" };
 import { loadDefaultWorld, type LoadedWorld } from "../src/content/worldLoader.js";
 import {

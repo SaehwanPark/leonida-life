@@ -3,11 +3,22 @@ import koCatalogJson from "../../world/leonida/ko-KR.json" with { type: "json" }
 import worldPackJson from "../../world/leonida/world-pack.json" with { type: "json" };
 import { validateWorldAndCatalog, type LoadedWorld } from "../../src/content/worldLoader.js";
 import { asCents, asCharacterId } from "../../src/domain/types.js";
+import { exportSaveJson, importSaveJson } from "../../src/persistence/saveEnvelope.js";
+import { formatText } from "../../src/presentation/formatters.js";
 import { calculateMonthlyTimeBudget } from "../../src/simulation/economy.js";
-import { initialize, step, type GameState } from "../../src/simulation/engine.js";
+import {
+  LIFE_ACTION_HOURS,
+  LIFE_FOCUS_QUARTERLY_HOURS,
+  initialize,
+  queryAdultActionAvailability,
+  step,
+  type GameState
+} from "../../src/simulation/engine.js";
+import { validateGameState } from "../../src/simulation/invariants.js";
 import {
   addChildToHousehold,
   createNpcCharacter,
+  ensureNpcIndependentHousehold,
   upsertRelationship
 } from "../../src/simulation/transitions.js";
 
@@ -77,6 +88,12 @@ describe("Adult life action time budget, quarterly lifeFocus time, and conscious
     const state = advanceMonthsClean(initialize("h3-time-cap", safeWorld), 220, safeWorld);
     const player = requireDefined(state.characters[state.playerId], "player");
     const friendId = asCharacterId("char-h3-friend");
+    const friendHh = ensureNpcIndependentHousehold(
+      state.households,
+      friendId,
+      player.regionId,
+      asCents(135000)
+    );
     const friend = createNpcCharacter({
       id: friendId,
       name: "시간제약 친구",
@@ -85,13 +102,14 @@ describe("Adult life action time budget, quarterly lifeFocus time, and conscious
       resolution: "active",
       lastUpdatedMonth: state.currentMonth,
       regionId: player.regionId,
-      householdId: player.householdId,
+      householdId: friendHh.householdId,
       attributes: player.attributes
     });
 
     // 160h work + 60h training = 220h used -> 20h remaining
     const tightState: GameState = {
       ...state,
+      households: friendHh.households,
       characters: {
         ...state.characters,
         [player.id]: {
@@ -124,11 +142,14 @@ describe("Adult life action time budget, quarterly lifeFocus time, and conscious
       })
     };
 
+    const tightPlayer = requireDefined(tightState.characters[player.id], "tightPlayer");
+    const tightHousehold = requireDefined(tightState.households[player.householdId], "tightHousehold");
     const budget0 = calculateMonthlyTimeBudget(
-      tightState.characters[player.id]!,
-      tightState.households[player.householdId]!,
+      tightPlayer,
+      tightHousehold,
       tightState.characters,
-      tightState.currentMonth
+      tightState.currentMonth,
+      tightState.discretionaryHoursUsedThisMonth ?? 0
     );
     expect(budget0.remainingHours).toBe(20);
 
@@ -142,14 +163,17 @@ describe("Adult life action time budget, quarterly lifeFocus time, and conscious
     if (step1.kind !== "accepted") {
       return;
     }
+    expect(step1.transition.state.discretionaryHoursUsedThisMonth).toBe(15);
 
-    // 10h nurture-relationship must now be rejected because only 5h remain
+    const rngBeforeRejection = step1.transition.state.rng;
+    // 10h nurture-relationship must now be rejected because only 5h remain, consuming 0 RNG
     const step2 = step(
       step1.transition.state,
       { kind: "perform-action", action: "nurture-relationship", targetCharacterId: friendId },
       safeWorld
     );
     expect(step2).toEqual({ kind: "rejected", reason: "insufficient-time" });
+    expect(step1.transition.state.rng).toEqual(rngBeforeRejection);
 
     // 15h enjoy-surplus-experience must also be rejected
     const step3 = step(
@@ -158,6 +182,24 @@ describe("Adult life action time budget, quarterly lifeFocus time, and conscious
       safeWorld
     );
     expect(step3).toEqual({ kind: "rejected", reason: "insufficient-time" });
+
+    // Save -> export -> import roundtrip preserves discretionaryHoursUsedThisMonth mid-month
+    const saved = exportSaveJson(step1.transition.state, "mid-month-hours", "2026-11-28T00:00:00.000Z");
+    const loaded = importSaveJson(saved, safeWorld);
+    expect(loaded.kind).toBe("ok");
+    if (loaded.kind === "ok") {
+      expect(loaded.state.discretionaryHoursUsedThisMonth).toBe(15);
+      expect(
+        queryAdultActionAvailability(loaded.state, safeWorld, { targetCharacterId: friendId }).remainingHours
+      ).toBe(5);
+      expect(
+        step(
+          loaded.state,
+          { kind: "perform-action", action: "nurture-relationship", targetCharacterId: friendId },
+          safeWorld
+        )
+      ).toEqual({ kind: "rejected", reason: "insufficient-time" });
+    }
   });
 
   it("enforces remainingHours on family-care quarterly lifeFocus and reserves quarterly lifeFocus hours against same-month direct actions", () => {
@@ -174,21 +216,23 @@ describe("Adult life action time budget, quarterly lifeFocus time, and conscious
       childName: "자녀 일",
       month: state.currentMonth
     });
+    const child1Player = requireDefined(child1.characters[player.id], "child1Player");
     const child2 = addChildToHousehold({
       characters: child1.characters,
       households: child1.households,
       relationships: child1.relationships,
-      player: child1.characters[player.id]!,
+      player: child1Player,
       childName: "자녀 이",
       month: state.currentMonth
     });
+    const child2Player = requireDefined(child2.characters[player.id], "child2Player");
     const overworkedState: GameState = {
       ...state,
       policy: { ...state.policy, lifeFocus: "family-care", careerFocus: "steady" },
       characters: {
         ...child2.characters,
         [player.id]: {
-          ...child2.characters[player.id]!,
+          ...child2Player,
           employment: {
             kind: "employed",
             occupationId: "occ.retail-clerk",
@@ -215,6 +259,7 @@ describe("Adult life action time budget, quarterly lifeFocus time, and conscious
     );
     // With 0h remaining, quarterly family-care must NOT bypass time budget
     expect(relAfterZero?.closeness).toBe(relBefore?.closeness);
+    expect(advZero.transition.state.discretionaryHoursUsedThisMonth).toBe(0);
 
     // Now test career-craft (15h) on 20h remaining -> leaves 5h, so community-engagement (15h) is rejected
     const craftState: GameState = {
@@ -247,32 +292,64 @@ describe("Adult life action time budget, quarterly lifeFocus time, and conscious
       return;
     }
     const postCraft = advCraft.transition.state;
+    expect(postCraft.discretionaryHoursUsedThisMonth).toBe(LIFE_FOCUS_QUARTERLY_HOURS["career-craft"]);
     const postCraftCommunity = step(
       postCraft,
       { kind: "perform-action", action: "community-engagement" },
       safeWorld
     );
     expect(postCraftCommunity).toEqual({ kind: "rejected", reason: "insufficient-time" });
+
+    // Switching lifeFocus policy in the same month must preserve already-consumed discretionary hours
+    const policySwitch = step(
+      postCraft,
+      { kind: "set-policy", policy: { ...postCraft.policy, lifeFocus: "balanced" } },
+      safeWorld
+    );
+    expect(policySwitch.kind).toBe("accepted");
+    if (policySwitch.kind === "accepted") {
+      expect(policySwitch.transition.state.discretionaryHoursUsedThisMonth).toBe(
+        LIFE_FOCUS_QUARTERLY_HOURS["career-craft"]
+      );
+    }
+
+    // Multi-month compressed advance resets discretionary hours at the end of a non-quarterly month
+    const multiAdv = step(
+      { ...postCraft, policy: { ...postCraft.policy, lifeFocus: "balanced" } },
+      { kind: "advance", maxMonths: 2 },
+      safeWorld
+    );
+    expect(multiAdv.kind).toBe("accepted");
+    if (multiAdv.kind === "accepted") {
+      expect(multiAdv.transition.state.discretionaryHoursUsedThisMonth).toBe(0);
+    }
   });
 
-  it("lets wealthy adults choose zero-cost contact without forcing $120 spending", () => {
+  it("lets wealthy adults choose zero-cost contact, gift-support, or shared-outing and enforces insufficient-cash", () => {
     const safeWorld = buildSafeWorld();
     const state = advanceMonthsClean(initialize("h3-nurture-modes", safeWorld), 220, safeWorld);
     const player = requireDefined(state.characters[state.playerId], "player");
-    const friendId = asCharacterId("char-h3-mode-friend");
+    const otherHouseholdId = asCharacterId("char-h3-mode-friend");
+    const otherHh = ensureNpcIndependentHousehold(
+      state.households,
+      otherHouseholdId,
+      player.regionId,
+      asCents(135000)
+    );
     const friend = createNpcCharacter({
-      id: friendId,
+      id: otherHouseholdId,
       name: "선택 모드 친구",
       birthMonth: player.birthMonth,
       origin: "procedural",
       resolution: "active",
       lastUpdatedMonth: state.currentMonth,
       regionId: player.regionId,
-      householdId: player.householdId,
+      householdId: otherHh.householdId,
       attributes: player.attributes
     });
     const wealthyState: GameState = {
       ...state,
+      households: otherHh.households,
       characters: {
         ...state.characters,
         [player.id]: {
@@ -281,11 +358,11 @@ describe("Adult life action time budget, quarterly lifeFocus time, and conscious
           employment: { kind: "unemployed" },
           training: null
         },
-        [friendId]: { ...friend, cashCents: asCents(10000) }
+        [otherHouseholdId]: { ...friend, cashCents: asCents(10000) }
       },
       relationships: upsertRelationship(state.relationships, {
         fromId: player.id,
-        toId: friendId,
+        toId: otherHouseholdId,
         kind: "friend",
         closenessDelta: 0.2,
         trustDelta: 0.2,
@@ -293,12 +370,21 @@ describe("Adult life action time budget, quarterly lifeFocus time, and conscious
       })
     };
 
+    const contactAvail = queryAdultActionAvailability(wealthyState, safeWorld, {
+      targetCharacterId: otherHouseholdId,
+      nurtureMode: "contact"
+    });
+    expect(contactAvail.actions["nurture-relationship"].cashCostCents).toBe(asCents(0));
+    expect(contactAvail.actions["nurture-relationship"].hoursRequired).toBe(
+      LIFE_ACTION_HOURS["nurture-relationship"]
+    );
+
     const contactRes = step(
       wealthyState,
       {
         kind: "perform-action",
         action: "nurture-relationship",
-        targetCharacterId: friendId,
+        targetCharacterId: otherHouseholdId,
         nurtureMode: "contact"
       },
       safeWorld
@@ -306,7 +392,106 @@ describe("Adult life action time budget, quarterly lifeFocus time, and conscious
     expect(contactRes.kind).toBe("accepted");
     if (contactRes.kind === "accepted") {
       expect(contactRes.transition.state.characters[player.id]?.cashCents).toBe(asCents(300000));
-      expect(contactRes.transition.state.characters[friendId]?.cashCents).toBe(asCents(10000));
+      expect(contactRes.transition.state.characters[otherHouseholdId]?.cashCents).toBe(asCents(10000));
     }
+
+    // shared-outing spends $120 without transferring cash to the target
+    const outingRes = step(
+      wealthyState,
+      {
+        kind: "perform-action",
+        action: "nurture-relationship",
+        targetCharacterId: otherHouseholdId,
+        nurtureMode: "shared-outing"
+      },
+      safeWorld
+    );
+    expect(outingRes.kind).toBe("accepted");
+    if (outingRes.kind === "accepted") {
+      expect(outingRes.transition.state.characters[player.id]?.cashCents).toBe(asCents(288000));
+      expect(outingRes.transition.state.characters[otherHouseholdId]?.cashCents).toBe(asCents(10000));
+      const ev = outingRes.transition.events[0];
+      expect(ev?.kind).toBe("life-action-taken");
+      if (ev?.kind === "life-action-taken") {
+        expect(ev.summaryKey).toBe("lifeAction.nurtureRelationship.outing");
+        expect(formatText(safeWorld.catalog, ev.summaryKey, {
+          targetName: friend.name,
+          targetParticle: "와",
+          cash: "$120"
+        })).toContain("식사·외출");
+        expect(validateGameState(outingRes.transition.state, safeWorld)).toEqual([]);
+      }
+    }
+
+    // Explicit gift-support when cash < $120 is cleanly rejected as insufficient-cash
+    const brokePlayerState: GameState = {
+      ...wealthyState,
+      characters: {
+        ...wealthyState.characters,
+        [player.id]: {
+          ...requireDefined(wealthyState.characters[player.id], "wplayer"),
+          cashCents: asCents(5000)
+        }
+      }
+    };
+    expect(
+      queryAdultActionAvailability(brokePlayerState, safeWorld, {
+        targetCharacterId: otherHouseholdId,
+        nurtureMode: "gift-support"
+      }).actions["nurture-relationship"].reason
+    ).toBe("insufficient-cash");
+    expect(
+      step(
+        brokePlayerState,
+        {
+          kind: "perform-action",
+          action: "nurture-relationship",
+          targetCharacterId: otherHouseholdId,
+          nurtureMode: "gift-support"
+        },
+        safeWorld
+      )
+    ).toEqual({ kind: "rejected", reason: "insufficient-cash" });
+  });
+
+  it("reports surplus opportunity-cost warning and blocks incarcerated adults from actions", () => {
+    const safeWorld = buildSafeWorld();
+    const state = advanceMonthsClean(initialize("h3-opportunity-cost", safeWorld), 220, safeWorld);
+    const player = requireDefined(state.characters[state.playerId], "player");
+
+    // $1,500 cash + $1,000 savings satisfies $800 / $2,000 minimums, but remaining $700 < monthly essentials -> warning
+    const tightSurplusState: GameState = {
+      ...state,
+      characters: {
+        ...state.characters,
+        [player.id]: {
+          ...player,
+          cashCents: asCents(150000),
+          savingsAssetsCents: asCents(100000),
+          arrearsCents: asCents(20000)
+        }
+      }
+    };
+    const surplusAvail = queryAdultActionAvailability(tightSurplusState, safeWorld).actions[
+      "enjoy-surplus-experience"
+    ];
+    expect(surplusAvail.available).toBe(true);
+    expect(surplusAvail.opportunityCostWarning).toBe(true);
+    expect(surplusAvail.outstandingArrearsAndDebtCents).toBeGreaterThan(0);
+
+    // Incarcerated adult cannot perform life actions and availability reports incarcerated
+    const jailedState: GameState = {
+      ...tightSurplusState,
+      characters: {
+        ...tightSurplusState.characters,
+        [player.id]: {
+          ...requireDefined(tightSurplusState.characters[player.id], "tplayer"),
+          incarceratedMonthsRemaining: 3
+        }
+      }
+    };
+    const jailedAvail = queryAdultActionAvailability(jailedState, safeWorld);
+    expect(jailedAvail.actions["community-engagement"].available).toBe(false);
+    expect(jailedAvail.actions["community-engagement"].reason).toBe("incarcerated");
   });
 });

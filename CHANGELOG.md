@@ -2,6 +2,12 @@
 
 완료된 제품 변경을 최신 버전부터 기록한다. 버전 증가 및 기록 기준은 [버전 관리 정책](docs/VERSIONING.md)을 따른다.
 
+## 0.9.17 - 2026-11-28
+- 개인 목표 행동 시간 예산 누적·분기 방향 시간 검증·UI 비용·여력 안내 추가 (#54):
+  - `GameState.discretionaryHoursUsedThisMonth`와 `calculateMonthlyTimeBudget(..., discretionaryHoursUsed)`를 연결해 동일 월 내 직접 행동(`nurture-relationship` 10h, `community-engagement` 15h, `enjoy-surplus-experience` 15h)과 분기 `lifeFocus` 효과(`career-craft` 15h, `family-care` 10h, `community-roots` 15h, `personal-freedom` 25h)가 월간 가용 여력을 실제로 공유·차감하고, 부족 시 `insufficient-time` 또는 분기 효과 생략으로 일관되게 거부되도록 수정(엔진 `0.5.13`, 제품 `0.9.17`).
+  - `nurture-relationship`에 명시적 `nurtureMode`(`contact` $0 / `gift-support` $120 대상 수령 / `shared-outing` $120 공동 지출)와 현금 검증(`insufficient-cash`)을 추가해 UI 기본값을 무비용 연락(`contact`)으로 설정하고 현금 보유량에 따른 자동 강제 지출을 제거.
+  - `queryAdultActionAvailability`와 `calculateAdultEssentialCostBeforeSupportCents` 공통 계산을 통해 UI가 각 행동의 소모 시간, 현금 비용, 대상 수령 여부, 남은 쿨타임, 실행 불가 사유, `enjoy-surplus-experience`의 다음 달 예상 필수 생활비·잔여 미납·부채 기회비용 주의를 표시하도록 개선하고 세이브 스키마 6(`0.5.0`~`0.5.12` 호환)을 동기화.
+
 ## 0.9.16 - 2026-11-28
 - 가구 장부·NPC 소득세·자원 이전 일관성 정비 (#53):
   - `calculateAdultNetMonthlyIncomeSettlement` 공통 계약을 도입해 플레이어, 동거인 비용 분담(`calculateCoResidentSupportTransfers`), 독립 NPC(`stepNpcSingleMonth`)가 동일한 소득세·기능 저하·주거 계층 기준 생활비 규칙을 적용하도록 통일(엔진 `0.5.12`, 제품 `0.9.16`).

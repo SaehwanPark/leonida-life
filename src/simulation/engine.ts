@@ -31,6 +31,7 @@ import {
   deriveAgeYears,
   subtractCents,
   toMonthIndex,
+  type Cents,
   type CharacterId,
   type ChoiceId,
   type EncounterId,
@@ -47,6 +48,7 @@ import {
   DEFAULT_HEALTH_STATE,
   DEFAULT_RETIREMENT_PENSION_CENTS,
   applyBudgetSettlement,
+  calculateAdultEssentialCostBeforeSupportCents,
   calculateAdultNetMonthlyIncomeSettlement,
   calculateCoResidentSupportTransfers,
   calculateCountableMonthlyIncomeCents,
@@ -54,7 +56,6 @@ import {
   calculateMonthlyTimeBudget,
   calculateOutOfPocketMedicalCostCents,
   calculateSavingsYieldCents,
-  calculateSingleAdultBaselineCostCents,
   evaluateBenefitsEligibility,
   hasOutOfHomeCareHistory,
   healthMortalityMultiplier,
@@ -113,7 +114,52 @@ export {
   type ScheduledParticipantPolicy
 };
 
-export const ENGINE_VERSION = "0.5.12" as const;
+export const ENGINE_VERSION = "0.5.13" as const;
+
+export type NurtureMode = "contact" | "gift-support" | "shared-outing";
+
+export const LIFE_ACTION_HOURS = {
+  "negotiate-arrears": 0,
+  "nurture-relationship": 10,
+  "community-engagement": 15,
+  "enjoy-surplus-experience": 15
+} as const;
+
+export const LIFE_FOCUS_QUARTERLY_HOURS: Readonly<Record<LifeFocus, number>> = {
+  balanced: 0,
+  "career-craft": 15,
+  "family-care": 10,
+  "community-roots": 15,
+  "personal-freedom": 25
+};
+
+export type AdultLifeActionKind = keyof typeof LIFE_ACTION_HOURS;
+
+export type AdultActionAvailabilityItem = Readonly<{
+  action: AdultLifeActionKind;
+  available: boolean;
+  reason?: CommandError;
+  hoursRequired: number;
+  remainingHours: number;
+  cashCostCents: Cents;
+  cooldownMonthsRemaining: number;
+  minimumCashRequiredCents?: Cents;
+  minimumLiquidAssetsCents?: Cents;
+  upcomingEssentialCostCents?: Cents;
+  outstandingArrearsAndDebtCents?: Cents;
+  opportunityCostWarning: boolean;
+  resolvedTargetId?: CharacterId;
+  resolvedTargetName?: string;
+  recipientCashGainCents?: Cents;
+}>;
+
+export type AdultActionAvailabilitySnapshot = Readonly<{
+  remainingHours: number;
+  usedHours: number;
+  totalHours: number;
+  discretionaryHoursUsed: number;
+  actions: Readonly<Record<AdultLifeActionKind, AdultActionAvailabilityItem>>;
+}>;
 
 export type PlayerPolicy = Readonly<{
   savingsFocus: SavingsFocus;
@@ -144,6 +190,7 @@ export type GameState = Readonly<{
   relationships: readonly Relationship[];
   adulthoodSummaryEmitted: boolean;
   lastJobSearchMonth: MonthIndex | null;
+  discretionaryHoursUsedThisMonth?: number;
   triggeredEncounterIds: readonly string[];
   encounterCooldownUntilMonth: Readonly<Record<string, MonthIndex>>;
   scheduledEncounters: readonly ScheduledEncounter[];
@@ -176,6 +223,7 @@ export type Command =
       action: PerformableAction;
       occupationId?: string;
       targetCharacterId?: CharacterId;
+      nurtureMode?: NurtureMode;
     }>
   | Readonly<{ kind: "move-region"; toRegionId: RegionId }>;
 
@@ -840,6 +888,7 @@ export function initialize(seed: string, world: LoadedWorld): GameState {
     relationships,
     adulthoodSummaryEmitted: false,
     lastJobSearchMonth: null,
+    discretionaryHoursUsedThisMonth: 0,
     triggeredEncounterIds: [],
     encounterCooldownUntilMonth: {},
     scheduledEncounters: [],
@@ -864,6 +913,7 @@ function applyQuarterlyLifeFocusEffects(params: Readonly<{
 }>): Readonly<{
   player: Character;
   relationships: readonly Relationship[];
+  hoursConsumed: number;
 }> {
   const {
     lifeFocus,
@@ -883,13 +933,14 @@ function applyQuarterlyLifeFocusEffects(params: Readonly<{
     ageMonths < ADULTHOOD_MONTHS ||
     ageMonths % 3 !== 0
   ) {
-    return { player, relationships };
+    return { player, relationships, hoursConsumed: 0 };
   }
 
   switch (lifeFocus) {
     case "career-craft": {
-      if ((player.employment.kind !== "employed" && player.training === null) || remainingHours < 15) {
-        return { player, relationships };
+      const requiredHours = LIFE_FOCUS_QUARTERLY_HOURS["career-craft"];
+      if ((player.employment.kind !== "employed" && player.training === null) || remainingHours < requiredHours) {
+        return { player, relationships, hoursConsumed: 0 };
       }
       const trainingSkill =
         player.training !== null
@@ -918,11 +969,16 @@ function applyQuarterlyLifeFocusEffects(params: Readonly<{
             practical: applyDiminishingGrowth(player.attributes.practical, 0.9, 0.004)
           }
         },
-        relationships
+        relationships,
+        hoursConsumed: requiredHours
       };
     }
 
     case "family-care": {
+      const requiredHours = LIFE_FOCUS_QUARTERLY_HOURS["family-care"];
+      if (remainingHours < requiredHours) {
+        return { player, relationships, hoursConsumed: 0 };
+      }
       const kinKinds = new Set<Relationship["kind"]>([
         "parent",
         "guardian",
@@ -952,6 +1008,9 @@ function applyQuarterlyLifeFocusEffects(params: Readonly<{
       const hasCoResident = household.memberIds.some(
         (mid) => mid !== player.id && characters[mid]?.survival.kind === "alive"
       );
+      if (livingKin === undefined && !hasCoResident) {
+        return { player, relationships, hoursConsumed: 0 };
+      }
       return {
         player: hasCoResident
           ? {
@@ -962,13 +1021,15 @@ function applyQuarterlyLifeFocusEffects(params: Readonly<{
               }
             }
           : player,
-        relationships: nextRelationships
+        relationships: nextRelationships,
+        hoursConsumed: requiredHours
       };
     }
 
     case "community-roots": {
-      if (remainingHours < 15) {
-        return { player, relationships };
+      const requiredHours = LIFE_FOCUS_QUARTERLY_HOURS["community-roots"];
+      if (remainingHours < requiredHours) {
+        return { player, relationships, hoursConsumed: 0 };
       }
       const communityKinds = new Set<Relationship["kind"]>([
         "friend",
@@ -1004,13 +1065,15 @@ function applyQuarterlyLifeFocusEffects(params: Readonly<{
             selfRegulation: applyDiminishingGrowth(player.attributes.selfRegulation, 0.9, 0.003)
           }
         },
-        relationships: nextRelationships
+        relationships: nextRelationships,
+        hoursConsumed: requiredHours
       };
     }
 
     case "personal-freedom": {
-      if (remainingHours < 25 || (player.arrearsCents as number) > 0) {
-        return { player, relationships };
+      const requiredHours = LIFE_FOCUS_QUARTERLY_HOURS["personal-freedom"];
+      if (remainingHours < requiredHours || (player.arrearsCents as number) > 0) {
+        return { player, relationships, hoursConsumed: 0 };
       }
       const nextHealth =
         player.health.condition === "chronic-strain" && player.health.recoveryMonthsRemaining >= 2
@@ -1029,7 +1092,8 @@ function applyQuarterlyLifeFocusEffects(params: Readonly<{
             physical: applyDiminishingGrowth(player.attributes.physical, 0.9, 0.004)
           }
         },
-        relationships
+        relationships,
+        hoursConsumed: requiredHours
       };
     }
   }
@@ -1592,30 +1656,15 @@ function advanceSingleMonth(
     }
     const totalIncome = incomeSettlement.netLivingIncomeCents;
 
-    const singleAdultBaseline = calculateSingleAdultBaselineCostCents(
-      updatedPlayer.housingTier,
-      region.adultMonthlyEssentialCostCents
-    ) as number;
-    const rentCost = singleAdultBaseline - Math.max(10000, Math.round(region.adultMonthlyEssentialCostCents * 0.45));
-    // Household cost is a total; adult settlement rebuilds tier and benefit costs.
-    // Add only its excess over that baseline to avoid charging the single-adult cost twice.
-    const sharedHouseholdCostDelta = Math.max(
-      0,
-      (household.monthlyEssentialCostCents as number) - singleAdultBaseline
-    );
-    const nonRentBase = Math.round(region.adultMonthlyEssentialCostCents * 0.45 * costFactor);
-    const foodDiscount = updatedPlayer.benefits.foodAssistanceActive ? 22000 : 0;
-    const healthDiscount = updatedPlayer.benefits.healthSubsidyActive ? 12000 : 0;
-    const medicalCost = calculateOutOfPocketMedicalCostCents(
-      updatedPlayer.health,
-      updatedPlayer.benefits.healthSubsidyActive
-    ) as number;
-    const baseEssentialBeforeSupport =
-      rentCost +
-      Math.max(10000, nonRentBase - foodDiscount - healthDiscount) +
-      Math.round(sharedHouseholdCostDelta * costFactor) +
-      medicalCost +
-      sharedPlayerShockCostCents;
+    const baseEssentialBeforeSupport = calculateAdultEssentialCostBeforeSupportCents({
+      housingTier: updatedPlayer.housingTier,
+      adultMonthlyEssentialCostCents: region.adultMonthlyEssentialCostCents,
+      householdMonthlyEssentialCostCents: household.monthlyEssentialCostCents,
+      costFactor,
+      benefits: updatedPlayer.benefits,
+      health: updatedPlayer.health,
+      sharedShockCostCents: sharedPlayerShockCostCents
+    });
     coResidentTransfers = calculateCoResidentSupportTransfers(
       updatedPlayer,
       household,
@@ -1942,6 +1991,7 @@ function advanceSingleMonth(
     worldRegions: nextWorldRegions,
     organizations: nextOrganizations,
     appliedShocks: nextShocks,
+    discretionaryHoursUsedThisMonth: lifeFocusStep.hoursConsumed,
     rng
   };
 
@@ -1987,7 +2037,8 @@ function advanceSingleMonth(
 
     const stateOnDeath: GameState = {
       ...postNpcState,
-      lastJobSearchMonth: nextLastJobSearchMonth
+      lastJobSearchMonth: nextLastJobSearchMonth,
+      discretionaryHoursUsedThisMonth: 0
     };
 
     const summary = buildLifeSummary(
@@ -2082,6 +2133,7 @@ function advanceSingleMonth(
         ...postNpcState,
         adulthoodSummaryEmitted,
         lastJobSearchMonth: nextLastJobSearchMonth,
+        discretionaryHoursUsedThisMonth: lifeFocusStep.hoursConsumed,
         phase: { kind: "awaiting-choice", encounter: activeEncounter },
         triggeredEncounterIds: postNpcState.triggeredEncounterIds.includes(encounter.id)
           ? postNpcState.triggeredEncounterIds
@@ -2101,6 +2153,7 @@ function advanceSingleMonth(
       ...postNpcState,
       adulthoodSummaryEmitted,
       lastJobSearchMonth: nextLastJobSearchMonth,
+      discretionaryHoursUsedThisMonth: lifeFocusStep.hoursConsumed,
       scheduledEncounters: nextScheduledEncounters,
       lifeLog:
         logAdditions.length > 0 ? [...postNpcState.lifeLog, ...logAdditions] : postNpcState.lifeLog,
@@ -2334,12 +2387,354 @@ function resolveLastLifeActionMonth(
   return null;
 }
 
+function resolveCooldownMonthsRemaining(
+  lifeLog: readonly DomainEvent[],
+  actionKind: LifeActionKind,
+  currentMonth: MonthIndex,
+  cooldownMonths: number
+): number {
+  const lastActionMonth = resolveLastLifeActionMonth(lifeLog, actionKind);
+  if (lastActionMonth === null) {
+    return 0;
+  }
+  return Math.max(0, cooldownMonths - ((currentMonth as number) - (lastActionMonth as number)));
+}
+
+type NurturePlan = Readonly<{
+  mode: NurtureMode;
+  targetChar: Character;
+  cashCostCents: Cents;
+  recipientTransferCents: Cents;
+  closenessDelta: number;
+  trustDelta: number;
+  socialDelta: number;
+  summaryKey: string;
+}>;
+
+function resolveNurtureRelationshipPlan(
+  state: GameState,
+  player: Character,
+  targetCharacterId?: CharacterId,
+  nurtureMode?: NurtureMode
+):
+  | Readonly<{ ok: true; plan: NurturePlan }>
+  | Readonly<{ ok: false; reason: "no-living-relationship" | "invalid-target" }> {
+  const livingRelationships = state.relationships.filter((rel) => {
+    if (rel.fromId !== player.id) {
+      return false;
+    }
+    const target = state.characters[rel.toId];
+    return target !== undefined && target.survival.kind === "alive";
+  });
+  if (livingRelationships.length === 0) {
+    return { ok: false, reason: "no-living-relationship" };
+  }
+
+  const chosenRel =
+    targetCharacterId !== undefined
+      ? livingRelationships.find((r) => r.toId === targetCharacterId)
+      : [...livingRelationships].sort((a, b) => {
+          const aSameRegion = state.characters[a.toId]?.regionId === player.regionId ? 0 : 1;
+          const bSameRegion = state.characters[b.toId]?.regionId === player.regionId ? 0 : 1;
+          return aSameRegion - bSameRegion || b.closeness - a.closeness || a.toId.localeCompare(b.toId);
+        })[0];
+  if (chosenRel === undefined) {
+    return { ok: false, reason: "invalid-target" };
+  }
+  const targetChar = state.characters[chosenRel.toId];
+  if (targetChar === undefined || targetChar.survival.kind !== "alive") {
+    return { ok: false, reason: "invalid-target" };
+  }
+
+  const effectiveMode: NurtureMode =
+    nurtureMode !== undefined
+      ? nurtureMode
+      : (player.cashCents as number) >= 150000
+        ? targetChar.householdId !== player.householdId && (targetChar.cashCents as number) < 150000
+          ? "gift-support"
+          : "shared-outing"
+        : "contact";
+
+  if (effectiveMode === "contact") {
+    return {
+      ok: true,
+      plan: {
+        mode: effectiveMode,
+        targetChar,
+        cashCostCents: asCents(0),
+        recipientTransferCents: asCents(0),
+        closenessDelta: 0.05,
+        trustDelta: 0.05,
+        socialDelta: 0.018,
+        summaryKey: "lifeAction.nurtureRelationship.time"
+      }
+    };
+  }
+
+  const recipientGetsTransfer =
+    effectiveMode === "gift-support" &&
+    targetChar.householdId !== player.householdId &&
+    (targetChar.cashCents as number) < 150000;
+
+  return {
+    ok: true,
+    plan: {
+      mode: effectiveMode,
+      targetChar,
+      cashCostCents: asCents(12000),
+      recipientTransferCents: asCents(recipientGetsTransfer ? 12000 : 0),
+      closenessDelta: 0.09,
+      trustDelta: 0.08,
+      socialDelta: 0.012,
+      summaryKey:
+        effectiveMode === "gift-support"
+          ? "lifeAction.nurtureRelationship.supportive"
+          : "lifeAction.nurtureRelationship.outing"
+    }
+  };
+}
+
+function resolveCompanionRelationship(
+  state: GameState,
+  player: Character
+): Readonly<{ targetId: CharacterId; targetName: string }> | undefined {
+  const companionRel = [...state.relationships]
+    .filter((rel) => {
+      if (rel.fromId !== player.id) {
+        return false;
+      }
+      const target = state.characters[rel.toId];
+      return (
+        target !== undefined &&
+        target.survival.kind === "alive" &&
+        (target.householdId === player.householdId ||
+          (target.regionId === player.regionId &&
+            (rel.kind === "partner" || rel.kind === "spouse" || rel.kind === "friend")))
+      );
+    })
+    .sort((a, b) => b.closeness - a.closeness || a.toId.localeCompare(b.toId))[0];
+  if (companionRel === undefined) {
+    return undefined;
+  }
+  const target = state.characters[companionRel.toId];
+  if (target === undefined) {
+    return undefined;
+  }
+  return {
+    targetId: companionRel.toId,
+    targetName: target.name
+  };
+}
+
+/**
+ * Computes monthly discretionary time availability, cash costs, cooldowns, targets, and
+ * opportunity-cost warnings for adult personal life actions from shared engine rules.
+ */
+export function queryAdultActionAvailability(
+  state: GameState,
+  world: LoadedWorld,
+  options?: Readonly<{ targetCharacterId?: CharacterId; nurtureMode?: NurtureMode }>
+): AdultActionAvailabilitySnapshot {
+  const player = requirePlayer(state);
+  const household = requireHousehold(state, player.householdId);
+  const timeBudget = calculateMonthlyTimeBudget(
+    player,
+    household,
+    state.characters,
+    state.currentMonth,
+    state.discretionaryHoursUsedThisMonth ?? 0
+  );
+  const ageYears = deriveAgeYears(player.birthMonth, state.currentMonth);
+  const globalReason: CommandError | undefined =
+    state.phase.kind === "ended" || player.survival.kind === "deceased"
+      ? "ended"
+      : state.phase.kind === "awaiting-choice"
+        ? "awaiting-choice"
+        : player.incarceratedMonthsRemaining > 0
+          ? "incarcerated"
+          : ageYears < 18
+            ? "forbidden-for-age"
+            : undefined;
+
+  const region = world.regionsById.get(player.regionId);
+  const costFactor = state.policy.savingsFocus === "frugal" ? 0.92 : 1.0;
+  const upcomingEssentialCostCents =
+    region !== undefined
+      ? calculateAdultEssentialCostBeforeSupportCents({
+          housingTier: player.housingTier,
+          adultMonthlyEssentialCostCents: region.adultMonthlyEssentialCostCents,
+          householdMonthlyEssentialCostCents: household.monthlyEssentialCostCents,
+          costFactor,
+          benefits: player.benefits,
+          health: player.health
+        })
+      : household.monthlyEssentialCostCents;
+  const outstandingArrearsAndDebtCents = asCents(
+    (player.arrearsCents as number) +
+      (household.arrearsCents as number) +
+      (sumOutstandingDebtCents(player.debts) as number)
+  );
+
+  // 1. negotiate-arrears
+  const negCooldown = resolveCooldownMonthsRemaining(
+    state.lifeLog,
+    "negotiate-arrears",
+    state.currentMonth,
+    6
+  );
+  const totalArrears = (player.arrearsCents as number) + (household.arrearsCents as number);
+  const negReason: CommandError | undefined =
+    globalReason ??
+    (totalArrears <= 0 ? "no-arrears" : negCooldown > 0 ? "action-cooldown" : undefined);
+
+  // 2. nurture-relationship
+  const nurtureCooldown = resolveCooldownMonthsRemaining(
+    state.lifeLog,
+    "nurture-relationship",
+    state.currentMonth,
+    2
+  );
+  const nurtureHours = LIFE_ACTION_HOURS["nurture-relationship"];
+  const nurturePlanRes = resolveNurtureRelationshipPlan(
+    state,
+    player,
+    options?.targetCharacterId,
+    options?.nurtureMode
+  );
+  const nurtureCashCost = nurturePlanRes.ok ? nurturePlanRes.plan.cashCostCents : asCents(0);
+  const nurtureReason: CommandError | undefined =
+    globalReason ??
+    (nurtureCooldown > 0
+      ? "action-cooldown"
+      : timeBudget.remainingHours < nurtureHours
+        ? "insufficient-time"
+        : !nurturePlanRes.ok
+          ? nurturePlanRes.reason
+          : (player.cashCents as number) < (nurtureCashCost as number)
+            ? "insufficient-cash"
+            : undefined);
+  const nurtureOpportunityWarning =
+    (nurtureCashCost as number) > 0 &&
+    ((player.cashCents as number) - (nurtureCashCost as number) < (upcomingEssentialCostCents as number) ||
+      (outstandingArrearsAndDebtCents as number) > 0);
+
+  // 3. community-engagement
+  const commCooldown = resolveCooldownMonthsRemaining(
+    state.lifeLog,
+    "community-engagement",
+    state.currentMonth,
+    3
+  );
+  const commHours = LIFE_ACTION_HOURS["community-engagement"];
+  const commReason: CommandError | undefined =
+    globalReason ??
+    (commCooldown > 0
+      ? "action-cooldown"
+      : timeBudget.remainingHours < commHours
+        ? "insufficient-time"
+        : undefined);
+
+  // 4. enjoy-surplus-experience
+  const surplusCooldown = resolveCooldownMonthsRemaining(
+    state.lifeLog,
+    "enjoy-surplus-experience",
+    state.currentMonth,
+    3
+  );
+  const surplusHours = LIFE_ACTION_HOURS["enjoy-surplus-experience"];
+  const surplusCost = asCents(80000);
+  const surplusMinLiquid = asCents(200000);
+  const hasSurplusAssets =
+    (player.cashCents as number) >= (surplusCost as number) &&
+    (player.cashCents as number) + (player.savingsAssetsCents as number) >= (surplusMinLiquid as number);
+  const surplusReason: CommandError | undefined =
+    globalReason ??
+    (!hasSurplusAssets
+      ? "insufficient-surplus"
+      : surplusCooldown > 0
+        ? "action-cooldown"
+        : timeBudget.remainingHours < surplusHours
+          ? "insufficient-time"
+          : undefined);
+  const surplusOpportunityWarning =
+    (player.cashCents as number) - (surplusCost as number) < (upcomingEssentialCostCents as number) ||
+    (outstandingArrearsAndDebtCents as number) > 0;
+  const companion = resolveCompanionRelationship(state, player);
+
+  return {
+    remainingHours: timeBudget.remainingHours,
+    usedHours: timeBudget.usedHours,
+    totalHours: timeBudget.totalHours,
+    discretionaryHoursUsed: timeBudget.discretionaryHoursUsed,
+    actions: {
+      "negotiate-arrears": {
+        action: "negotiate-arrears",
+        available: negReason === undefined,
+        ...(negReason !== undefined ? { reason: negReason } : {}),
+        hoursRequired: LIFE_ACTION_HOURS["negotiate-arrears"],
+        remainingHours: timeBudget.remainingHours,
+        cashCostCents: asCents(0),
+        cooldownMonthsRemaining: negCooldown,
+        opportunityCostWarning: false
+      },
+      "nurture-relationship": {
+        action: "nurture-relationship",
+        available: nurtureReason === undefined,
+        ...(nurtureReason !== undefined ? { reason: nurtureReason } : {}),
+        hoursRequired: nurtureHours,
+        remainingHours: timeBudget.remainingHours,
+        cashCostCents: nurtureCashCost,
+        cooldownMonthsRemaining: nurtureCooldown,
+        opportunityCostWarning: nurtureOpportunityWarning,
+        ...(nurturePlanRes.ok
+          ? {
+              resolvedTargetId: nurturePlanRes.plan.targetChar.id,
+              resolvedTargetName: nurturePlanRes.plan.targetChar.name,
+              recipientCashGainCents: nurturePlanRes.plan.recipientTransferCents
+            }
+          : {})
+      },
+      "community-engagement": {
+        action: "community-engagement",
+        available: commReason === undefined,
+        ...(commReason !== undefined ? { reason: commReason } : {}),
+        hoursRequired: commHours,
+        remainingHours: timeBudget.remainingHours,
+        cashCostCents: asCents(0),
+        cooldownMonthsRemaining: commCooldown,
+        opportunityCostWarning: false
+      },
+      "enjoy-surplus-experience": {
+        action: "enjoy-surplus-experience",
+        available: surplusReason === undefined,
+        ...(surplusReason !== undefined ? { reason: surplusReason } : {}),
+        hoursRequired: surplusHours,
+        remainingHours: timeBudget.remainingHours,
+        cashCostCents: surplusCost,
+        cooldownMonthsRemaining: surplusCooldown,
+        minimumCashRequiredCents: surplusCost,
+        minimumLiquidAssetsCents: surplusMinLiquid,
+        upcomingEssentialCostCents,
+        outstandingArrearsAndDebtCents,
+        opportunityCostWarning: surplusOpportunityWarning,
+        ...(companion !== undefined
+          ? {
+              resolvedTargetId: companion.targetId,
+              resolvedTargetName: companion.targetName
+            }
+          : {})
+      }
+    }
+  };
+}
+
 function handlePerformAction(
   state: GameState,
   action: PerformableAction,
   world: LoadedWorld,
   occupationId?: string,
-  targetCharacterId?: CharacterId
+  targetCharacterId?: CharacterId,
+  nurtureMode?: NurtureMode
 ): StepResult {
   if (state.phase.kind === "ended") {
     return { kind: "rejected", reason: "ended" };
@@ -2666,17 +3061,15 @@ function handlePerformAction(
     }
 
     case "negotiate-arrears": {
+      const availability = queryAdultActionAvailability(state, world);
+      const negAvail = availability.actions["negotiate-arrears"];
+      if (!negAvail.available) {
+        return { kind: "rejected", reason: negAvail.reason ?? "no-arrears" };
+      }
       const currentHousehold = requireHousehold(state, player.householdId);
       const personalArrears = player.arrearsCents as number;
       const householdArrears = currentHousehold.arrearsCents as number;
       const totalArrears = personalArrears + householdArrears;
-      if (totalArrears <= 0) {
-        return { kind: "rejected", reason: "no-arrears" };
-      }
-      const lastActionMonth = resolveLastLifeActionMonth(state.lifeLog, "negotiate-arrears");
-      if (lastActionMonth !== null && (state.currentMonth as number) - (lastActionMonth as number) < 6) {
-        return { kind: "rejected", reason: "action-cooldown" };
-      }
 
       const hasActiveOrDefaultedDebt = player.debts.some(
         (d) => d.status === "active" || d.status === "defaulted"
@@ -2752,6 +3145,8 @@ function handlePerformAction(
         transition: {
           state: {
             ...state,
+            discretionaryHoursUsedThisMonth:
+              (state.discretionaryHoursUsedThisMonth ?? 0) + negAvail.hoursRequired,
             characters: {
               ...state.characters,
               [updatedPlayer.id]: updatedPlayer
@@ -2768,52 +3163,20 @@ function handlePerformAction(
     }
 
     case "nurture-relationship": {
-      const lastActionMonth = resolveLastLifeActionMonth(state.lifeLog, "nurture-relationship");
-      if (lastActionMonth !== null && (state.currentMonth as number) - (lastActionMonth as number) < 2) {
-        return { kind: "rejected", reason: "action-cooldown" };
-      }
-      const currentHousehold = requireHousehold(state, player.householdId);
-      const timeBudget = calculateMonthlyTimeBudget(
-        player,
-        currentHousehold,
-        state.characters,
-        state.currentMonth
-      );
-      if (timeBudget.remainingHours < 10) {
-        return { kind: "rejected", reason: "insufficient-time" };
-      }
-
-      const livingRelationships = state.relationships.filter((rel) => {
-        if (rel.fromId !== player.id) {
-          return false;
-        }
-        const target = state.characters[rel.toId];
-        return target !== undefined && target.survival.kind === "alive";
+      const availability = queryAdultActionAvailability(state, world, {
+        ...(targetCharacterId !== undefined ? { targetCharacterId } : {}),
+        ...(nurtureMode !== undefined ? { nurtureMode } : {})
       });
-      if (livingRelationships.length === 0) {
-        return { kind: "rejected", reason: "no-living-relationship" };
+      const nurtureAvail = availability.actions["nurture-relationship"];
+      if (!nurtureAvail.available) {
+        return { kind: "rejected", reason: nurtureAvail.reason ?? "invalid-target" };
       }
-
-      const chosenRel =
-        targetCharacterId !== undefined
-          ? livingRelationships.find((r) => r.toId === targetCharacterId)
-          : [...livingRelationships].sort((a, b) => {
-              const aSameRegion = state.characters[a.toId]?.regionId === player.regionId ? 0 : 1;
-              const bSameRegion = state.characters[b.toId]?.regionId === player.regionId ? 0 : 1;
-              return aSameRegion - bSameRegion || b.closeness - a.closeness || a.toId.localeCompare(b.toId);
-            })[0];
-      if (chosenRel === undefined) {
-        return { kind: "rejected", reason: "invalid-target" };
+      const planRes = resolveNurtureRelationshipPlan(state, player, targetCharacterId, nurtureMode);
+      if (!planRes.ok) {
+        return { kind: "rejected", reason: planRes.reason };
       }
-      const targetChar = state.characters[chosenRel.toId];
-      if (targetChar === undefined || targetChar.survival.kind !== "alive") {
-        return { kind: "rejected", reason: "invalid-target" };
-      }
-
-      const supportive = (player.cashCents as number) >= 150000;
-      const supportCostCents = supportive ? 12000 : 0;
-      const closenessDelta = supportive ? 0.09 : 0.05;
-      const trustDelta = supportive ? 0.08 : 0.05;
+      const { targetChar, cashCostCents, recipientTransferCents, closenessDelta, trustDelta, socialDelta, summaryKey } =
+        planRes.plan;
 
       let nextRelationships = upsertRelationship(state.relationships, {
         fromId: player.id,
@@ -2835,20 +3198,18 @@ function handlePerformAction(
       }
 
       const updatedTarget: Character =
-        supportive &&
-        targetChar.householdId !== player.householdId &&
-        (targetChar.cashCents as number) < 150000
+        (recipientTransferCents as number) > 0
           ? {
               ...targetChar,
-              cashCents: addCents(targetChar.cashCents, asCents(supportCostCents))
+              cashCents: addCents(targetChar.cashCents, recipientTransferCents)
             }
           : targetChar;
       const updatedPlayer: Character = {
         ...player,
-        cashCents: subtractCents(player.cashCents, asCents(supportCostCents)),
+        cashCents: subtractCents(player.cashCents, cashCostCents),
         attributes: {
           ...player.attributes,
-          social: applyDiminishingGrowth(player.attributes.social, 0.92, supportive ? 0.012 : 0.018)
+          social: applyDiminishingGrowth(player.attributes.social, 0.92, socialDelta)
         }
       };
       const actionEv: DomainEvent = {
@@ -2857,16 +3218,16 @@ function handlePerformAction(
         actionKind: "nurture-relationship",
         targetId: targetChar.id,
         targetName: targetChar.name,
-        cashDeltaCents: asCents(-supportCostCents),
-        summaryKey: supportive
-          ? "lifeAction.nurtureRelationship.supportive"
-          : "lifeAction.nurtureRelationship.time"
+        cashDeltaCents: asCents(-(cashCostCents as number)),
+        summaryKey
       };
       return {
         kind: "accepted",
         transition: {
           state: {
             ...state,
+            discretionaryHoursUsedThisMonth:
+              (state.discretionaryHoursUsedThisMonth ?? 0) + nurtureAvail.hoursRequired,
             characters: {
               ...state.characters,
               [updatedPlayer.id]: updatedPlayer,
@@ -2881,19 +3242,10 @@ function handlePerformAction(
     }
 
     case "community-engagement": {
-      const lastActionMonth = resolveLastLifeActionMonth(state.lifeLog, "community-engagement");
-      if (lastActionMonth !== null && (state.currentMonth as number) - (lastActionMonth as number) < 3) {
-        return { kind: "rejected", reason: "action-cooldown" };
-      }
-      const currentHousehold = requireHousehold(state, player.householdId);
-      const timeBudget = calculateMonthlyTimeBudget(
-        player,
-        currentHousehold,
-        state.characters,
-        state.currentMonth
-      );
-      if (timeBudget.remainingHours < 15) {
-        return { kind: "rejected", reason: "insufficient-time" };
+      const availability = queryAdultActionAvailability(state, world);
+      const commAvail = availability.actions["community-engagement"];
+      if (!commAvail.available) {
+        return { kind: "rejected", reason: commAvail.reason ?? "insufficient-time" };
       }
 
       const communityKinds = new Set<Relationship["kind"]>([
@@ -3045,6 +3397,8 @@ function handlePerformAction(
         transition: {
           state: {
             ...state,
+            discretionaryHoursUsedThisMonth:
+              (state.discretionaryHoursUsedThisMonth ?? 0) + commAvail.hoursRequired,
             characters: nextCharacters,
             households: nextHouseholds,
             relationships: nextRelationships,
@@ -3057,56 +3411,25 @@ function handlePerformAction(
     }
 
     case "enjoy-surplus-experience": {
-      const experienceCost = asCents(80000);
-      if (
-        (player.cashCents as number) < (experienceCost as number) ||
-        (player.cashCents as number) + (player.savingsAssetsCents as number) < 200000
-      ) {
-        return { kind: "rejected", reason: "insufficient-surplus" };
+      const availability = queryAdultActionAvailability(state, world);
+      const surplusAvail = availability.actions["enjoy-surplus-experience"];
+      if (!surplusAvail.available) {
+        return { kind: "rejected", reason: surplusAvail.reason ?? "insufficient-surplus" };
       }
-      const lastActionMonth = resolveLastLifeActionMonth(state.lifeLog, "enjoy-surplus-experience");
-      if (lastActionMonth !== null && (state.currentMonth as number) - (lastActionMonth as number) < 3) {
-        return { kind: "rejected", reason: "action-cooldown" };
-      }
-      const currentHousehold = requireHousehold(state, player.householdId);
-      const timeBudget = calculateMonthlyTimeBudget(
-        player,
-        currentHousehold,
-        state.characters,
-        state.currentMonth
-      );
-      if (timeBudget.remainingHours < 15) {
-        return { kind: "rejected", reason: "insufficient-time" };
-      }
-
-      const companionRel = [...state.relationships]
-        .filter((rel) => {
-          if (rel.fromId !== player.id) {
-            return false;
-          }
-          const target = state.characters[rel.toId];
-          return (
-            target !== undefined &&
-            target.survival.kind === "alive" &&
-            (target.householdId === player.householdId ||
-              (target.regionId === player.regionId &&
-                (rel.kind === "partner" || rel.kind === "spouse" || rel.kind === "friend")))
-          );
-        })
-        .sort((a, b) => b.closeness - a.closeness || a.toId.localeCompare(b.toId))[0];
+      const experienceCost = surplusAvail.cashCostCents;
+      const companion = resolveCompanionRelationship(state, player);
 
       const nextRelationships =
-        companionRel !== undefined
+        companion !== undefined
           ? upsertRelationship(state.relationships, {
               fromId: player.id,
-              toId: companionRel.toId,
+              toId: companion.targetId,
               closenessDelta: 0.04,
               trustDelta: 0.03,
               month: state.currentMonth
             })
           : state.relationships;
-      const companionName =
-        companionRel !== undefined ? state.characters[companionRel.toId]?.name : undefined;
+      const companionName = companion?.targetName;
 
       const emittedEvents: DomainEvent[] = [];
       let nextHealth = player.health;
@@ -3144,8 +3467,8 @@ function handlePerformAction(
         kind: "life-action-taken",
         month: state.currentMonth,
         actionKind: "enjoy-surplus-experience",
-        ...(companionRel !== undefined && companionName !== undefined
-          ? { targetId: companionRel.toId, targetName: companionName }
+        ...(companion !== undefined
+          ? { targetId: companion.targetId, targetName: companion.targetName }
           : {}),
         cashDeltaCents: asCents(-(experienceCost as number)),
         summaryKey:
@@ -3160,6 +3483,8 @@ function handlePerformAction(
         transition: {
           state: {
             ...state,
+            discretionaryHoursUsedThisMonth:
+              (state.discretionaryHoursUsedThisMonth ?? 0) + surplusAvail.hoursRequired,
             characters: {
               ...state.characters,
               [updatedPlayer.id]: updatedPlayer
@@ -3192,7 +3517,8 @@ export function step(
         command.action,
         world,
         command.occupationId,
-        command.targetCharacterId
+        command.targetCharacterId,
+        command.nurtureMode
       );
     case "move-region":
       return handleMoveRegion(state, command.toRegionId, world);

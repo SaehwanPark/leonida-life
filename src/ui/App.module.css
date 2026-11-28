@@ -127,6 +127,50 @@ body {
   margin: 0;
 }
 
+.birthPreviewCard {
+  width: 100%;
+  min-width: 0;
+}
+
+.birthPreviewFacts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+}
+
+.birthPreviewFacts > div {
+  min-width: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.birthPreviewFacts dt {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.birthPreviewFacts dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.birthPreviewEffects {
+  margin: 0;
+  padding-left: 22px;
+}
+
+.birthPreviewEffects li + li {
+  margin-top: 8px;
+}
+
+.statusMessage {
+  min-height: 1.65em;
+  margin: 0;
+  color: var(--accent-strong);
+}
+
 .menuAlert {
   display: flex;
   justify-content: space-between;
@@ -523,6 +567,10 @@ body {
   }
 
   .menuActionGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .birthPreviewFacts {
     grid-template-columns: minmax(0, 1fr);
   }
 

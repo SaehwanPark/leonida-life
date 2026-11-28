@@ -6,7 +6,12 @@ import { loadDefaultWorld } from "../../src/content/worldLoader.js";
 import type { ChoiceId } from "../../src/domain/types.js";
 import { asCents, asRegionId } from "../../src/domain/types.js";
 import { MemorySaveStore, type SaveStore } from "../../src/persistence/storage.js";
-import { createSaveEnvelope, exportSaveJson, importSaveJson } from "../../src/persistence/saveEnvelope.js";
+import {
+  createSaveEnvelope,
+  exportSaveJson,
+  importSaveJson,
+  restoreGameStateFromEnvelope
+} from "../../src/persistence/saveEnvelope.js";
 import { initialize, step, type GameState } from "../../src/simulation/engine.js";
 import { validateGameState } from "../../src/simulation/invariants.js";
 import {
@@ -25,15 +30,15 @@ async function startLifeFromTitle(seed?: string): Promise<void> {
   const startButton = screen.getByRole("button", { name: "새 인생 시작" });
   await waitFor(() => expect(startButton).toBeEnabled());
   fireEvent.click(startButton);
-  const confirmButton = await screen.findByRole("button", { name: "확정하고 시작" });
-  await waitFor(() => expect(confirmButton).toHaveFocus());
-  fireEvent.click(confirmButton);
+  const previewHeading = await screen.findByRole("heading", { name: "출생 조건 미리보기" });
+  await waitFor(() => expect(previewHeading).toHaveFocus());
+  fireEvent.click(screen.getByRole("button", { name: "이 삶 시작" }));
   await screen.findByRole("heading", { name: "생애 기록" });
 }
 
 async function renderFreshLife(saveStore: SaveStore): Promise<void> {
   render(<App saveStore={saveStore} />);
-  await startLifeFromTitle();
+  await startLifeFromTitle("ui-render-fresh-life");
 }
 
 describe("App UI integration (DET-01, SAVE-01/02, UX-01/02)", () => {
@@ -111,8 +116,9 @@ describe("App UI integration (DET-01, SAVE-01/02, UX-01/02)", () => {
     fireEvent.click(screen.getByRole("button", { name: "타이틀" }));
     expect(screen.getByRole("button", { name: "현재 세션으로 돌아가기" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "새 인생 시작" }));
-    expect(screen.getByText(/자동 저장을 이 인생으로 바꿉니다/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "취소" }));
+    expect(screen.getByRole("heading", { name: "출생 조건 미리보기" })).toBeInTheDocument();
+    expect(screen.getByText(/이어하기 자동 저장이 이 후보로 바뀌고/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "뒤로" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "새 인생 시작" })).toHaveFocus());
     expect(await store.loadSlot(AUTOSAVE_SLOT_NAME)).toEqual(progressedAutosave);
     fireEvent.click(screen.getByRole("button", { name: "현재 세션으로 돌아가기" }));
@@ -122,7 +128,7 @@ describe("App UI integration (DET-01, SAVE-01/02, UX-01/02)", () => {
     fireEvent.click(screen.getByText("고급 설정 · 시드"));
     fireEvent.change(screen.getByLabelText("시드"), { target: { value: "ux-02-replacement" } });
     fireEvent.click(screen.getByRole("button", { name: "새 인생 시작" }));
-    fireEvent.click(await screen.findByRole("button", { name: "확정하고 시작" }));
+    fireEvent.click(await screen.findByRole("button", { name: "이 삶 시작" }));
     await screen.findByRole("heading", { name: "생애 기록" });
 
     const replacedAutosave = await store.loadSlot(AUTOSAVE_SLOT_NAME);
@@ -132,7 +138,7 @@ describe("App UI integration (DET-01, SAVE-01/02, UX-01/02)", () => {
     );
   });
 
-  it("generates a fresh default seed for each cancelled start request", async () => {
+  it("generates a fresh default seed after returning from a candidate preview", async () => {
     const random = vi.spyOn(Math, "random");
     random.mockReturnValueOnce(0.2).mockReturnValueOnce(0.3);
 
@@ -142,13 +148,154 @@ describe("App UI integration (DET-01, SAVE-01/02, UX-01/02)", () => {
       await waitFor(() => expect(startButton).toBeEnabled());
 
       fireEvent.click(startButton);
-      expect(screen.getByText("시드: leonida-200000")).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "취소" }));
+      expect(screen.getByText("시드: leonida-200000-0")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "뒤로" }));
 
-      fireEvent.click(startButton);
-      expect(screen.getByText("시드: leonida-300000")).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "확정하고 시작" }));
+      fireEvent.click(screen.getByRole("button", { name: "새 인생 시작" }));
+      expect(screen.getByText("시드: leonida-300000-1")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "이 삶 시작" }));
       await screen.findByRole("heading", { name: "생애 기록" });
+    } finally {
+      random.mockRestore();
+    }
+  });
+
+  it("UX-03 / LIFE-01 / DET-01: accepts the exact displayed family candidate and advances deterministically", async () => {
+    const store = new MemorySaveStore();
+    render(<App saveStore={store} />);
+    fireEvent.click(screen.getByText("고급 설정 · 시드"));
+    fireEvent.change(screen.getByLabelText("시드"), { target: { value: "leonida-001" } });
+    const startButton = screen.getByRole("button", { name: "새 인생 시작" });
+    await waitFor(() => expect(startButton).toBeEnabled());
+    fireEvent.click(startButton);
+
+    const directCandidate = initialize("leonida-001", world);
+    const candidatePlayer = directCandidate.characters[directCandidate.playerId];
+    expect(candidatePlayer?.birthContext.kind).toBe("family");
+    const facts = screen.getByRole("region", { name: "현재 알려진 출발 조건" });
+    expect(facts).toHaveTextContent(candidatePlayer?.name ?? "");
+    expect(facts).toHaveTextContent("포트 겔혼");
+    expect(facts).toHaveTextContent("원가정");
+    expect(facts).toHaveTextContent("아기 포함 5명");
+    expect(facts).toHaveTextContent("US$11,040");
+    expect(facts).toHaveTextContent("가구 소득은 기준의 45%");
+    expect(facts).toHaveTextContent("실제 복지 자격 판정이 아닙니다");
+    expect(screen.getByText(/시드: leonida-001/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "이 삶 시작" }));
+    await screen.findByRole("heading", { name: "생애 기록" });
+    const savedInitial = await store.loadSlot(AUTOSAVE_SLOT_NAME);
+    const restoredInitial = restoreGameStateFromEnvelope(savedInitial?.envelope, world);
+    expect(restoredInitial.kind).toBe("ok");
+    if (restoredInitial.kind === "ok") {
+      expect(restoredInitial.state).toEqual(directCandidate);
+    }
+    expect(savedInitial?.envelope.state.lifeLog[0]?.kind).toBe("born");
+
+    const directProgress = step(directCandidate, { kind: "advance", maxMonths: 12 }, world);
+    expect(directProgress.kind).toBe("accepted");
+    fireEvent.click(screen.getByRole("button", { name: "12개월 진행" }));
+    await waitFor(async () => {
+      const savedProgress = await store.loadSlot(AUTOSAVE_SLOT_NAME);
+      expect(savedProgress).toBeDefined();
+      const restoredProgress = restoreGameStateFromEnvelope(savedProgress?.envelope, world);
+      expect(restoredProgress.kind).toBe("ok");
+      if (restoredProgress.kind === "ok" && directProgress.kind === "accepted") {
+        expect(restoredProgress.state).toEqual(directProgress.transition.state);
+      }
+    });
+  });
+
+  it("UX-03 / SAVE-02: previews care, rerolls repeatedly without changing the session or saves, and returns", async () => {
+    const store = new MemorySaveStore();
+    render(<App saveStore={store} />);
+    const sessionSeed = "birth-preview-preserved-session";
+    await startLifeFromTitle(sessionSeed);
+    const currentHeader = document.querySelector("main > header")?.textContent;
+    const activeAutosave = await store.loadSlot(AUTOSAVE_SLOT_NAME);
+    const namedState = initialize(sessionSeed, world);
+    await store.saveSlot("kept-slot", namedState, "2026-11-28T00:00:00.000Z");
+    const namedSave = await store.loadSlot("kept-slot");
+    const random = vi.spyOn(Math, "random");
+    random.mockReturnValueOnce(0.21).mockReturnValueOnce(0.47);
+
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "타이틀" }));
+      fireEvent.click(screen.getByText("고급 설정 · 시드"));
+      fireEvent.change(screen.getByLabelText("시드"), { target: { value: "ux-audit-5" } });
+      fireEvent.click(screen.getByRole("button", { name: "새 인생 시작" }));
+
+      const careCandidate = initialize("ux-audit-5", world);
+      const candidatePlayer = careCandidate.characters[careCandidate.playerId];
+      expect(candidatePlayer?.birthContext.kind).toBe("out-of-home-care");
+      const facts = screen.getByRole("region", { name: "현재 알려진 출발 조건" });
+      expect(facts).toHaveTextContent("보호양육");
+      expect(facts).toHaveTextContent("위탁보호");
+      expect(facts).toHaveTextContent("친부모 생존(보호 배치)");
+      expect(facts).toHaveTextContent("US$1,240");
+      expect(facts).not.toHaveTextContent("연방 빈곤 가이드라인");
+      expect(screen.getByText(/부모 사망 여부/)).toBeInTheDocument();
+      expect(screen.getByText(/시드: ux-audit-5/)).toBeInTheDocument();
+
+      const rerollButton = screen.getByRole("button", { name: "다시 뽑기" });
+      rerollButton.focus();
+      fireEvent.click(rerollButton);
+      expect(rerollButton).toHaveFocus();
+      expect(screen.getByRole("status")).toHaveTextContent("새 출생 후보로 바뀌었습니다.");
+      expect(screen.getByText("시드: leonida-210000-0")).toBeInTheDocument();
+      const firstRerolledPlayer = initialize("leonida-210000-0", world).characters["char-player"];
+      expect(screen.getByRole("region", { name: "현재 알려진 출발 조건" })).toHaveTextContent(
+        firstRerolledPlayer?.name ?? ""
+      );
+      expect(
+        firstRerolledPlayer?.birthContext.kind === "out-of-home-care" ||
+          (firstRerolledPlayer?.birthContext.kind === "family" &&
+            firstRerolledPlayer.birthContext.annualHouseholdIncomeCents <
+              firstRerolledPlayer.birthContext.fpgThresholdCents)
+      ).toBe(true);
+
+      fireEvent.click(rerollButton);
+      expect(rerollButton).toHaveFocus();
+      expect(screen.getByText("시드: leonida-470000-1")).toBeInTheDocument();
+      const secondRerolledPlayer = initialize("leonida-470000-1", world).characters["char-player"];
+      expect(
+        secondRerolledPlayer?.birthContext.kind === "out-of-home-care" ||
+          (secondRerolledPlayer?.birthContext.kind === "family" &&
+            secondRerolledPlayer.birthContext.annualHouseholdIncomeCents <
+              secondRerolledPlayer.birthContext.fpgThresholdCents)
+      ).toBe(true);
+      expect(await store.loadSlot(AUTOSAVE_SLOT_NAME)).toEqual(activeAutosave);
+      expect(await store.loadSlot("kept-slot")).toEqual(namedSave);
+
+      fireEvent.click(screen.getByRole("button", { name: "뒤로" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "새 인생 시작" })).toHaveFocus());
+      expect(await store.loadSlot(AUTOSAVE_SLOT_NAME)).toEqual(activeAutosave);
+      expect(await store.loadSlot("kept-slot")).toEqual(namedSave);
+      fireEvent.click(screen.getByRole("button", { name: "현재 세션으로 돌아가기" }));
+      expect(document.querySelector("main > header")?.textContent).toBe(currentHeader);
+
+      const restoredSession = restoreGameStateFromEnvelope(activeAutosave?.envelope, world);
+      expect(restoredSession.kind).toBe("ok");
+      if (restoredSession.kind === "ok") {
+        const directContinuation = step(
+          restoredSession.state,
+          { kind: "advance", maxMonths: 12 },
+          world
+        );
+        expect(directContinuation.kind).toBe("accepted");
+        fireEvent.click(screen.getByRole("button", { name: "12개월 진행" }));
+        await waitFor(async () => {
+          const savedContinuation = await store.loadSlot(AUTOSAVE_SLOT_NAME);
+          const restoredContinuation = restoreGameStateFromEnvelope(
+            savedContinuation?.envelope,
+            world
+          );
+          expect(restoredContinuation.kind).toBe("ok");
+          if (restoredContinuation.kind === "ok" && directContinuation.kind === "accepted") {
+            expect(restoredContinuation.state).toEqual(directContinuation.transition.state);
+          }
+        });
+      }
     } finally {
       random.mockRestore();
     }
@@ -275,13 +422,16 @@ describe("App UI integration (DET-01, SAVE-01/02, UX-01/02)", () => {
     const startButton = screen.getByRole("button", { name: "새 인생 시작" });
     await waitFor(() => expect(startButton).toBeEnabled());
     fireEvent.click(startButton);
-    fireEvent.click(await screen.findByRole("button", { name: "확정하고 시작" }));
+    fireEvent.click(await screen.findByRole("button", { name: "이 삶 시작" }));
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent(/첫 자동 저장에 실패했습니다/);
     });
     expect(await memory.loadSlot(AUTOSAVE_SLOT_NAME)).toEqual(previousAutosave);
     expect(screen.queryByRole("region", { name: "생애 기록" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "출생 조건 미리보기" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "이 삶 시작" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "뒤로" }));
     fireEvent.click(screen.getByRole("button", { name: "저장 관리" }));
     expect(screen.getByRole("heading", { name: "저장 관리" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "자동 저장 이어하기" })).toBeInTheDocument();

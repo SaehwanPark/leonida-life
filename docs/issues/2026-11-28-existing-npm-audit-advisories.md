@@ -4,6 +4,7 @@
 - 우선순위: P1 (제품 의존성 High 권고 포함)
 - 발견 날짜: 2026-11-28
 - 해결 날짜: 2026-11-28
+- 해결 PR: [#70](https://github.com/SaehwanPark/leonida-life/pull/70) (병합 커밋 `b345962`)
 - 관련 슬라이스: [Zod·Vitest 의존성 보안 권고 수정](../slices/2026-11-28-dependency-advisory-remediation.md)
 
 ## 기대 결과

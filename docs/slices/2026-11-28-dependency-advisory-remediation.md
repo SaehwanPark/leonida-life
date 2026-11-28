@@ -31,4 +31,4 @@
 - 검증 통과: `npm run lint`, `npm run typecheck`, `npm test` (19개 파일, 123개 테스트), `npm run build`, `npm run validate:world` (467개 한국어 키), `npm run test:e2e` (2개), `npm audit --omit=dev`, `npm audit` (각 0 vulnerabilities). 보안 취약점 재현 PoC를 실행하지 않고 advisory의 patched versions, 설치 트리, 기존 입력 계약 테스트로 수정 여부를 확인했다.
 - 빌드 경고: Zod의 `@__PURE__` 주석 위치 경고 2건과 기존 번들 500 kB 초과 경고는 오류가 아니며 build는 통과했다. npm install은 승인되지 않은 의존성 install script를 실행하지 않았다는 경고를 내지만 테스트/build 성공을 확인했다.
 - 버전: 제품 `0.10.0` → `0.10.1`; 엔진 `0.5.15`, World Pack `0.6.0-m6`, save schema `6` 유지.
-- 완료 상태: 구현·검증 완료, 현재 `codex/npm-audit-advisory-remediation` 브랜치에서 PR/머지 진행 전이다.
+- 완료 상태: PR [#70](https://github.com/SaehwanPark/leonida-life/pull/70)이 2026-11-28에 `main`으로 병합됐다 (`b345962`). 관련 로컬 P1 이슈를 해결 완료로 기록했다.

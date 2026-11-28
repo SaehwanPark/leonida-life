@@ -23,6 +23,18 @@ import type { ChildhoodActivityFocus } from "../simulation/development.js";
 
 export type CareerFocus = "steady" | "auto-job-search" | "prioritize-training";
 export type SavingsFocus = "balanced" | "frugal" | "invest-savings";
+export type LifeFocus =
+  | "balanced"
+  | "family-care"
+  | "career-craft"
+  | "community-roots"
+  | "personal-freedom";
+
+export type LifeActionKind =
+  | "negotiate-arrears"
+  | "nurture-relationship"
+  | "community-engagement"
+  | "enjoy-surplus-experience";
 
 export type DomainEvent =
   | Readonly<{
@@ -198,6 +210,17 @@ export type DomainEvent =
       savingsFocus: SavingsFocus;
       activityFocus: ChildhoodActivityFocus;
       careerFocus: CareerFocus;
+      lifeFocus?: LifeFocus;
+    }>
+  | Readonly<{
+      kind: "life-action-taken";
+      month: MonthIndex;
+      actionKind: LifeActionKind;
+      targetId?: CharacterId;
+      targetName?: string;
+      cashDeltaCents: Cents;
+      arrearsReliefCents?: Cents;
+      summaryKey: string;
     }>
   | Readonly<{
       kind: "died";
@@ -266,6 +289,9 @@ export type LifeSummary = Readonly<{
   legalRecordCount: number;
   relationshipCount: number;
   resolvedEncounterCount: number;
+  finalLifeFocus?: LifeFocus;
+  closeRelationshipCount?: number;
+  lifeActionCounts?: Readonly<Record<LifeActionKind, number>>;
   notableChoices: readonly Readonly<{
     month: MonthIndex;
     encounterId: EncounterId;

@@ -13,6 +13,8 @@ import type {
   ActiveEncounter,
   CareerFocus,
   DomainEvent,
+  LifeActionKind,
+  LifeFocus,
   LifeSummary,
   SavingsFocus
 } from "../domain/events.js";
@@ -29,6 +31,7 @@ import {
   deriveAgeYears,
   subtractCents,
   toMonthIndex,
+  type CharacterId,
   type ChoiceId,
   type EncounterId,
   type MonthIndex,
@@ -73,12 +76,14 @@ import {
 } from "./population.js";
 import {
   RETIREMENT_AGE_YEARS,
+  allocateUniqueId,
   assignCharacterEmployment,
   checkEmploymentEligibility,
   createNpcCharacter,
   ensureNpcIndependentHousehold,
   releaseCharacterOrganizationMembership,
-  terminateCharacterEmployment
+  terminateCharacterEmployment,
+  upsertRelationship
 } from "./transitions.js";
 import {
   applyEncounterOutcomeTransition,
@@ -108,12 +113,13 @@ export {
   type ScheduledParticipantPolicy
 };
 
-export const ENGINE_VERSION = "0.5.9" as const;
+export const ENGINE_VERSION = "0.5.10" as const;
 
 export type PlayerPolicy = Readonly<{
   savingsFocus: SavingsFocus;
   activityFocus: ChildhoodActivityFocus;
   careerFocus: CareerFocus;
+  lifeFocus?: LifeFocus;
 }>;
 
 export type GamePhase =
@@ -155,13 +161,22 @@ export type PerformableAction =
   | "upgrade-housing"
   | "downgrade-housing"
   | "deposit-savings"
-  | "withdraw-savings";
+  | "withdraw-savings"
+  | "negotiate-arrears"
+  | "nurture-relationship"
+  | "community-engagement"
+  | "enjoy-surplus-experience";
 
 export type Command =
   | Readonly<{ kind: "advance"; maxMonths: number }>
   | Readonly<{ kind: "choose"; encounterId: EncounterId; choiceId: ChoiceId }>
   | Readonly<{ kind: "set-policy"; policy: PlayerPolicy }>
-  | Readonly<{ kind: "perform-action"; action: PerformableAction; occupationId?: string }>
+  | Readonly<{
+      kind: "perform-action";
+      action: PerformableAction;
+      occupationId?: string;
+      targetCharacterId?: CharacterId;
+    }>
   | Readonly<{ kind: "move-region"; toRegionId: RegionId }>;
 
 export type CommandError =
@@ -182,7 +197,12 @@ export type CommandError =
   | "incarcerated"
   | "retired"
   | "job-search-limit-reached"
-  | "ineligible-occupation";
+  | "ineligible-occupation"
+  | "insufficient-time"
+  | "no-living-relationship"
+  | "action-cooldown"
+  | "insufficient-surplus"
+  | "invalid-target";
 
 export type Transition = Readonly<{
   state: GameState;
@@ -246,6 +266,20 @@ function buildLifeSummary(
 ): LifeSummary {
   const ageMonths = deriveAgeMonths(player.birthMonth, deathMonth);
   const ageYears = deriveAgeYears(player.birthMonth, deathMonth);
+  const lifeActionCounts: Record<LifeActionKind, number> = {
+    "negotiate-arrears": 0,
+    "nurture-relationship": 0,
+    "community-engagement": 0,
+    "enjoy-surplus-experience": 0
+  };
+  for (const ev of state.lifeLog) {
+    if (ev.kind === "life-action-taken") {
+      lifeActionCounts[ev.actionKind] += 1;
+    }
+  }
+  const closeRelationshipCount = state.relationships.filter(
+    (rel) => rel.fromId === player.id && rel.closeness >= 0.7 && rel.trust >= 0.65
+  ).length;
   return {
     playerName: player.name,
     birthMonth: player.birthMonth,
@@ -268,6 +302,9 @@ function buildLifeSummary(
     legalRecordCount: player.legalRecordCount,
     relationshipCount: state.relationships.length,
     resolvedEncounterCount: state.notableChoices.length,
+    finalLifeFocus: state.policy.lifeFocus ?? "balanced",
+    closeRelationshipCount,
+    lifeActionCounts,
     notableChoices: state.notableChoices
   };
 }
@@ -791,7 +828,8 @@ export function initialize(seed: string, world: LoadedWorld): GameState {
     policy: {
       savingsFocus: "balanced",
       activityFocus: "balanced",
-      careerFocus: "steady"
+      careerFocus: "steady",
+      lifeFocus: "balanced"
     },
     playerId,
     characters,
@@ -810,6 +848,191 @@ export function initialize(seed: string, world: LoadedWorld): GameState {
     lifeLog: [bornEvent],
     rng
   };
+}
+
+function applyQuarterlyLifeFocusEffects(params: Readonly<{
+  lifeFocus: LifeFocus;
+  player: Character;
+  household: Household;
+  characters: Readonly<Record<string, Character>>;
+  relationships: readonly Relationship[];
+  ageMonths: number;
+  isIncarcerated: boolean;
+  nextMonth: MonthIndex;
+  remainingHours: number;
+  world: LoadedWorld;
+}>): Readonly<{
+  player: Character;
+  relationships: readonly Relationship[];
+}> {
+  const {
+    lifeFocus,
+    player,
+    household,
+    characters,
+    relationships,
+    ageMonths,
+    isIncarcerated,
+    nextMonth,
+    remainingHours,
+    world
+  } = params;
+  if (
+    lifeFocus === "balanced" ||
+    isIncarcerated ||
+    ageMonths < ADULTHOOD_MONTHS ||
+    ageMonths % 3 !== 0
+  ) {
+    return { player, relationships };
+  }
+
+  switch (lifeFocus) {
+    case "career-craft": {
+      if ((player.employment.kind !== "employed" && player.training === null) || remainingHours < 15) {
+        return { player, relationships };
+      }
+      const trainingSkill =
+        player.training !== null
+          ? world.trainingProgramsById.get(player.training.programId)?.skillId
+          : undefined;
+      const skillId =
+        trainingSkill ??
+        (player.employment.kind === "employed" &&
+        (player.employment.occupationId.includes("mechanic") ||
+          player.employment.occupationId.includes("mill") ||
+          player.employment.occupationId.includes("marina"))
+          ? "mechanics"
+          : (player.skills["mechanics"] ?? 0) > (player.skills["literacy"] ?? 0)
+            ? "mechanics"
+            : "literacy");
+      const currentSkill = player.skills[skillId] ?? 0;
+      return {
+        player: {
+          ...player,
+          skills: {
+            ...player.skills,
+            [skillId]: applyDiminishingGrowth(currentSkill, 0.85, 0.015)
+          },
+          attributes: {
+            ...player.attributes,
+            practical: applyDiminishingGrowth(player.attributes.practical, 0.9, 0.004)
+          }
+        },
+        relationships
+      };
+    }
+
+    case "family-care": {
+      const kinKinds = new Set<Relationship["kind"]>([
+        "parent",
+        "guardian",
+        "partner",
+        "spouse",
+        "child",
+        "sibling"
+      ]);
+      const livingKin = relationships
+        .filter(
+          (r) =>
+            r.fromId === player.id &&
+            kinKinds.has(r.kind) &&
+            characters[r.toId]?.survival.kind === "alive"
+        )
+        .sort((a, b) => b.closeness - a.closeness || a.toId.localeCompare(b.toId))[0];
+      const nextRelationships =
+        livingKin !== undefined
+          ? upsertRelationship(relationships, {
+              fromId: player.id,
+              toId: livingKin.toId,
+              closenessDelta: 0.02,
+              trustDelta: 0.015,
+              month: nextMonth
+            })
+          : relationships;
+      const hasCoResident = household.memberIds.some(
+        (mid) => mid !== player.id && characters[mid]?.survival.kind === "alive"
+      );
+      return {
+        player: hasCoResident
+          ? {
+              ...player,
+              attributes: {
+                ...player.attributes,
+                social: applyDiminishingGrowth(player.attributes.social, 0.9, 0.004)
+              }
+            }
+          : player,
+        relationships: nextRelationships
+      };
+    }
+
+    case "community-roots": {
+      if (remainingHours < 15) {
+        return { player, relationships };
+      }
+      const communityKinds = new Set<Relationship["kind"]>([
+        "friend",
+        "acquaintance",
+        "mentor",
+        "coworker"
+      ]);
+      const localContact = relationships
+        .filter(
+          (r) =>
+            r.fromId === player.id &&
+            communityKinds.has(r.kind) &&
+            characters[r.toId]?.survival.kind === "alive" &&
+            characters[r.toId]?.regionId === player.regionId
+        )
+        .sort((a, b) => b.closeness - a.closeness || a.toId.localeCompare(b.toId))[0];
+      const nextRelationships =
+        localContact !== undefined
+          ? upsertRelationship(relationships, {
+              fromId: player.id,
+              toId: localContact.toId,
+              closenessDelta: 0.025,
+              trustDelta: 0.02,
+              month: nextMonth
+            })
+          : relationships;
+      return {
+        player: {
+          ...player,
+          attributes: {
+            ...player.attributes,
+            social: applyDiminishingGrowth(player.attributes.social, 0.9, 0.006),
+            selfRegulation: applyDiminishingGrowth(player.attributes.selfRegulation, 0.9, 0.003)
+          }
+        },
+        relationships: nextRelationships
+      };
+    }
+
+    case "personal-freedom": {
+      if (remainingHours < 25 || (player.arrearsCents as number) > 0) {
+        return { player, relationships };
+      }
+      const nextHealth =
+        player.health.condition === "chronic-strain" && player.health.recoveryMonthsRemaining >= 2
+          ? {
+              ...player.health,
+              recoveryMonthsRemaining: player.health.recoveryMonthsRemaining - 1
+            }
+          : player.health;
+      return {
+        player: {
+          ...player,
+          health: nextHealth,
+          attributes: {
+            ...player.attributes,
+            creativity: applyDiminishingGrowth(player.attributes.creativity, 0.9, 0.006),
+            physical: applyDiminishingGrowth(player.attributes.physical, 0.9, 0.004)
+          }
+        },
+        relationships
+      };
+    }
+  }
 }
 
 function advanceSingleMonth(
@@ -1659,6 +1882,19 @@ function advanceSingleMonth(
     nextCharacters,
     nextMonth
   );
+  const lifeFocusStep = applyQuarterlyLifeFocusEffects({
+    lifeFocus: state.policy.lifeFocus ?? "balanced",
+    player: updatedPlayer,
+    household: updatedHousehold,
+    characters: nextCharacters,
+    relationships: state.relationships,
+    ageMonths,
+    isIncarcerated,
+    nextMonth,
+    remainingHours: postBudgetTime.remainingHours,
+    world
+  });
+  updatedPlayer = lifeFocusStep.player;
   const playerHealthStep = stepCharacterHealth(
     updatedPlayer.health,
     ageYears,
@@ -1709,6 +1945,7 @@ function advanceSingleMonth(
       ...state.households,
       [updatedHousehold.id]: updatedHousehold
     },
+    relationships: lifeFocusStep.relationships,
     worldRegions: nextWorldRegions,
     organizations: nextOrganizations,
     appliedShocks: nextShocks,
@@ -2024,12 +2261,21 @@ function handleSetPolicy(state: GameState, policy: PlayerPolicy): StepResult {
     return { kind: "rejected", reason: "awaiting-choice" };
   }
 
+  const nextLifeFocus = policy.lifeFocus ?? state.policy.lifeFocus ?? "balanced";
+  const normalizedPolicy: PlayerPolicy = {
+    savingsFocus: policy.savingsFocus,
+    activityFocus: policy.activityFocus,
+    careerFocus: policy.careerFocus,
+    lifeFocus: nextLifeFocus
+  };
+
   const policyEvent: DomainEvent = {
     kind: "policy-changed",
     month: state.currentMonth,
-    savingsFocus: policy.savingsFocus,
-    activityFocus: policy.activityFocus,
-    careerFocus: policy.careerFocus
+    savingsFocus: normalizedPolicy.savingsFocus,
+    activityFocus: normalizedPolicy.activityFocus,
+    careerFocus: normalizedPolicy.careerFocus,
+    lifeFocus: nextLifeFocus
   };
 
   return {
@@ -2037,7 +2283,7 @@ function handleSetPolicy(state: GameState, policy: PlayerPolicy): StepResult {
     transition: {
       state: {
         ...state,
-        policy,
+        policy: normalizedPolicy,
         lifeLog: [...state.lifeLog, policyEvent]
       },
       events: [policyEvent]
@@ -2091,11 +2337,25 @@ function handleMoveRegion(
   };
 }
 
+function resolveLastLifeActionMonth(
+  lifeLog: readonly DomainEvent[],
+  actionKind: LifeActionKind
+): MonthIndex | null {
+  for (let i = lifeLog.length - 1; i >= 0; i -= 1) {
+    const ev = lifeLog[i];
+    if (ev?.kind === "life-action-taken" && ev.actionKind === actionKind) {
+      return ev.month;
+    }
+  }
+  return null;
+}
+
 function handlePerformAction(
   state: GameState,
   action: PerformableAction,
   world: LoadedWorld,
-  occupationId?: string
+  occupationId?: string,
+  targetCharacterId?: CharacterId
 ): StepResult {
   if (state.phase.kind === "ended") {
     return { kind: "rejected", reason: "ended" };
@@ -2420,6 +2680,513 @@ function handlePerformAction(
         }
       };
     }
+
+    case "negotiate-arrears": {
+      const currentHousehold = requireHousehold(state, player.householdId);
+      const personalArrears = player.arrearsCents as number;
+      const householdArrears = currentHousehold.arrearsCents as number;
+      const totalArrears = personalArrears + householdArrears;
+      if (totalArrears <= 0) {
+        return { kind: "rejected", reason: "no-arrears" };
+      }
+      const lastActionMonth = resolveLastLifeActionMonth(state.lifeLog, "negotiate-arrears");
+      if (lastActionMonth !== null && (state.currentMonth as number) - (lastActionMonth as number) < 6) {
+        return { kind: "rejected", reason: "action-cooldown" };
+      }
+
+      const hasActiveOrDefaultedDebt = player.debts.some(
+        (d) => d.status === "active" || d.status === "defaulted"
+      );
+      let reliefCentsNum: number;
+      let nextDebts = player.debts;
+      let summaryKey: string;
+      const emittedEvents: DomainEvent[] = [];
+
+      if (!hasActiveOrDefaultedDebt && totalArrears >= 40000) {
+        reliefCentsNum = Math.min(120000, totalArrears);
+        const principal = asCents(reliefCentsNum);
+        const installmentPlan: DebtContract = {
+          id: `plan-${String(state.currentMonth)}-${String(player.debts.length + 1)}`,
+          lenderKey: "lender.pg.credit-union",
+          principalCents: principal,
+          remainingCents: principal,
+          monthlyInterestBps: 25,
+          minimumMonthlyPaymentCents: asCents(Math.max(3000, Math.ceil(reliefCentsNum / 24))),
+          missedMonths: 0,
+          status: "active"
+        };
+        nextDebts = [...player.debts, installmentPlan];
+        summaryKey = "lifeAction.negotiateArrears.installment";
+      } else {
+        reliefCentsNum = Math.min(
+          totalArrears,
+          Math.min(45000, Math.max(15000, Math.round(totalArrears * 0.3)))
+        );
+        summaryKey = "lifeAction.negotiateArrears.hardship";
+      }
+
+      const personalRelief = Math.min(personalArrears, reliefCentsNum);
+      const householdRelief = Math.min(householdArrears, reliefCentsNum - personalRelief);
+      const nextPersonalArrears = asCents(personalArrears - personalRelief);
+      const nextHouseholdArrears = asCents(householdArrears - householdRelief);
+      const updatedHousehold: Household = {
+        ...currentHousehold,
+        arrearsCents: nextHouseholdArrears
+      };
+
+      const countableIncome = calculateCountableMonthlyIncomeCents(player);
+      const nextBenefits = evaluateBenefitsEligibility(
+        countableIncome,
+        world.pack.fpgGuidelines.baseCents,
+        ageMonths,
+        player.carePlacement,
+        player.training !== null
+      );
+      const updatedPlayer: Character = {
+        ...player,
+        arrearsCents: nextPersonalArrears,
+        debts: nextDebts,
+        benefits: {
+          foodAssistanceActive: player.benefits.foodAssistanceActive || nextBenefits.foodAssistanceActive,
+          healthSubsidyActive: player.benefits.healthSubsidyActive || nextBenefits.healthSubsidyActive,
+          independentLivingSupportActive:
+            player.benefits.independentLivingSupportActive ||
+            nextBenefits.independentLivingSupportActive
+        }
+      };
+      const actionEv: DomainEvent = {
+        kind: "life-action-taken",
+        month: state.currentMonth,
+        actionKind: "negotiate-arrears",
+        cashDeltaCents: asCents(0),
+        arrearsReliefCents: asCents(personalRelief + householdRelief),
+        summaryKey
+      };
+      emittedEvents.push(actionEv);
+      return {
+        kind: "accepted",
+        transition: {
+          state: {
+            ...state,
+            characters: {
+              ...state.characters,
+              [updatedPlayer.id]: updatedPlayer
+            },
+            households: {
+              ...state.households,
+              [updatedHousehold.id]: updatedHousehold
+            },
+            lifeLog: [...state.lifeLog, ...emittedEvents]
+          },
+          events: emittedEvents
+        }
+      };
+    }
+
+    case "nurture-relationship": {
+      const lastActionMonth = resolveLastLifeActionMonth(state.lifeLog, "nurture-relationship");
+      if (lastActionMonth !== null && (state.currentMonth as number) - (lastActionMonth as number) < 2) {
+        return { kind: "rejected", reason: "action-cooldown" };
+      }
+      const currentHousehold = requireHousehold(state, player.householdId);
+      const timeBudget = calculateMonthlyTimeBudget(
+        player,
+        currentHousehold,
+        state.characters,
+        state.currentMonth
+      );
+      if (timeBudget.remainingHours < 10) {
+        return { kind: "rejected", reason: "insufficient-time" };
+      }
+
+      const livingRelationships = state.relationships.filter((rel) => {
+        if (rel.fromId !== player.id) {
+          return false;
+        }
+        const target = state.characters[rel.toId];
+        return target !== undefined && target.survival.kind === "alive";
+      });
+      if (livingRelationships.length === 0) {
+        return { kind: "rejected", reason: "no-living-relationship" };
+      }
+
+      const chosenRel =
+        targetCharacterId !== undefined
+          ? livingRelationships.find((r) => r.toId === targetCharacterId)
+          : [...livingRelationships].sort((a, b) => {
+              const aSameRegion = state.characters[a.toId]?.regionId === player.regionId ? 0 : 1;
+              const bSameRegion = state.characters[b.toId]?.regionId === player.regionId ? 0 : 1;
+              return aSameRegion - bSameRegion || b.closeness - a.closeness || a.toId.localeCompare(b.toId);
+            })[0];
+      if (chosenRel === undefined) {
+        return { kind: "rejected", reason: "invalid-target" };
+      }
+      const targetChar = state.characters[chosenRel.toId];
+      if (targetChar === undefined || targetChar.survival.kind !== "alive") {
+        return { kind: "rejected", reason: "invalid-target" };
+      }
+
+      const supportive = (player.cashCents as number) >= 150000;
+      const supportCostCents = supportive ? 12000 : 0;
+      const closenessDelta = supportive ? 0.09 : 0.05;
+      const trustDelta = supportive ? 0.08 : 0.05;
+
+      let nextRelationships = upsertRelationship(state.relationships, {
+        fromId: player.id,
+        toId: targetChar.id,
+        closenessDelta,
+        trustDelta,
+        month: state.currentMonth
+      });
+      if (
+        state.relationships.some((r) => r.fromId === targetChar.id && r.toId === player.id)
+      ) {
+        nextRelationships = upsertRelationship(nextRelationships, {
+          fromId: targetChar.id,
+          toId: player.id,
+          closenessDelta: closenessDelta * 0.75,
+          trustDelta: trustDelta * 0.75,
+          month: state.currentMonth
+        });
+      }
+
+      const updatedTarget: Character =
+        supportive &&
+        targetChar.householdId !== player.householdId &&
+        (targetChar.cashCents as number) < 150000
+          ? {
+              ...targetChar,
+              cashCents: addCents(targetChar.cashCents, asCents(supportCostCents))
+            }
+          : targetChar;
+      const updatedPlayer: Character = {
+        ...player,
+        cashCents: subtractCents(player.cashCents, asCents(supportCostCents)),
+        attributes: {
+          ...player.attributes,
+          social: applyDiminishingGrowth(player.attributes.social, 0.92, supportive ? 0.012 : 0.018)
+        }
+      };
+      const actionEv: DomainEvent = {
+        kind: "life-action-taken",
+        month: state.currentMonth,
+        actionKind: "nurture-relationship",
+        targetId: targetChar.id,
+        targetName: targetChar.name,
+        cashDeltaCents: asCents(-supportCostCents),
+        summaryKey: supportive
+          ? "lifeAction.nurtureRelationship.supportive"
+          : "lifeAction.nurtureRelationship.time"
+      };
+      return {
+        kind: "accepted",
+        transition: {
+          state: {
+            ...state,
+            characters: {
+              ...state.characters,
+              [updatedPlayer.id]: updatedPlayer,
+              [updatedTarget.id]: updatedTarget
+            },
+            relationships: nextRelationships,
+            lifeLog: [...state.lifeLog, actionEv]
+          },
+          events: [actionEv]
+        }
+      };
+    }
+
+    case "community-engagement": {
+      const lastActionMonth = resolveLastLifeActionMonth(state.lifeLog, "community-engagement");
+      if (lastActionMonth !== null && (state.currentMonth as number) - (lastActionMonth as number) < 3) {
+        return { kind: "rejected", reason: "action-cooldown" };
+      }
+      const currentHousehold = requireHousehold(state, player.householdId);
+      const timeBudget = calculateMonthlyTimeBudget(
+        player,
+        currentHousehold,
+        state.characters,
+        state.currentMonth
+      );
+      if (timeBudget.remainingHours < 15) {
+        return { kind: "rejected", reason: "insufficient-time" };
+      }
+
+      const communityKinds = new Set<Relationship["kind"]>([
+        "friend",
+        "acquaintance",
+        "mentor",
+        "coworker"
+      ]);
+      const localContacts = state.relationships.filter((rel) => {
+        if (rel.fromId !== player.id || !communityKinds.has(rel.kind)) {
+          return false;
+        }
+        const target = state.characters[rel.toId];
+        return (
+          target !== undefined &&
+          target.survival.kind === "alive" &&
+          target.regionId === player.regionId
+        );
+      });
+
+      let nextRng = state.rng;
+      const nextCharacters = { ...state.characters };
+      let nextHouseholds = { ...state.households };
+      let nextRelationships = [...state.relationships];
+      const emittedEvents: DomainEvent[] = [];
+      let contactId: CharacterId | undefined;
+      let contactName: string | undefined;
+
+      if (localContacts.length < 3) {
+        const givenSample = sampleIntRange(
+          nextRng.population,
+          0,
+          world.pack.namePool.givenNames.length - 1
+        );
+        const familySample = sampleIntRange(
+          givenSample.next,
+          0,
+          world.pack.namePool.familyNames.length - 1
+        );
+        nextRng = { ...nextRng, population: familySample.next };
+        const given = world.pack.namePool.givenNames[givenSample.value] ?? "다니엘";
+        const family = world.pack.namePool.familyNames[familySample.value] ?? "카터";
+        const npcId = allocateUniqueId(
+          `char-neighbor-${String(state.currentMonth)}`,
+          nextCharacters,
+          asCharacterId
+        );
+        const adultBaseCost =
+          world.regionsById.get(player.regionId)?.adultMonthlyEssentialCostCents ?? 135000;
+        const hhRes = ensureNpcIndependentHousehold(
+          nextHouseholds,
+          npcId,
+          player.regionId,
+          asCents(adultBaseCost)
+        );
+        nextHouseholds = { ...hhRes.households };
+        const peerBirthYear = Math.max(
+          1950,
+          world.pack.baseBirthYear + Math.max(0, ageYears - 24)
+        );
+        const neighbor = createNpcCharacter({
+          id: npcId,
+          name: `${given} ${family}`,
+          birthMonth: toMonthIndex(peerBirthYear, world.pack.baseBirthMonth),
+          origin: "procedural",
+          resolution: "active",
+          lastUpdatedMonth: state.currentMonth,
+          regionId: player.regionId,
+          householdId: hhRes.householdId,
+          attributes: {
+            problemSolving: 0.48,
+            practical: 0.54,
+            social: 0.62,
+            selfRegulation: 0.56,
+            physical: 0.5,
+            creativity: 0.5
+          }
+        });
+        nextCharacters[npcId] = neighbor;
+        nextRelationships = [
+          ...upsertRelationship(
+            upsertRelationship(nextRelationships, {
+              fromId: player.id,
+              toId: npcId,
+              kind: "acquaintance",
+              closenessDelta: 0.35,
+              trustDelta: 0.35,
+              month: state.currentMonth
+            }),
+            {
+              fromId: npcId,
+              toId: player.id,
+              kind: "acquaintance",
+              closenessDelta: 0.35,
+              trustDelta: 0.35,
+              month: state.currentMonth
+            }
+          )
+        ];
+        contactId = npcId;
+        contactName = neighbor.name;
+        emittedEvents.push({
+          kind: "relationship-updated",
+          month: state.currentMonth,
+          targetId: npcId,
+          targetName: neighbor.name,
+          relationshipKind: "acquaintance"
+        });
+      } else {
+        const picked = [...localContacts].sort(
+          (a, b) => b.closeness - a.closeness || a.toId.localeCompare(b.toId)
+        )[0];
+        if (picked !== undefined) {
+          contactId = picked.toId;
+          contactName = nextCharacters[picked.toId]?.name;
+          nextRelationships = [
+            ...upsertRelationship(nextRelationships, {
+              fromId: player.id,
+              toId: picked.toId,
+              closenessDelta: 0.04,
+              trustDelta: 0.04,
+              month: state.currentMonth
+            })
+          ];
+        }
+      }
+
+      const updatedPlayer: Character = {
+        ...player,
+        attributes: {
+          ...player.attributes,
+          social: applyDiminishingGrowth(player.attributes.social, 0.92, 0.025),
+          selfRegulation: applyDiminishingGrowth(player.attributes.selfRegulation, 0.92, 0.015)
+        }
+      };
+      nextCharacters[updatedPlayer.id] = updatedPlayer;
+      const actionEv: DomainEvent = {
+        kind: "life-action-taken",
+        month: state.currentMonth,
+        actionKind: "community-engagement",
+        ...(contactId !== undefined ? { targetId: contactId } : {}),
+        ...(contactName !== undefined ? { targetName: contactName } : {}),
+        cashDeltaCents: asCents(0),
+        summaryKey: "lifeAction.communityEngagement"
+      };
+      emittedEvents.push(actionEv);
+      return {
+        kind: "accepted",
+        transition: {
+          state: {
+            ...state,
+            characters: nextCharacters,
+            households: nextHouseholds,
+            relationships: nextRelationships,
+            lifeLog: [...state.lifeLog, ...emittedEvents],
+            rng: nextRng
+          },
+          events: emittedEvents
+        }
+      };
+    }
+
+    case "enjoy-surplus-experience": {
+      const experienceCost = asCents(80000);
+      if (
+        (player.cashCents as number) < (experienceCost as number) ||
+        (player.cashCents as number) + (player.savingsAssetsCents as number) < 200000
+      ) {
+        return { kind: "rejected", reason: "insufficient-surplus" };
+      }
+      const lastActionMonth = resolveLastLifeActionMonth(state.lifeLog, "enjoy-surplus-experience");
+      if (lastActionMonth !== null && (state.currentMonth as number) - (lastActionMonth as number) < 3) {
+        return { kind: "rejected", reason: "action-cooldown" };
+      }
+      const currentHousehold = requireHousehold(state, player.householdId);
+      const timeBudget = calculateMonthlyTimeBudget(
+        player,
+        currentHousehold,
+        state.characters,
+        state.currentMonth
+      );
+      if (timeBudget.remainingHours < 15) {
+        return { kind: "rejected", reason: "insufficient-time" };
+      }
+
+      const companionRel = [...state.relationships]
+        .filter((rel) => {
+          if (rel.fromId !== player.id) {
+            return false;
+          }
+          const target = state.characters[rel.toId];
+          return (
+            target !== undefined &&
+            target.survival.kind === "alive" &&
+            (target.householdId === player.householdId ||
+              (target.regionId === player.regionId &&
+                (rel.kind === "partner" || rel.kind === "spouse" || rel.kind === "friend")))
+          );
+        })
+        .sort((a, b) => b.closeness - a.closeness || a.toId.localeCompare(b.toId))[0];
+
+      const nextRelationships =
+        companionRel !== undefined
+          ? upsertRelationship(state.relationships, {
+              fromId: player.id,
+              toId: companionRel.toId,
+              closenessDelta: 0.04,
+              trustDelta: 0.03,
+              month: state.currentMonth
+            })
+          : state.relationships;
+      const companionName =
+        companionRel !== undefined ? state.characters[companionRel.toId]?.name : undefined;
+
+      const emittedEvents: DomainEvent[] = [];
+      let nextHealth = player.health;
+      if (player.health.condition === "chronic-strain") {
+        const nextRemaining = player.health.recoveryMonthsRemaining - 2;
+        if (nextRemaining <= 0) {
+          nextHealth = { ...DEFAULT_HEALTH_STATE };
+          emittedEvents.push({
+            kind: "health-changed",
+            month: state.currentMonth,
+            characterId: player.id,
+            characterName: player.name,
+            health: nextHealth
+          });
+        } else {
+          nextHealth = {
+            ...player.health,
+            recoveryMonthsRemaining: nextRemaining
+          };
+        }
+      }
+
+      const updatedPlayer: Character = {
+        ...player,
+        cashCents: subtractCents(player.cashCents, experienceCost),
+        health: nextHealth,
+        attributes: {
+          ...player.attributes,
+          creativity: applyDiminishingGrowth(player.attributes.creativity, 0.94, 0.03),
+          physical: applyDiminishingGrowth(player.attributes.physical, 0.94, 0.025)
+        }
+      };
+
+      const actionEv: DomainEvent = {
+        kind: "life-action-taken",
+        month: state.currentMonth,
+        actionKind: "enjoy-surplus-experience",
+        ...(companionRel !== undefined && companionName !== undefined
+          ? { targetId: companionRel.toId, targetName: companionName }
+          : {}),
+        cashDeltaCents: asCents(-(experienceCost as number)),
+        summaryKey:
+          companionName !== undefined
+            ? "lifeAction.enjoySurplusExperience.withCompanion"
+            : "lifeAction.enjoySurplusExperience"
+      };
+      emittedEvents.push(actionEv);
+
+      return {
+        kind: "accepted",
+        transition: {
+          state: {
+            ...state,
+            characters: {
+              ...state.characters,
+              [updatedPlayer.id]: updatedPlayer
+            },
+            relationships: nextRelationships,
+            lifeLog: [...state.lifeLog, ...emittedEvents]
+          },
+          events: emittedEvents
+        }
+      };
+    }
   }
 }
 
@@ -2436,7 +3203,13 @@ export function step(
     case "set-policy":
       return handleSetPolicy(state, command.policy);
     case "perform-action":
-      return handlePerformAction(state, command.action, world, command.occupationId);
+      return handlePerformAction(
+        state,
+        command.action,
+        world,
+        command.occupationId,
+        command.targetCharacterId
+      );
     case "move-region":
       return handleMoveRegion(state, command.toRegionId, world);
   }

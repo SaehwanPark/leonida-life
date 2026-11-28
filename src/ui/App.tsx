@@ -6,7 +6,7 @@ import {
 } from "../application/session.js";
 import { loadDefaultWorld } from "../content/worldLoader.js";
 import { asCents, asRegionId, deriveAgeMonths, deriveAgeYears } from "../domain/types.js";
-import type { CareerFocus, SavingsFocus } from "../domain/events.js";
+import type { CareerFocus, LifeFocus, SavingsFocus } from "../domain/events.js";
 import type { SaveSlotRecord } from "../persistence/saveEnvelope.js";
 import { createBrowserSaveStore, type SaveStore } from "../persistence/storage.js";
 import {
@@ -846,6 +846,26 @@ export function App({ saveStore }: AppProps) {
                     <option value="auto-job-search">{formatText(catalog, "career.auto-job-search")}</option>
                     <option value="prioritize-training">{formatText(catalog, "career.prioritize-training")}</option>
                   </select>
+
+                  <label htmlFor="life-focus-select">{formatText(catalog, "ui.lifeFocusLabel")}</label>
+                  <select
+                    id="life-focus-select"
+                    className={styles.select}
+                    value={gameState.policy.lifeFocus ?? "balanced"}
+                    onChange={(e) => {
+                      const nextLifeFocus = e.target.value as LifeFocus;
+                      dispatchCommand({
+                        kind: "set-policy",
+                        policy: { ...gameState.policy, lifeFocus: nextLifeFocus }
+                      });
+                    }}
+                  >
+                    <option value="balanced">{formatText(catalog, "lifeFocus.balanced")}</option>
+                    <option value="family-care">{formatText(catalog, "lifeFocus.family-care")}</option>
+                    <option value="career-craft">{formatText(catalog, "lifeFocus.career-craft")}</option>
+                    <option value="community-roots">{formatText(catalog, "lifeFocus.community-roots")}</option>
+                    <option value="personal-freedom">{formatText(catalog, "lifeFocus.personal-freedom")}</option>
+                  </select>
                 </>
               )}
             </div>
@@ -927,17 +947,31 @@ export function App({ saveStore }: AppProps) {
               )}
               {ageYears >= 18 &&
                 player !== undefined &&
+                household !== undefined &&
                 player.incarceratedMonthsRemaining === 0 &&
-                (player.arrearsCents as number) > 0 && (
-                <button
-                  type="button"
-                  className={styles.button}
-                  onClick={() => {
-                    dispatchCommand({ kind: "perform-action", action: "pay-arrears" });
-                  }}
-                >
-                  {formatText(catalog, "ui.payArrears")}
-                </button>
+                ((player.arrearsCents as number) > 0 || (household.arrearsCents as number) > 0) && (
+                <>
+                  {(player.arrearsCents as number) > 0 && (
+                    <button
+                      type="button"
+                      className={styles.button}
+                      onClick={() => {
+                        dispatchCommand({ kind: "perform-action", action: "pay-arrears" });
+                      }}
+                    >
+                      {formatText(catalog, "ui.payArrears")}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={styles.button}
+                    onClick={() => {
+                      dispatchCommand({ kind: "perform-action", action: "negotiate-arrears" });
+                    }}
+                  >
+                    {formatText(catalog, "ui.negotiateArrears")}
+                  </button>
+                </>
               )}
               {ageYears >= 18 && (player?.incarceratedMonthsRemaining ?? 0) === 0 && (
                 <>
@@ -995,6 +1029,40 @@ export function App({ saveStore }: AppProps) {
                   >
                     {formatText(catalog, "ui.withdrawSavings")}
                   </button>
+                  <button
+                    type="button"
+                    className={styles.button}
+                    onClick={() => {
+                      dispatchCommand({ kind: "perform-action", action: "nurture-relationship" });
+                    }}
+                  >
+                    {formatText(catalog, "ui.nurtureRelationship")}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.button}
+                    onClick={() => {
+                      dispatchCommand({ kind: "perform-action", action: "community-engagement" });
+                    }}
+                  >
+                    {formatText(catalog, "ui.communityEngagement")}
+                  </button>
+                  {player !== undefined &&
+                    (player.cashCents as number) >= 80000 &&
+                    (player.cashCents as number) + (player.savingsAssetsCents as number) >= 200000 && (
+                    <button
+                      type="button"
+                      className={styles.button}
+                      onClick={() => {
+                        dispatchCommand({
+                          kind: "perform-action",
+                          action: "enjoy-surplus-experience"
+                        });
+                      }}
+                    >
+                      {formatText(catalog, "ui.enjoySurplusExperience")}
+                    </button>
+                  )}
                 </>
               )}
             </div>

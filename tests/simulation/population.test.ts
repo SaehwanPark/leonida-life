@@ -259,6 +259,127 @@ describe("Mixed-resolution population, organization, and world shocks (M4)", () 
     expect(validateGameState(sim, testWorld)).toEqual([]);
   });
 
+  it("E2: out-of-home-care minor relocates when last caregiver dies, settling residual cash across save restore and 12 months", () => {
+    const guardianFatalPack = {
+      ...worldPackJson,
+      regions: worldPackJson.regions.map((r) => ({
+        ...r,
+        annualMortalityByAgeBand: r.annualMortalityByAgeBand.map((b) => {
+          if (b.minAgeYears === 18 && b.maxAgeYearsInclusive === 44) {
+            return { ...b, annualProbability: 0.999999 };
+          }
+          if (b.minAgeYears === 0 || (b.minAgeYears === 1 && b.maxAgeYearsInclusive === 17)) {
+            return { ...b, annualProbability: 0 };
+          }
+          return b;
+        })
+      }))
+    };
+    const fatalBase = validateWorldAndCatalog(guardianFatalPack, koCatalogJson);
+    const fatalWorld = {
+      ...fatalBase,
+      pack: { ...fatalBase.pack, sharedShocks: [], encounters: [] }
+    };
+    const safeChildPack = {
+      ...guardianFatalPack,
+      regions: worldPackJson.regions.map((r) => ({
+        ...r,
+        annualMortalityByAgeBand: r.annualMortalityByAgeBand.map((b) => ({
+          ...b,
+          annualProbability: 0
+        }))
+      }))
+    };
+    const safeBase = validateWorldAndCatalog(safeChildPack, koCatalogJson);
+    const safeWorld = {
+      ...safeBase,
+      pack: { ...safeBase.pack, sharedShocks: [], encounters: [] }
+    };
+
+    let sim = initialize("b1-orphan-seed", fatalWorld);
+    const originalBirthContext = sim.characters[sim.playerId]?.birthContext;
+    for (let i = 0; i < 24; i += 1) {
+      const res = step(sim, { kind: "advance", maxMonths: 1 }, fatalWorld);
+      if (res.kind === "accepted") {
+        sim = res.transition.state;
+        if (res.transition.events.some((e) => e.kind === "care-placement-changed")) {
+          break;
+        }
+      }
+    }
+
+    const firstCarePlayer = sim.characters[sim.playerId];
+    expect(firstCarePlayer?.carePlacement.kind).toBe("out-of-home-care");
+    if (firstCarePlayer === undefined) {
+      return;
+    }
+    const firstCareHhId = firstCarePlayer.householdId;
+    const firstCareHh = sim.households[firstCareHhId];
+    if (firstCareHh === undefined) {
+      return;
+    }
+    // Ensure a nonzero cash buffer in the first care household to verify dissolution settlement
+    sim = {
+      ...sim,
+      households: {
+        ...sim.households,
+        [firstCareHhId]: {
+          ...firstCareHh,
+          cashCents: asCents(200000)
+        }
+      }
+    };
+    const caregiverId = firstCareHh.guardianIds[0];
+    expect(caregiverId).toBeDefined();
+
+    const relocationEvents = [];
+    for (let i = 0; i < 12; i += 1) {
+      const res = step(sim, { kind: "advance", maxMonths: 1 }, fatalWorld);
+      expect(res.kind).toBe("accepted");
+      if (res.kind !== "accepted") {
+        return;
+      }
+      sim = res.transition.state;
+      relocationEvents.push(...res.transition.events);
+      if (res.transition.events.some((e) => e.kind === "care-placement-changed")) {
+        break;
+      }
+    }
+
+    expect(
+      relocationEvents.some((e) => e.kind === "npc-died" && e.characterId === caregiverId)
+    ).toBe(true);
+    expect(relocationEvents.some((e) => e.kind === "care-placement-changed")).toBe(true);
+    const relocatedPlayer = sim.characters[sim.playerId];
+    expect(relocatedPlayer?.householdId).not.toBe(firstCareHhId);
+    expect(relocatedPlayer?.carePlacement.kind).toBe("out-of-home-care");
+    expect(relocatedPlayer?.birthContext).toEqual(originalBirthContext);
+    const secondCareHh =
+      relocatedPlayer !== undefined ? sim.households[relocatedPlayer.householdId] : undefined;
+    expect(secondCareHh?.guardianIds.length).toBeGreaterThanOrEqual(1);
+    expect((secondCareHh?.cashCents ?? 0) as number).toBeGreaterThan(25000);
+    expect(sim.households[firstCareHhId]?.cashCents).toBe(asCents(0));
+    expect(sim.households[firstCareHhId]?.monthlyEssentialCostCents).toBe(asCents(0));
+    expect(validateGameState(sim, fatalWorld)).toEqual([]);
+
+    const saved = createSaveEnvelope(sim, "e2-care-relocated", "2026-11-27T00:00:00.000Z");
+    const restored = restoreGameStateFromEnvelope(saved, safeWorld);
+    expect(restored.kind).toBe("ok");
+    if (restored.kind !== "ok") {
+      return;
+    }
+    sim = restored.state;
+    for (let m = 0; m < 12; m += 1) {
+      const adv = step(sim, { kind: "advance", maxMonths: 1 }, safeWorld);
+      expect(adv.kind).toBe("accepted");
+      if (adv.kind !== "accepted") {
+        return;
+      }
+      sim = adv.transition.state;
+      expect(validateGameState(sim, safeWorld)).toEqual([]);
+    }
+  });
+
   it("B1: dormant catch-up retires past-65 NPCs, releases org slot, and applies regional shocks once without replay", () => {
     const state = initialize("b1-dormant-sync", world);
     const baseOrg = state.organizations["org-ocean-view-hotel"];

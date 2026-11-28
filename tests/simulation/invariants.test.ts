@@ -618,5 +618,44 @@ describe("Audit A1: state invariants, household/org membership, and command elig
     const violations = validateGameState(separatedState, world).map((v) => v.code);
     expect(violations).toContain("minor-separated-from-living-guardian");
     expect(violations).toContain("household-housing-tier-mismatch");
+
+    const minorOrigin = initialize("inv-minor-no-adult", world);
+    const minorPlayer = minorOrigin.characters[minorOrigin.playerId];
+    const minorHh = minorPlayer !== undefined ? minorOrigin.households[minorPlayer.householdId] : undefined;
+    if (minorPlayer !== undefined && minorHh !== undefined) {
+      const archivedGuardians = Object.fromEntries(
+        Object.entries(minorOrigin.characters).map(([id, char]) => {
+          if (minorHh.guardianIds.includes(char.id)) {
+            return [
+              id,
+              {
+                ...char,
+                resolution: "archived" as const,
+                survival: {
+                  kind: "deceased" as const,
+                  deathMonth: minorOrigin.currentMonth,
+                  causeKey: "death.cause.aging"
+                }
+              }
+            ];
+          }
+          return [id, char];
+        })
+      );
+      const strandedMinorState: GameState = {
+        ...minorOrigin,
+        characters: archivedGuardians,
+        households: {
+          ...minorOrigin.households,
+          [minorHh.id]: {
+            ...minorHh,
+            guardianIds: []
+          }
+        }
+      };
+      const strandedViolations = validateGameState(strandedMinorState, world).map((v) => v.code);
+      expect(strandedViolations).toContain("minor-without-household-adult");
+      expect(strandedViolations).toContain("minor-player-without-household-guardian");
+    }
   });
 });

@@ -293,6 +293,34 @@ export function validateGameState(
           `Minor ${char.id} in household ${char.householdId} has no living guardian in the same household`
         );
       }
+      if (hh !== undefined) {
+        const hasLivingAdultInHousehold = hh.memberIds.some((mid) => {
+          const member = state.characters[mid];
+          return (
+            member !== undefined &&
+            member.survival.kind === "alive" &&
+            deriveAgeYears(member.birthMonth, state.currentMonth) >= 18
+          );
+        });
+        if (!hasLivingAdultInHousehold) {
+          push(
+            "minor-without-household-adult",
+            `Minor ${char.id} in household ${hh.id} has no living adult member`
+          );
+        }
+        if (char.id === state.playerId) {
+          const hasLivingHhGuardian = hh.guardianIds.some(
+            (gid) =>
+              hh.memberIds.includes(gid) && state.characters[gid]?.survival.kind === "alive"
+          );
+          if (!hasLivingHhGuardian) {
+            push(
+              "minor-player-without-household-guardian",
+              `Minor player ${char.id} in household ${hh.id} has no living household guardian`
+            );
+          }
+        }
+      }
     }
 
     if (char.survival.kind === "alive") {

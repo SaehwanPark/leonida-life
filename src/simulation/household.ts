@@ -583,6 +583,7 @@ export function advanceActiveNpcsAndGuardians(params: Readonly<{
 
   const householdBefore = nextHouseholds[params.household.id] ?? params.household;
   let deceasedGuardiansInPlayerHh = 0;
+  let inheritedJointCashCents = 0;
 
   for (const npcId of Object.keys(nextCharacters).sort()) {
     if (npcId === params.player.id) {
@@ -760,19 +761,59 @@ export function advanceActiveNpcsAndGuardians(params: Readonly<{
       }
 
       const memberHh = nextHouseholds[updatedNpc.householdId];
-      if (memberHh !== undefined && memberHh.guardianIds.includes(updatedNpc.id)) {
-        if (memberHh.id === householdBefore.id) {
-          deceasedGuardiansInPlayerHh += 1;
+      if (memberHh !== undefined) {
+        if (memberHh.guardianIds.includes(updatedNpc.id)) {
+          if (memberHh.id === householdBefore.id) {
+            deceasedGuardiansInPlayerHh += 1;
+          }
+          nextHouseholds[memberHh.id] = {
+            ...memberHh,
+            guardianIds: memberHh.guardianIds.filter((gid) => gid !== updatedNpc.id)
+          };
         }
-        nextHouseholds[memberHh.id] = {
-          ...memberHh,
-          guardianIds: memberHh.guardianIds.filter((gid) => gid !== updatedNpc.id)
-        };
+
+        if (isInPlayerHousehold && ageMonths >= ADULTHOOD_MONTHS) {
+          const refreshedHh = nextHouseholds[memberHh.id] ?? memberHh;
+          const prevNpcInc = calculateCountableMonthlyIncomeCents(npc) as number;
+          const nextIncome = Math.max(0, (refreshedHh.monthlyIncomeCents as number) - prevNpcInc);
+          let nextCost = refreshedHh.monthlyEssentialCostCents as number;
+          if (!isOriginOrCareHousehold(refreshedHh)) {
+            const playerRegion = world.regionsById.get(params.player.regionId);
+            const adultBaseCost = playerRegion?.adultMonthlyEssentialCostCents ?? 135000;
+            const baseline = calculateSingleAdultBaselineCostCents(
+              params.player.housingTier,
+              adultBaseCost
+            ) as number;
+            const npcAgeMonths = deriveAgeMonths(npc.birthMonth, nextMonth);
+            const costReduction =
+              npcAgeMonths < ADULTHOOD_MONTHS ? 35000 : Math.round(adultBaseCost * 0.25);
+            nextCost = Math.max(baseline, nextCost - costReduction);
+            if ((updatedNpc.cashCents as number) > 0) {
+              inheritedJointCashCents += updatedNpc.cashCents as number;
+              nextCharacters[npcId] = {
+                ...updatedNpc,
+                cashCents: asCents(0)
+              };
+            }
+          }
+          nextHouseholds[refreshedHh.id] = {
+            ...refreshedHh,
+            monthlyIncomeCents: asCents(nextIncome),
+            monthlyEssentialCostCents: asCents(nextCost)
+          };
+        }
       }
     }
   }
 
   let nextPlayer = nextCharacters[params.player.id] ?? params.player;
+  if (inheritedJointCashCents > 0) {
+    nextPlayer = {
+      ...nextPlayer,
+      cashCents: asCents((nextPlayer.cashCents as number) + inheritedJointCashCents)
+    };
+    nextCharacters[nextPlayer.id] = nextPlayer;
+  }
   let nextHousehold = nextHouseholds[nextPlayer.householdId] ?? householdBefore;
 
   if (
@@ -798,10 +839,18 @@ export function advanceActiveNpcsAndGuardians(params: Readonly<{
       costDeltaCents: asCents(0)
     });
 
-    if (nextGuardianCount === 0 && nextPlayer.carePlacement.kind === "family") {
-      const careRoll = sampleBernoulli(nextNpcRng, 0.5);
-      nextNpcRng = careRoll.next;
-      const careType = careRoll.value ? "kinship" : "foster";
+    if (nextGuardianCount === 0 && nextPlayer.carePlacement.kind !== "independent-adult") {
+      const careType = (() => {
+        if (
+          nextPlayer.carePlacement.kind === "out-of-home-care" &&
+          nextPlayer.carePlacement.careType !== "kinship"
+        ) {
+          return "foster" as const;
+        }
+        const careRoll = sampleBernoulli(nextNpcRng, 0.5);
+        nextNpcRng = careRoll.next;
+        return careRoll.value ? ("kinship" as const) : ("foster" as const);
+      })();
       const coResidentMinorIds = nextHousehold.memberIds.filter((mid) => {
         if (mid === nextPlayer.id) {
           return false;

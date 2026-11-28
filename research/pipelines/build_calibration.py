@@ -12,9 +12,10 @@ from scipy.stats import binom
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 MANIFEST_PATH = ROOT_DIR / "research" / "sources" / "manifest.json"
-LIFE_TABLE_PATH = ROOT_DIR / "research" / "sources" / "cdc_us_life_table_2010_abridged.csv"
+LIFE_TABLE_PATH = ROOT_DIR / "research" / "sources" / "cdc_us_life_table_2010_table01.csv"
 OUTPUT_PATH = ROOT_DIR / "world" / "leonida" / "empirical-calibration.json"
 
+# Designed Leonida baseline hazard constants (fictionalized mortality gap, not empirical estimates)
 GAME_BANDS: list[tuple[int, int, str, float]] = [
   (0, 0, "death.cause.infant", 0.006),
   (1, 17, "death.cause.accident", 0.0005),
@@ -40,14 +41,25 @@ def compute_hhs_fpg_2008_table() -> pl.DataFrame:
   return pl.DataFrame(rows)
 
 
-def compute_mortality_calibration() -> tuple[pl.DataFrame, float, float, str]:
-  """Transforms the raw CDC 2010 abridged life table CSV into the 7 game bands.
+def compute_mortality_calibration() -> tuple[pl.DataFrame, float, float, float, float, str]:
+  """Transforms the official CDC 2010 Table 1 life table CSV into the 7 game bands.
 
-  Returns (dataframe, empirical_life_expectancy, calibrated_life_expectancy, csv_sha256).
+  Returns (
+    dataframe,
+    official_published_le,
+    single_year_exact_le,
+    empirical_banded_le,
+    calibrated_le,
+    csv_sha256,
+  ).
   """
   csv_bytes = LIFE_TABLE_PATH.read_bytes()
   csv_sha256 = hashlib.sha256(csv_bytes).hexdigest()
   raw_df = pl.read_csv(LIFE_TABLE_PATH)
+
+  age0_row = raw_df.filter(pl.col("age_start") == 0).row(0, named=True)
+  single_year_exact_le = round(float(age0_row["ex"]), 2)
+  official_published_le = round(float(age0_row["ex"]), 1)
 
   band_rows: list[dict[str, Any]] = []
   for min_age, max_age, cause_key, calibrated_target in GAME_BANDS:
@@ -59,8 +71,8 @@ def compute_mortality_calibration() -> tuple[pl.DataFrame, float, float, str]:
     if max_age >= 100:
       empirical_annual = 1.0
     else:
-      # Aggregate survival across source intervals in the band: S_band = prod(1 - q_i)
-      surv_prod = float(np.prod(1.0 - subset["qx_interval"].to_numpy()))
+      # Aggregate survival across official single-year rows in the band: S_band = prod(1 - q_x)
+      surv_prod = float(np.prod(1.0 - subset["qx"].to_numpy()))
       total_years = int(subset["interval_years"].sum())
       empirical_annual = 1.0 - (surv_prod ** (1.0 / total_years))
 
@@ -94,10 +106,10 @@ def compute_mortality_calibration() -> tuple[pl.DataFrame, float, float, str]:
       survival *= 1.0 - prob_by_age[age]
     return float(np.round(expected_years, 2)), survival_18
 
-  empirical_le, _ = analytical_life_expectancy("empiricalAnnualProb")
+  empirical_banded_le, _ = analytical_life_expectancy("empiricalAnnualProb")
   calibrated_le, survival_at_18 = analytical_life_expectancy("calibratedAnnualProb")
   assert 0.95 < survival_at_18 < 1.0, f"Unexpected age-18 survival: {survival_at_18}"
-  return df, empirical_le, calibrated_le, csv_sha256
+  return df, official_published_le, single_year_exact_le, empirical_banded_le, calibrated_le, csv_sha256
 
 
 def compute_regional_baselines() -> pl.DataFrame:
@@ -123,14 +135,21 @@ def build_artifact() -> dict[str, Any]:
   manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
 
   fpg_df = compute_hhs_fpg_2008_table()
-  mortality_df, empirical_le, calibrated_le, life_table_sha256 = compute_mortality_calibration()
+  (
+    mortality_df,
+    official_published_le,
+    single_year_exact_le,
+    empirical_banded_le,
+    calibrated_le,
+    life_table_sha256,
+  ) = compute_mortality_calibration()
   regional_df = compute_regional_baselines()
 
   # Reference binomial CI width for N=200 validation runs at p=0.10 (foster care stratum)
   ci_low, ci_high = binom.interval(0.99, n=200, p=0.10)
 
   return {
-    "calibrationVersion": "0.6.4-a4",
+    "calibrationVersion": "0.6.5-f1",
     "sourceManifestSha256": manifest_sha256,
     "mortalitySourceSha256": life_table_sha256,
     "fpgGuidelines": {
@@ -142,7 +161,10 @@ def build_artifact() -> dict[str, Any]:
     },
     "mortalityBaseline": {
       "classification": "empirical",
-      "empiricalLifeExpectancyYears": empirical_le,
+      "gameCalibrationClassification": "designed",
+      "officialPublishedLifeExpectancyYears": official_published_le,
+      "empiricalSingleYearLifeExpectancyYears": single_year_exact_le,
+      "empiricalLifeExpectancyYears": empirical_banded_le,
       "analyticalLifeExpectancyYears": calibrated_le,
       "bands": mortality_df.to_dicts(),
     },

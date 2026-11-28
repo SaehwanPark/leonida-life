@@ -1,6 +1,6 @@
 {
-  "manifestVersion": "1.1.0",
-  "generatedAt": "2026-11-27",
+  "manifestVersion": "1.2.0",
+  "generatedAt": "2026-11-28",
   "sources": [
     {
       "id": "hhs_fpg_2008",
@@ -19,20 +19,22 @@
       "licenseOrTerms": "U.S. Federal Government public domain"
     },
     {
-      "id": "cdc_us_life_table_2010_abridged",
-      "sourceUrl": "https://www.cdc.gov/nchs/products/life_tables.htm",
-      "sourceTable": "United States Life Tables, 2010 (Abridged Period Life Table Excerpt)",
-      "localSnapshotPath": "research/sources/cdc_us_life_table_2010_abridged.csv",
+      "id": "cdc_us_life_table_2010_table01",
+      "sourceUrl": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/Publications/NVSR/63_07/Table01.xlsx",
+      "landingPageUrl": "https://www.cdc.gov/nchs/products/life_tables.htm",
+      "sourceWorkbookSha256": "b11ea33ca536e801d64b1246b519b7d90d9cf7551860307f1d61317a3e97bfa4",
+      "sourceTable": "United States Life Tables, 2010 — Table 1 (NVSR Vol. 63, No. 7, Nov 6, 2014)",
+      "localSnapshotPath": "research/sources/cdc_us_life_table_2010_table01.csv",
       "referenceYear": 2010,
-      "retrievedAt": "2026-11-27",
-      "geographicProxy": "United States national period life table proxy for Leonida age-banded hazards",
-      "weightVariable": "lx_start (radix 100,000 survival-weighted aggregation)",
-      "estimand": "Annualized conditional probability of death within 7 simulation age bands",
+      "retrievedAt": "2026-11-28",
+      "geographicProxy": "United States national complete period life table (official single-year Table 1, e0 = 78.7 years)",
+      "weightVariable": "exact single-year survival product S_band = prod(1 - q_x) across band ages",
+      "estimand": "Annualized conditional probability of death within 7 simulation age bands derived from official single-year q(x)",
       "units": "annual probability in [0, 1]; monthly hazard = 1 - (1 - p_y)**(1/12)",
-      "transformationVersion": "1.1.0",
+      "transformationVersion": "1.2.0",
       "classification": "empirical",
-      "adjustment": "Survival-weighted interval aggregation into 7 bands in build_calibration.py, followed by explicit Leonida adjustment (stored separately from empiricalAnnualProb). Ages 100+ capped at 1.0.",
-      "limitations": "Period cross-sectional national life table; does not reflect Florida-county differentials, future medical advances, or individual morbidity trajectories.",
+      "adjustment": "Band-aggregated survival product from official single-year Table 1 into 7 bands in build_calibration.py, applying absorbing cap at age >= 100 in discrete simulation (official Table 1 e_100 = 2.31y). Game target rates (GAME_BANDS, 73.13y) are stored separately as designed adjustments.",
+      "limitations": "Period cross-sectional national life table; does not reflect Florida-county differentials, future medical advances, or individual morbidity trajectories. Absorbing age-100 cap truncates post-centenarian person-years.",
       "licenseOrTerms": "U.S. Federal Government public domain"
     },
     {

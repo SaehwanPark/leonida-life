@@ -2,6 +2,9 @@
 
 완료된 제품 변경을 최신 버전부터 기록한다. 버전 증가 및 기록 기준은 [버전 관리 정책](docs/VERSIONING.md)을 따른다.
 
+## 0.9.11 - 2026-11-28
+- CDC 2010 공식 생명표 Table 1 원천 대조 및 기저 샘플러/전체 모델 검증 분리 (#36-1): 공식 `Table01.xlsx`(단일 연령 `e0 = 78.7` / `78.66`세, 7구간 100세 cap 이산 집계 `76.7`세) 스냅샷과 해시 검증을 반영해 보정 산출물(`0.6.5-f1`)을 갱신하고, 순수 기저 사망률 샘플러 검증(`baseMortalitySampler`)과 건강·경제 결합 전체 모델 분포 검증(`gameModelChecks`)을 분리(제품 `0.9.11`).
+
 ## 0.9.10 - 2026-11-28
 - 인카운터 모듈 분리 및 확률·가중치·상한 진단 추가: `src/simulation/encounters.ts`로 평가·예약·결과 전이를 추출하고, 명목 확률·조건부 가중치·월간 상한(`0.38`)·주변 발생 확률·콘텐츠 확장 희석 진단(`computeEncounterPoolProfile`, `compareEncounterPoolExpansion`)과 예약 전용(`scheduledOnly`) 구분을 도입(엔진 `0.5.8`, 제품 `0.9.10`).
 - 예약 참여자 구속·선행 맥락·동일 월 공정 경합 구현: 후속 사건에 `participantId`·`sourceEncounterId`·`sourceChoiceId`·`participantPolicy`(`strict`/`rebind`)를 연결해 사망·관계 변화 시 명시적으로 취소하고, 이동·쿨다운·구금 중에는 연기하며, 동일 월 복수 예약을 사전순 편향 없이 공정 추첨으로 처리.

@@ -16,13 +16,19 @@ describe("Empirical calibration & cohort verification (M5 / A4)", () => {
     expect(report.calibrationVersion).toBe(world.calibration.calibrationVersion);
     expect(report.saveSchemaVersion).toBe(SAVE_SCHEMA_VERSION);
     expect(report.sourceCommit).toMatch(/^(?:[0-9a-f]{40}|unknown)$/);
+    expect(report.officialPublishedLifeExpectancyYears).toBe(78.7);
+    expect(report.empiricalSingleYearLifeExpectancyYears).toBeCloseTo(78.66, 2);
+    expect(report.baseMortalitySampler.sampleCount).toBe(60);
+    expect(report.baseMortalitySampler.survivalByAge.map((s) => s.ageYears)).toEqual([
+      18, 30, 50, 65, 85
+    ]);
     for (const check of report.validation.checks) {
       expect(check.passed, `Failed check: ${check.name} (${check.detail})`).toBe(true);
     }
     expect(report.validation.passed).toBe(true);
     expect(report.validation.implementationChecks.length).toBeGreaterThanOrEqual(6);
     expect(report.validation.eligibilityChecks.length).toBe(2);
-    expect(report.validation.gameModelChecks.length).toBe(4);
+    expect(report.validation.gameModelChecks.length).toBe(5);
 
     const baseline = report.policies[0];
     expect(baseline?.ineligibleFamilyStarts).toBe(0);

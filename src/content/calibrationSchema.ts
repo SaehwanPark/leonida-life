@@ -22,6 +22,9 @@ export const CalibrationArtifactSchema = z.object({
   }),
   mortalityBaseline: z.object({
     classification: EvidenceClassificationSchema,
+    gameCalibrationClassification: EvidenceClassificationSchema,
+    officialPublishedLifeExpectancyYears: z.number().positive(),
+    empiricalSingleYearLifeExpectancyYears: z.number().positive(),
     empiricalLifeExpectancyYears: z.number().positive(),
     analyticalLifeExpectancyYears: z.number().positive(),
     bands: z

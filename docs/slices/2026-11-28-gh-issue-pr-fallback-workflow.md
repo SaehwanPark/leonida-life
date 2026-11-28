@@ -1,6 +1,6 @@
 # GitHub 이슈·PR 실패 시 로컬 문서 대체 절차
 
-- 상태: 진행 중
+- 상태: 완료
 - 기준 브랜치: `main` (`e19287d`)
 - 버전 판단: 문서 전용 변경, 제품 버전 유지 (`0.9.20`)
 - 관련 파일: [`AGENTS.md`](../../AGENTS.md), [`로컬 이슈 안내`](../issues/README.md), [`로컬 슬라이스 안내`](README.md)
@@ -27,4 +27,4 @@ GitHub 기능 제약을 사전 추측으로 판정하지 않으면서, 제한이
 - `git diff --check`: 통과.
 - 제품 테스트/lint/typecheck/build: 문서 전용 변경이므로 생략.
 - 이번 작업은 GitHub 이슈/PR 기록을 요구하지 않아 `gh` 이슈·PR 작업을 실행하지 않았다. 제한 판정 기준은 향후 해당 기능이 필요한 작업에 적용한다.
-- 원격 브랜치 push 및 `main` 반영: 진행 중.
+- `codex/local-gh-fallback-guidance` 브랜치를 원격에 push하고 fast-forward로 `main`에 반영한 뒤 `origin/main`에 push: 완료 (`030ed00`).

@@ -458,40 +458,110 @@ export function calculateDynamicOccupationWageCents(
   return asCents(Math.max(50000, scaled));
 }
 
-/**
- * Computes monthly living cost relief from employed non-guardian adult household members
- * (e.g., partner, spouse, or adult sibling sharing rent/utilities).
- */
-export function calculateCoResidentSupportCents(
+export type CoResidentSupportTransfer = Readonly<{
+  characterId: Character["id"];
+  incomeCents: Cents;
+  supportCents: Cents;
+}>;
+
+export function calculateCoResidentSupportTransfers(
   player: Character,
   household: Household,
   characters: Readonly<Record<string, Character>>,
-  baseLivingCostCents: number
-): Cents {
-  let employedCoResidentWageSum = 0;
-  for (const memberId of household.memberIds) {
+  baseLivingCostCents: number,
+  currentMonth: MonthIndex
+): readonly CoResidentSupportTransfer[] {
+  const employedCoResidents: Array<
+    Readonly<{
+      characterId: Character["id"];
+      incomeCents: Cents;
+      maxSupportCents: Cents;
+    }>
+  > = [];
+  for (const memberId of [...household.memberIds].sort((a, b) => a.localeCompare(b))) {
     if (memberId === player.id || household.guardianIds.includes(memberId)) {
       continue;
     }
     const member = characters[memberId];
     if (
       member === undefined ||
+      member.householdId !== household.id ||
+      member.resolution !== "active" ||
       member.survival.kind !== "alive" ||
+      deriveAgeYears(member.birthMonth, currentMonth) < 18 ||
       member.incarceratedMonthsRemaining > 0 ||
-      member.employment.kind !== "employed"
+      member.employment.kind === "unemployed"
     ) {
       continue;
     }
-    employedCoResidentWageSum += member.employment.monthlyWageCents as number;
+    const baseIncome =
+      member.employment.kind === "employed"
+        ? (member.employment.monthlyWageCents as number)
+        : (member.employment.monthlyPensionCents as number);
+    const income =
+      member.employment.kind === "employed" && member.health.functionalCapacity < 0.7
+        ? Math.round(baseIncome * member.health.functionalCapacity)
+        : baseIncome;
+    employedCoResidents.push({
+      characterId: member.id,
+      incomeCents: asCents(income),
+      maxSupportCents: asCents(Math.round(income * 0.3))
+    });
   }
-  if (employedCoResidentWageSum <= 0) {
-    return asCents(0);
-  }
-  const support = Math.min(
-    Math.round(baseLivingCostCents * 0.4),
-    Math.round(employedCoResidentWageSum * 0.3)
+
+  const totalSupportCapacity = employedCoResidents.reduce(
+    (total, member) => total + (member.maxSupportCents as number),
+    0
   );
-  return asCents(Math.max(0, support));
+  const nonOffsettableEssentialCost = Math.max(0, Math.round(baseLivingCostCents) - 15000);
+  let remainingSupport = Math.min(
+    Math.round(Math.max(0, baseLivingCostCents) * 0.4),
+    nonOffsettableEssentialCost,
+    totalSupportCapacity
+  );
+  let remainingCapacity = totalSupportCapacity;
+
+  return employedCoResidents.map((member, index) => {
+    const capacity = member.maxSupportCents as number;
+    const contribution =
+      index === employedCoResidents.length - 1
+        ? Math.min(capacity, remainingSupport)
+        : Math.min(
+            capacity,
+            remainingCapacity > 0
+              ? Math.round((remainingSupport * capacity) / remainingCapacity)
+              : 0
+          );
+    remainingSupport -= contribution;
+    remainingCapacity -= capacity;
+    return {
+      characterId: member.characterId,
+      incomeCents: member.incomeCents,
+      supportCents: asCents(contribution)
+    };
+  });
+}
+
+/**
+ * Computes the monthly support paid by employed or retired non-guardian adult household members.
+ */
+export function calculateCoResidentSupportCents(
+  player: Character,
+  household: Household,
+  characters: Readonly<Record<string, Character>>,
+  baseLivingCostCents: number,
+  currentMonth: MonthIndex
+): Cents {
+  const transfers = calculateCoResidentSupportTransfers(
+    player,
+    household,
+    characters,
+    baseLivingCostCents,
+    currentMonth
+  );
+  return asCents(
+    transfers.reduce((total, transfer) => total + (transfer.supportCents as number), 0)
+  );
 }
 
 export const MONTHLY_ACTIVE_TIME_HOURS = 240;

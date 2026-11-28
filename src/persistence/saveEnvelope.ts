@@ -39,6 +39,9 @@ const LEGACY_ENGINE_VERSION_BY_SCHEMA = new Map<number, string>([
   [4, "0.3.0"]
 ]);
 const LEGACY_SCHEMA5_ENGINE_VERSION = "0.4.0";
+const COMPATIBLE_PRIOR_ENGINE_VERSIONS_BY_SCHEMA = new Map<number, ReadonlySet<string>>([
+  [6, new Set(["0.5.0", "0.5.1"])]
+]);
 
 const SerializedPcg32Schema = z.object({
   state: z.string().regex(/^[0-9a-f]+$/i),
@@ -1128,6 +1131,14 @@ function migrateLegacyEnvelopeState(
   world: LoadedWorld
 ): GameState {
   if (schemaVersion >= SAVE_SCHEMA_VERSION) {
+    if (state.engineVersion !== ENGINE_VERSION) {
+      return {
+        ...state,
+        engineVersion: ENGINE_VERSION,
+        migratedFromEngineVersion:
+          state.migratedFromEngineVersion ?? state.engineVersion
+      };
+    }
     return state;
   }
 
@@ -1228,12 +1239,15 @@ export function restoreGameStateFromEnvelope(
     header.data.schemaVersion === 5 &&
     header.data.engineVersion === LEGACY_SCHEMA5_ENGINE_VERSION &&
     hasRecognizedLateSchema5Shape(rawEnvelope);
+  const compatiblePriorEngineVersions =
+    COMPATIBLE_PRIOR_ENGINE_VERSIONS_BY_SCHEMA.get(header.data.schemaVersion);
   if (
     (header.data.schemaVersion < 5 &&
       header.data.engineVersion !== expectedLegacyEngineVersion) ||
     (header.data.schemaVersion >= 5 &&
       header.data.engineVersion !== ENGINE_VERSION &&
-      !recognizedLateSchema5)
+      !recognizedLateSchema5 &&
+      !compatiblePriorEngineVersions?.has(header.data.engineVersion))
   ) {
     return { kind: "error", reason: "engine-version-mismatch" };
   }

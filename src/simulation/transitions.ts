@@ -13,10 +13,12 @@ import type {
 } from "../domain/character.js";
 import type { DomainEvent } from "../domain/events.js";
 import {
+  addCents,
   asCents,
   asCharacterId,
   asHouseholdId,
   clampUnit,
+  deriveAgeMonths,
   deriveAgeYears,
   toMonthIndex,
   type Cents,
@@ -31,7 +33,8 @@ import {
   DEFAULT_HEALTH_STATE,
   calculateCountableMonthlyIncomeCents,
   calculateSingleAdultBaselineCostCents,
-  getOccupationQualificationFailure
+  getOccupationQualificationFailure,
+  hasOutOfHomeCareHistory
 } from "./economy.js";
 import type { Organization } from "../domain/world.js";
 import {
@@ -677,7 +680,104 @@ export function upsertRelationship(
 }
 
 /**
- * Forms or updates a joint household containing both player and partner cleanly via moveCharacterToHousehold.
+ * Returns true when a household is a childhood origin or out-of-home care household
+ * rather than an independent or joint adult household.
+ */
+export function isOriginOrCareHousehold(household: Household): boolean {
+  return household.guardianIds.length > 0 || household.id === "hh-origin";
+}
+
+/**
+ * Transitions a character's CarePlacement into independent-adult status once leaving
+ * childhood origin/care households while preserving out-of-home care history.
+ */
+export function deriveIndependentCarePlacement(
+  player: Character,
+  month: MonthIndex
+): CarePlacement {
+  if (player.carePlacement.kind === "independent-adult") {
+    return player.carePlacement;
+  }
+  return {
+    kind: "independent-adult",
+    exitedMonth: month,
+    hadOutOfHomeCare: hasOutOfHomeCareHistory(player.carePlacement, player.birthContext)
+  };
+}
+
+/**
+ * Transfers residual shared household cash and arrears onto the departing character
+ * when a source household becomes empty of living members, without double-counting
+ * legacy mirrored 1-person NPC household display balances.
+ */
+export function settleDissolvedHouseholdResources(params: Readonly<{
+  households: Readonly<Record<string, Household>>;
+  characters: Readonly<Record<string, Character>>;
+  fromHousehold: Household;
+  player: Character;
+}>): Readonly<{
+  households: Readonly<Record<string, Household>>;
+  player: Character;
+}> {
+  const remaining = params.households[params.fromHousehold.id];
+  const isLegacyNpcMirror =
+    !isOriginOrCareHousehold(params.fromHousehold) &&
+    params.fromHousehold.id.startsWith("hh-npc-") &&
+    params.fromHousehold.memberIds.length === 1 &&
+    params.fromHousehold.cashCents === params.player.cashCents &&
+    params.fromHousehold.arrearsCents === params.player.arrearsCents;
+
+  if (remaining === undefined) {
+    if (isLegacyNpcMirror) {
+      return {
+        households: params.households,
+        player: params.player
+      };
+    }
+    return {
+      households: params.households,
+      player: {
+        ...params.player,
+        cashCents: addCents(params.player.cashCents, params.fromHousehold.cashCents),
+        arrearsCents: addCents(params.player.arrearsCents, params.fromHousehold.arrearsCents)
+      }
+    };
+  }
+
+  const hasLivingMember = remaining.memberIds.some(
+    (memberId) => params.characters[memberId]?.survival.kind === "alive"
+  );
+  if (hasLivingMember) {
+    return {
+      households: params.households,
+      player: params.player
+    };
+  }
+
+  return {
+    households: {
+      ...params.households,
+      [remaining.id]: {
+        ...remaining,
+        cashCents: asCents(0),
+        arrearsCents: asCents(0),
+        monthlyIncomeCents: asCents(0),
+        monthlyEssentialCostCents: asCents(0)
+      }
+    },
+    player: isLegacyNpcMirror
+      ? params.player
+      : {
+          ...params.player,
+          cashCents: addCents(params.player.cashCents, remaining.cashCents),
+          arrearsCents: addCents(params.player.arrearsCents, remaining.arrearsCents)
+        }
+  };
+}
+
+/**
+ * Forms or updates a joint household containing both player and partner cleanly via moveCharacterToHousehold,
+ * conserving dissolved household resources without double-counting personal balances.
  */
 export function mergeIntoJointHousehold(params: Readonly<{
   characters: Readonly<Record<string, Character>>;
@@ -693,22 +793,12 @@ export function mergeIntoJointHousehold(params: Readonly<{
 }> {
   const { player, partner, adultBaseCostCents, month } = params;
   const currentHh = params.households[player.householdId];
-  const needsNewHh =
-    currentHh === undefined ||
-    currentHh.guardianIds.length > 0 ||
-    currentHh.id === "hh-origin";
+  const partnerHh = params.households[partner.householdId];
+  const needsNewHh = currentHh === undefined || isOriginOrCareHousehold(currentHh);
   const jointHhId = needsNewHh
     ? allocateUniqueId(`hh-joint-${String(month)}`, params.households, asHouseholdId)
     : player.householdId;
 
-  const jointCost = asCents(
-    (calculateSingleAdultBaselineCostCents(player.housingTier, adultBaseCostCents) as number) +
-      Math.round(adultBaseCostCents * 0.25)
-  );
-  const combinedIncome = asCents(
-    (calculateCountableMonthlyIncomeCents(player) as number) +
-      (calculateCountableMonthlyIncomeCents(partner) as number)
-  );
   const existingMembers = needsNewHh ? [] : currentHh.memberIds;
   const memberIds = Array.from(new Set([...existingMembers, player.id, partner.id]));
   const baseJointHh: Household = {
@@ -719,8 +809,8 @@ export function mergeIntoJointHousehold(params: Readonly<{
     guardianIds: [],
     cashCents: needsNewHh ? asCents(0) : currentHh.cashCents,
     arrearsCents: needsNewHh ? asCents(0) : currentHh.arrearsCents,
-    monthlyIncomeCents: combinedIncome,
-    monthlyEssentialCostCents: jointCost
+    monthlyIncomeCents: asCents(0),
+    monthlyEssentialCostCents: asCents(0)
   };
 
   let nextHouseholds = moveCharacterToHousehold(
@@ -736,14 +826,79 @@ export function mergeIntoJointHousehold(params: Readonly<{
     nextHouseholds[jointHhId] ?? baseJointHh
   );
 
+  let updatedPlayer: Character = {
+    ...player,
+    householdId: jointHhId,
+    carePlacement: deriveIndependentCarePlacement(player, month)
+  };
+  let updatedPartner: Character = {
+    ...partner,
+    householdId: jointHhId,
+    regionId: player.regionId,
+    housingTier: player.housingTier
+  };
+
   const nextCharacters: Record<string, Character> = {
     ...params.characters,
-    [player.id]: { ...player, householdId: jointHhId },
-    [partner.id]: {
-      ...partner,
-      householdId: jointHhId,
-      regionId: player.regionId,
-      housingTier: player.housingTier
+    [player.id]: updatedPlayer,
+    [partner.id]: updatedPartner
+  };
+
+  if (currentHh !== undefined && needsNewHh) {
+    const settledOrigin = settleDissolvedHouseholdResources({
+      households: nextHouseholds,
+      characters: nextCharacters,
+      fromHousehold: currentHh,
+      player: updatedPlayer
+    });
+    nextHouseholds = settledOrigin.households;
+    updatedPlayer = settledOrigin.player;
+    nextCharacters[player.id] = updatedPlayer;
+  }
+
+  if (partnerHh !== undefined && partnerHh.id !== jointHhId) {
+    const settledPartner = settleDissolvedHouseholdResources({
+      households: nextHouseholds,
+      characters: nextCharacters,
+      fromHousehold: partnerHh,
+      player: updatedPartner
+    });
+    nextHouseholds = settledPartner.households;
+    updatedPartner = settledPartner.player;
+    nextCharacters[partner.id] = updatedPartner;
+  }
+
+  const finalJointHh = nextHouseholds[jointHhId] ?? baseJointHh;
+  let combinedIncome = 0;
+  let livingAdultCount = 0;
+  let livingMinorCount = 0;
+  for (const mid of finalJointHh.memberIds) {
+    const member = nextCharacters[mid];
+    if (member === undefined || member.survival.kind !== "alive") {
+      continue;
+    }
+    combinedIncome += calculateCountableMonthlyIncomeCents(member) as number;
+    if (deriveAgeMonths(member.birthMonth, month) >= 216) {
+      livingAdultCount += 1;
+    } else {
+      livingMinorCount += 1;
+    }
+  }
+  const baseline = calculateSingleAdultBaselineCostCents(
+    updatedPlayer.housingTier,
+    adultBaseCostCents
+  ) as number;
+  const extraAdults = Math.max(0, livingAdultCount - 1);
+  const jointCost = asCents(
+    baseline + extraAdults * Math.round(adultBaseCostCents * 0.25) + livingMinorCount * 35000
+  );
+
+  nextHouseholds = {
+    ...nextHouseholds,
+    [jointHhId]: {
+      ...finalJointHh,
+      monthlyIncomeCents: asCents(combinedIncome),
+      monthlyEssentialCostCents: jointCost
     }
   };
 

@@ -1,5 +1,5 @@
 import type { LoadedWorld } from "../content/worldLoader.js";
-import type { CarePlacement, Character, Household, HousingTier } from "../domain/character.js";
+import type { Character, Household, HousingTier } from "../domain/character.js";
 import type { DomainEvent } from "../domain/events.js";
 import {
   addCents,
@@ -26,12 +26,17 @@ import { sampleBernoulli } from "./prng.js";
 import {
   allocateUniqueId,
   buildIndependentAdultHousehold,
+  deriveIndependentCarePlacement,
   ensureNpcIndependentHousehold,
+  isOriginOrCareHousehold,
   moveCharacterToHousehold,
+  settleDissolvedHouseholdResources,
   terminateCharacterEmployment,
   transitionMinorToCareHousehold,
   upsertRelationship
 } from "./transitions.js";
+
+export { isOriginOrCareHousehold };
 
 const ADULTHOOD_MONTHS = 216;
 const OWNED_HOME_SALE_PROCEEDS_CENTS = 1200000;
@@ -225,14 +230,6 @@ function adjustHouseholdOnMemberDeath(params: Readonly<{
 }
 
 /**
- * Returns true when a household is a childhood origin or out-of-home care household
- * rather than the player's own independent or joint family household.
- */
-export function isOriginOrCareHousehold(household: Household): boolean {
-  return household.guardianIds.length > 0 || household.id === "hh-origin";
-}
-
-/**
  * Recomputes household essential living cost across housing tier or regional changes
  * while preserving any co-resident adult/child cost increments above single-adult baseline.
  */
@@ -290,70 +287,6 @@ export function getAccompanyingHouseholdMemberIds(
     accompanying.push(memberId);
   }
   return accompanying;
-}
-
-function settleDissolvedHouseholdResources(params: Readonly<{
-  households: Readonly<Record<string, Household>>;
-  characters: Readonly<Record<string, Character>>;
-  fromHousehold: Household;
-  player: Character;
-}>): Readonly<{
-  households: Readonly<Record<string, Household>>;
-  player: Character;
-}> {
-  const remaining = params.households[params.fromHousehold.id];
-  if (remaining === undefined) {
-    return {
-      households: params.households,
-      player: {
-        ...params.player,
-        cashCents: addCents(params.player.cashCents, params.fromHousehold.cashCents),
-        arrearsCents: addCents(params.player.arrearsCents, params.fromHousehold.arrearsCents)
-      }
-    };
-  }
-
-  const hasLivingMember = remaining.memberIds.some(
-    (memberId) => params.characters[memberId]?.survival.kind === "alive"
-  );
-  if (hasLivingMember) {
-    return {
-      households: params.households,
-      player: params.player
-    };
-  }
-
-  return {
-    households: {
-      ...params.households,
-      [remaining.id]: {
-        ...remaining,
-        cashCents: asCents(0),
-        arrearsCents: asCents(0),
-        monthlyIncomeCents: asCents(0),
-        monthlyEssentialCostCents: asCents(0)
-      }
-    },
-    player: {
-      ...params.player,
-      cashCents: addCents(params.player.cashCents, remaining.cashCents),
-      arrearsCents: addCents(params.player.arrearsCents, remaining.arrearsCents)
-    }
-  };
-}
-
-function deriveIndependentCarePlacement(
-  player: Character,
-  month: MonthIndex
-): CarePlacement {
-  if (player.carePlacement.kind === "independent-adult") {
-    return player.carePlacement;
-  }
-  return {
-    kind: "independent-adult",
-    exitedMonth: month,
-    hadOutOfHomeCare: hasOutOfHomeCareHistory(player.carePlacement, player.birthContext)
-  };
 }
 
 /**
@@ -877,13 +810,28 @@ export function advanceActiveNpcsAndGuardians(params: Readonly<{
     nextNpcRng = stepOut.nextRng;
     nextOrganizations = stepOut.organizations;
 
+    // Employed adult siblings leave origin childhood household for independent households
+    const isPlayerSibling =
+      updatedNpc.householdId === "hh-origin" &&
+      nextRelationships.some(
+        (relationship) =>
+          relationship.kind === "sibling" &&
+          ((relationship.fromId === params.player.id && relationship.toId === updatedNpc.id) ||
+            (relationship.fromId === updatedNpc.id && relationship.toId === params.player.id))
+      );
+    const isSiblingDeparting =
+      !stepOut.diedThisMonth &&
+      isPlayerSibling &&
+      !(npcHhBefore?.guardianIds.includes(updatedNpc.id) ?? false) &&
+      deriveAgeMonths(updatedNpc.birthMonth, nextMonth) >= ADULTHOOD_MONTHS &&
+      updatedNpc.employment.kind === "employed";
+
     if (!isInPlayerHousehold) {
       const npcHh = nextHouseholds[updatedNpc.householdId];
       if (npcHh !== undefined && npcHh.memberIds.length === 1) {
+        // Single-member adult NPC households keep personal cash/arrears solely on Character.
         nextHouseholds[npcHh.id] = {
           ...npcHh,
-          cashCents: updatedNpc.cashCents,
-          arrearsCents: updatedNpc.arrearsCents,
           monthlyIncomeCents: calculateCountableMonthlyIncomeCents(updatedNpc)
         };
       } else if (
@@ -903,12 +851,19 @@ export function advanceActiveNpcsAndGuardians(params: Readonly<{
           };
         }
       }
-    } else if (!stepOut.diedThisMonth && (ageMonths >= ADULTHOOD_MONTHS || !playerIsAlive)) {
+    } else if (
+      !stepOut.diedThisMonth &&
+      !isSiblingDeparting &&
+      (ageMonths >= ADULTHOOD_MONTHS || !playerIsAlive)
+    ) {
       const prevNpcInc = calculateCountableMonthlyIncomeCents(npc) as number;
       const nextNpcInc = calculateCountableMonthlyIncomeCents(updatedNpc) as number;
       if (nextNpcInc !== prevNpcInc) {
         const curPlayerHh = nextHouseholds[updatedNpc.householdId];
-        if (curPlayerHh !== undefined && (!isOriginOrCareHousehold(curPlayerHh) || !isMinorGuardian)) {
+        if (
+          curPlayerHh !== undefined &&
+          !(isOriginOrCareHousehold(curPlayerHh) && curPlayerHh.guardianIds.includes(updatedNpc.id))
+        ) {
           nextHouseholds[curPlayerHh.id] = {
             ...curPlayerHh,
             monthlyIncomeCents: asCents(
@@ -950,22 +905,21 @@ export function advanceActiveNpcsAndGuardians(params: Readonly<{
       ];
     }
 
-    // Employed adult siblings leave origin childhood household for independent households
-    const isPlayerSibling =
-      updatedNpc.householdId === "hh-origin" &&
-      nextRelationships.some(
-        (relationship) =>
-          relationship.kind === "sibling" &&
-          ((relationship.fromId === params.player.id && relationship.toId === updatedNpc.id) ||
-            (relationship.fromId === updatedNpc.id && relationship.toId === params.player.id))
-      );
-    if (
-      !stepOut.diedThisMonth &&
-      isPlayerSibling &&
-      !(npcHhBefore?.guardianIds.includes(updatedNpc.id) ?? false) &&
-      deriveAgeMonths(updatedNpc.birthMonth, nextMonth) >= ADULTHOOD_MONTHS &&
-      updatedNpc.employment.kind === "employed"
-    ) {
+    if (isSiblingDeparting) {
+      const prevNpcInc = calculateCountableMonthlyIncomeCents(npc) as number;
+      const originHhBeforeDepart = nextHouseholds[updatedNpc.householdId];
+      if (
+        originHhBeforeDepart !== undefined &&
+        prevNpcInc > 0 &&
+        (ageMonths >= ADULTHOOD_MONTHS || !playerIsAlive)
+      ) {
+        nextHouseholds[originHhBeforeDepart.id] = {
+          ...originHhBeforeDepart,
+          monthlyIncomeCents: asCents(
+            Math.max(0, (originHhBeforeDepart.monthlyIncomeCents as number) - prevNpcInc)
+          )
+        };
+      }
       const sibRegion = world.regionsById.get(updatedNpc.regionId);
       const indHhRes = ensureNpcIndependentHousehold(
         nextHouseholds,

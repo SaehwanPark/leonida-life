@@ -1046,8 +1046,8 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
       expect(transfer).toEqual([
         {
           characterId: partnerEntry.id,
-          incomeCents: asCents(180000),
-          supportCents: asCents(54000)
+          incomeCents: asCents(157830),
+          supportCents: asCents(47349)
         }
       ]);
       const currentPartner = charsWithEmployedPartner[partnerEntry.id];
@@ -1072,7 +1072,7 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
           .sort((a, b) => a.localeCompare(b))
           .map((characterId) => ({
             characterId,
-            incomeCents: asCents(180000),
+            incomeCents: asCents(157830),
             supportCents: asCents(20000)
           }))
       );
@@ -1103,8 +1103,8 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
         140000,
         state.currentMonth
       );
-      expect(reducedCapacityTransfer[0]?.incomeCents).toBe(asCents(90000));
-      expect(reducedCapacityTransfer[0]?.supportCents).toBe(asCents(27000));
+      expect(reducedCapacityTransfer[0]?.incomeCents).toBe(asCents(83115));
+      expect(reducedCapacityTransfer[0]?.supportCents).toBe(asCents(24935));
 
       const unemployedPartner = {
         ...currentPartner,

@@ -17,7 +17,6 @@ import {
   createNpcCharacter,
   ensureNpcIndependentHousehold,
   mergeIntoJointHousehold,
-  terminateCharacterEmployment,
   upsertRelationship
 } from "../../src/simulation/transitions.js";
 
@@ -397,5 +396,141 @@ describe("Household ledger, NPC income tax, and resource conservation (#53)", ()
     expect(sibHh.cashCents).toBe(asCents(0));
     expect(sibHh.arrearsCents).toBe(asCents(0));
     expect(validateGameState(nextState, safeWorld)).toEqual([]);
+  });
+
+  it("prevents double-counting origin guardian wages and conserves cash across nurture, arrears, benefits, and H1 death settlement", () => {
+    const safeWorld = buildSafeWorld();
+    const adultStart = advanceMonthsClean(initialize("h2-longterm-conservation", safeWorld), 220, safeWorld);
+    const player = requireDefined(adultStart.characters[adultStart.playerId], "player");
+    const originHh = requireDefined(adultStart.households["hh-origin"], "origin hh");
+    const guardianId = requireDefined(originHh.guardianIds[0], "origin guardian");
+    const guardian = requireDefined(adultStart.characters[guardianId], "guardian char");
+
+    // Simulate origin guardian getting hired while adult player is still in hh-origin:
+    // synthesized hh-origin guardian income must not double-count guardian's personal employment wage.
+    const hiredGuardian = {
+      ...guardian,
+      employment: {
+        kind: "employed" as const,
+        occupationId: "occ.retail-clerk",
+        employerNameKey: "org.bayside-garage",
+        monthlyWageCents: asCents(150000),
+        startedMonth: adultStart.currentMonth
+      }
+    };
+    const originState: GameState = {
+      ...adultStart,
+      characters: { ...adultStart.characters, [guardianId]: hiredGuardian }
+    };
+    const originStep = step(originState, { kind: "advance", maxMonths: 1 }, safeWorld);
+    expect(originStep.kind).toBe("accepted");
+    if (originStep.kind !== "accepted") {
+      return;
+    }
+    expect(originStep.transition.state.households["hh-origin"]?.monthlyIncomeCents).toBe(
+      originHh.monthlyIncomeCents
+    );
+
+    // Long-term multi-month arrears, tax, benefits, nurture, and final-month death conservation
+    const neighborId = asCharacterId("char-nurture-remote");
+    const neighborHhRes = ensureNpcIndependentHousehold(
+      originStep.transition.state.households,
+      neighborId,
+      player.regionId,
+      asCents(135000)
+    );
+    const neighbor = {
+      ...createNpcCharacter({
+        id: neighborId,
+        name: "돌봄 대상자",
+        birthMonth: player.birthMonth,
+        origin: "procedural",
+        resolution: "active",
+        lastUpdatedMonth: originStep.transition.state.currentMonth,
+        regionId: player.regionId,
+        householdId: neighborHhRes.householdId,
+        attributes: player.attributes
+      }),
+      cashCents: asCents(20000),
+      employment: {
+        kind: "employed" as const,
+        occupationId: "occ.retail-clerk",
+        employerNameKey: "org.bayside-garage",
+        monthlyWageCents: asCents(180000),
+        startedMonth: originStep.transition.state.currentMonth
+      }
+    };
+    const rels = upsertRelationship(originStep.transition.state.relationships, {
+      fromId: player.id,
+      toId: neighborId,
+      kind: "friend",
+      closenessDelta: 0.2,
+      trustDelta: 0.2,
+      month: originStep.transition.state.currentMonth
+    });
+    const curP = requireDefined(originStep.transition.state.characters[player.id], "current player");
+    const readyForAction: GameState = {
+      ...originStep.transition.state,
+      characters: {
+        ...originStep.transition.state.characters,
+        [player.id]: {
+          ...curP,
+          cashCents: asCents(200000),
+          arrearsCents: asCents(0),
+          employment: { kind: "unemployed" }
+        },
+        [neighborId]: neighbor
+      },
+      households: neighborHhRes.households,
+      relationships: rels
+    };
+
+    const benApplied = step(readyForAction, { kind: "perform-action", action: "apply-benefits" }, safeWorld);
+    expect(benApplied.kind).toBe("accepted");
+    if (benApplied.kind !== "accepted") {
+      return;
+    }
+    expect(benApplied.transition.state.characters[player.id]?.benefits.foodAssistanceActive).toBe(true);
+
+    const nurtured = step(
+      benApplied.transition.state,
+      { kind: "perform-action", action: "nurture-relationship", targetCharacterId: neighborId },
+      safeWorld
+    );
+    expect(nurtured.kind).toBe("accepted");
+    if (nurtured.kind !== "accepted") {
+      return;
+    }
+    const afterNurture = nurtured.transition.state;
+    // Supportive nurture transferred $120 to neighbor personal cash while keeping hh-npc-* at 0
+    expect(afterNurture.characters[player.id]?.cashCents).toBe(asCents(188000));
+    expect(afterNurture.characters[neighborId]?.cashCents).toBe(asCents(32000));
+    expect(afterNurture.households[neighborHhRes.householdId]?.cashCents).toBe(asCents(0));
+
+    // Advance 12 months through low-income arrears accumulation, then trigger H1 fatal month
+    const afterYear = advanceMonthsClean(afterNurture, 12, safeWorld);
+    expect(validateGameState(afterYear, safeWorld)).toEqual([]);
+
+    const fatalWorldPack = {
+      ...worldPackJson,
+      regions: worldPackJson.regions.map((region) => ({
+        ...region,
+        annualMortalityByAgeBand: region.annualMortalityByAgeBand.map((band) => ({
+          ...band,
+          annualProbability: band.minAgeYears >= 18 && band.maxAgeYearsInclusive <= 64 ? 1.0 : 0
+        }))
+      }))
+    };
+    const fatalBase = validateWorldAndCatalog(fatalWorldPack, koCatalogJson);
+    const fatalWorld: LoadedWorld = {
+      ...fatalBase,
+      pack: { ...fatalBase.pack, sharedShocks: [], encounters: [] }
+    };
+    const deathStep = step(afterYear, { kind: "advance", maxMonths: 1 }, fatalWorld);
+    expect(deathStep.kind).toBe("accepted");
+    if (deathStep.kind === "accepted") {
+      expect(deathStep.transition.state.phase.kind).toBe("ended");
+      expect(validateGameState(deathStep.transition.state, fatalWorld)).toEqual([]);
+    }
   });
 });

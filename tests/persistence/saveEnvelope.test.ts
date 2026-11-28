@@ -170,6 +170,52 @@ describe("Save envelope, migration & storage validation (SAVE-01)", () => {
     }
   });
 
+  it("resumes known schema-v6 engine versions with provenance and keeps it on re-save", () => {
+    const state = initialize("schema-v6-engine-compatibility", world);
+    const currentEnvelope = createSaveEnvelope(
+      state,
+      "prior-engine-v6",
+      "2026-11-27T00:00:00.000Z"
+    );
+
+    for (const priorEngineVersion of ["0.5.0", "0.5.1"]) {
+      const priorEnvelope = {
+        ...currentEnvelope,
+        engineVersion: priorEngineVersion,
+        state: {
+          ...currentEnvelope.state,
+          engineVersion: priorEngineVersion
+        }
+      };
+      const restored = restoreGameStateFromEnvelope(priorEnvelope, world);
+      expect(restored.kind).toBe("ok");
+      if (restored.kind !== "ok") {
+        return;
+      }
+
+      expect(restored.migratedFromSchemaVersion).toBeUndefined();
+      expect(restored.crossEngineVersion).toBe(true);
+      expect(restored.state.engineVersion).toBe(ENGINE_VERSION);
+      expect(restored.state.migratedFromEngineVersion).toBe(priorEngineVersion);
+      expect(validateGameState(restored.state, world)).toEqual([]);
+
+      const resaved = createSaveEnvelope(
+        restored.state,
+        "resaved-prior-engine-v6",
+        "2026-11-27T00:00:00.000Z"
+      );
+      expect(resaved.schemaVersion).toBe(6);
+      expect(resaved.engineVersion).toBe(ENGINE_VERSION);
+      expect(resaved.migratedFromEngineVersion).toBe(priorEngineVersion);
+      const restoredAgain = restoreGameStateFromEnvelope(resaved, world);
+      expect(restoredAgain.kind).toBe("ok");
+      if (restoredAgain.kind === "ok") {
+        expect(restoredAgain.state.migratedFromEngineVersion).toBe(priorEngineVersion);
+        expect(restoredAgain.crossEngineVersion).toBe(true);
+      }
+    }
+  });
+
   it("migrates the recognized late schema-v5 shape and rejects ambiguous v0.6.0 saves", async () => {
     const store = new MemorySaveStore();
     const currentState = initialize("current-slot", world);

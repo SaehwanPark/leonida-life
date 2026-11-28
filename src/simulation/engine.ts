@@ -56,7 +56,7 @@ import {
   DEFAULT_HEALTH_STATE,
   DEFAULT_RETIREMENT_PENSION_CENTS,
   applyBudgetSettlement,
-  calculateCoResidentSupportCents,
+  calculateCoResidentSupportTransfers,
   calculateCountableMonthlyIncomeCents,
   calculateDynamicOccupationWageCents,
   calculateMonthlyTimeBudget,
@@ -70,7 +70,8 @@ import {
   stepCharacterHealth,
   stepDebtContract,
   stepSmallBusinessCashflow,
-  sumOutstandingDebtCents
+  sumOutstandingDebtCents,
+  type CoResidentSupportTransfer
 } from "./economy.js";
 import {
   closeOrganizationAndPropagate,
@@ -105,7 +106,7 @@ import {
   type RngStreams
 } from "./prng.js";
 
-export const ENGINE_VERSION = "0.5.1" as const;
+export const ENGINE_VERSION = "0.5.2" as const;
 
 export type PlayerPolicy = Readonly<{
   savingsFocus: SavingsFocus;
@@ -877,6 +878,7 @@ function advanceActiveNpcsAndGuardians(params: Readonly<{
   ageMonths: number;
   world: LoadedWorld;
   regionShockCostThisMonth: ReadonlyMap<RegionId, number>;
+  coResidentTransfers: readonly CoResidentSupportTransfer[];
 }>): Readonly<{
   state: GameState;
   player: Character;
@@ -890,6 +892,9 @@ function advanceActiveNpcsAndGuardians(params: Readonly<{
   let nextRelationships = [...state.relationships];
   let nextNpcRng = state.rng.npc;
   const emittedEvents: DomainEvent[] = [];
+  const coResidentTransferById = new Map(
+    params.coResidentTransfers.map((transfer) => [transfer.characterId, transfer])
+  );
 
   const householdBefore = nextHouseholds[params.household.id] ?? params.household;
   let deceasedGuardiansInPlayerHh = 0;
@@ -922,25 +927,36 @@ function advanceActiveNpcsAndGuardians(params: Readonly<{
       regionDemand,
       allowEmploymentSearch
     );
-    nextCharacters[npcId] = stepOut.character;
+    let updatedNpc = stepOut.character;
+    const coResidentTransfer = coResidentTransferById.get(npc.id);
+    if (isInPlayerHousehold && coResidentTransfer !== undefined) {
+      updatedNpc = {
+        ...updatedNpc,
+        cashCents: addCents(
+          updatedNpc.cashCents,
+          subtractCents(coResidentTransfer.incomeCents, coResidentTransfer.supportCents)
+        )
+      };
+    }
+    nextCharacters[npcId] = updatedNpc;
     nextNpcRng = stepOut.nextRng;
     nextOrganizations = stepOut.organizations;
 
     if (!isInPlayerHousehold) {
-      const npcHh = nextHouseholds[stepOut.character.householdId];
+      const npcHh = nextHouseholds[updatedNpc.householdId];
       if (npcHh !== undefined && npcHh.memberIds.length === 1) {
         nextHouseholds[npcHh.id] = {
           ...npcHh,
-          cashCents: stepOut.character.cashCents,
-          arrearsCents: stepOut.character.arrearsCents,
-          monthlyIncomeCents: calculateCountableMonthlyIncomeCents(stepOut.character)
+          cashCents: updatedNpc.cashCents,
+          arrearsCents: updatedNpc.arrearsCents,
+          monthlyIncomeCents: calculateCountableMonthlyIncomeCents(updatedNpc)
         };
       }
     } else if (!stepOut.diedThisMonth && ageMonths >= ADULTHOOD_MONTHS) {
       const prevNpcInc = calculateCountableMonthlyIncomeCents(npc) as number;
-      const nextNpcInc = calculateCountableMonthlyIncomeCents(stepOut.character) as number;
+      const nextNpcInc = calculateCountableMonthlyIncomeCents(updatedNpc) as number;
       if (nextNpcInc !== prevNpcInc) {
-        const curPlayerHh = nextHouseholds[stepOut.character.householdId];
+        const curPlayerHh = nextHouseholds[updatedNpc.householdId];
         if (curPlayerHh !== undefined) {
           nextHouseholds[curPlayerHh.id] = {
             ...curPlayerHh,
@@ -956,22 +972,22 @@ function advanceActiveNpcsAndGuardians(params: Readonly<{
       !stepOut.diedThisMonth &&
       params.player.employment.kind === "employed" &&
       params.player.employment.employerOrgId !== undefined &&
-      stepOut.character.employment.kind === "employed" &&
-      stepOut.character.employment.employerOrgId === params.player.employment.employerOrgId &&
-      !nextRelationships.some((r) => r.fromId === params.player.id && r.toId === stepOut.character.id)
+      updatedNpc.employment.kind === "employed" &&
+      updatedNpc.employment.employerOrgId === params.player.employment.employerOrgId &&
+      !nextRelationships.some((r) => r.fromId === params.player.id && r.toId === updatedNpc.id)
     ) {
       nextRelationships = [
         ...upsertRelationship(
           upsertRelationship(nextRelationships, {
             fromId: params.player.id,
-            toId: stepOut.character.id,
+            toId: updatedNpc.id,
             kind: "coworker",
             closenessDelta: 0.05,
             trustDelta: 0.05,
             month: nextMonth
           }),
           {
-            fromId: stepOut.character.id,
+            fromId: updatedNpc.id,
             toId: params.player.id,
             kind: "coworker",
             closenessDelta: 0.05,
@@ -988,45 +1004,45 @@ function advanceActiveNpcsAndGuardians(params: Readonly<{
       nextRelationships.some(
         (relationship) =>
           relationship.kind === "sibling" &&
-          ((relationship.fromId === params.player.id && relationship.toId === stepOut.character.id) ||
-            (relationship.fromId === stepOut.character.id && relationship.toId === params.player.id))
+          ((relationship.fromId === params.player.id && relationship.toId === updatedNpc.id) ||
+            (relationship.fromId === updatedNpc.id && relationship.toId === params.player.id))
       );
     if (
       !stepOut.diedThisMonth &&
       isPlayerSibling &&
-      !householdBefore.guardianIds.includes(stepOut.character.id) &&
-      deriveAgeMonths(stepOut.character.birthMonth, nextMonth) >= ADULTHOOD_MONTHS &&
-      stepOut.character.employment.kind === "employed"
+      !householdBefore.guardianIds.includes(updatedNpc.id) &&
+      deriveAgeMonths(updatedNpc.birthMonth, nextMonth) >= ADULTHOOD_MONTHS &&
+      updatedNpc.employment.kind === "employed"
     ) {
-      const sibRegion = world.regionsById.get(stepOut.character.regionId);
+      const sibRegion = world.regionsById.get(updatedNpc.regionId);
       const indHhRes = ensureNpcIndependentHousehold(
         nextHouseholds,
-        stepOut.character.id,
-        stepOut.character.regionId,
+        updatedNpc.id,
+        updatedNpc.regionId,
         asCents(sibRegion?.adultMonthlyEssentialCostCents ?? 135000)
       );
       const sibHh = indHhRes.households[indHhRes.householdId];
       if (sibHh !== undefined) {
         const updatedSibHh: Household = {
           ...sibHh,
-          monthlyIncomeCents: calculateCountableMonthlyIncomeCents(stepOut.character)
+          monthlyIncomeCents: calculateCountableMonthlyIncomeCents(updatedNpc)
         };
         nextHouseholds = {
           ...moveCharacterToHousehold(
             indHhRes.households,
-            stepOut.character.id,
-            stepOut.character.householdId,
+            updatedNpc.id,
+            updatedNpc.householdId,
             updatedSibHh
           )
         };
         nextCharacters[npcId] = {
-          ...stepOut.character,
+          ...updatedNpc,
           householdId: indHhRes.householdId
         };
       }
     }
 
-    if (stepOut.healthChangedThisMonth && stepOut.character.health.condition !== "healthy") {
+    if (stepOut.healthChangedThisMonth && updatedNpc.health.condition !== "healthy") {
       const hasPlayerTie =
         isInPlayerHousehold ||
         nextRelationships.some((r) => r.toId === npc.id || r.fromId === npc.id);
@@ -1034,9 +1050,9 @@ function advanceActiveNpcsAndGuardians(params: Readonly<{
         emittedEvents.push({
           kind: "health-changed",
           month: nextMonth,
-          characterId: stepOut.character.id,
-          characterName: stepOut.character.name,
-          health: stepOut.character.health
+          characterId: updatedNpc.id,
+          characterName: updatedNpc.name,
+          health: updatedNpc.health
         });
       }
     }
@@ -1055,14 +1071,14 @@ function advanceActiveNpcsAndGuardians(params: Readonly<{
         });
       }
 
-      const memberHh = nextHouseholds[stepOut.character.householdId];
-      if (memberHh !== undefined && memberHh.guardianIds.includes(stepOut.character.id)) {
+      const memberHh = nextHouseholds[updatedNpc.householdId];
+      if (memberHh !== undefined && memberHh.guardianIds.includes(updatedNpc.id)) {
         if (memberHh.id === householdBefore.id) {
           deceasedGuardiansInPlayerHh += 1;
         }
         nextHouseholds[memberHh.id] = {
           ...memberHh,
-          guardianIds: memberHh.guardianIds.filter((gid) => gid !== stepOut.character.id)
+          guardianIds: memberHh.guardianIds.filter((gid) => gid !== updatedNpc.id)
         };
       }
     }
@@ -1301,6 +1317,7 @@ function advanceSingleMonth(
   let nextWorldRegions = { ...state.worldRegions };
   let nextOrganizations = { ...state.organizations };
   let nextCharacters = { ...state.characters };
+  let coResidentTransfers: readonly CoResidentSupportTransfer[] = [];
   const nextShocks = [...state.appliedShocks];
   const events: DomainEvent[] = [];
   const logAdditions: DomainEvent[] = [];
@@ -1779,6 +1796,15 @@ function advanceSingleMonth(
 
   // 9. Monthly budget, savings yield, benefits, and debt service
   let updatedHousehold = household;
+  if (ageMonths >= ADULTHOOD_MONTHS) {
+    coResidentTransfers = calculateCoResidentSupportTransfers(
+      updatedPlayer,
+      household,
+      nextCharacters,
+      0,
+      nextMonth
+    );
+  }
 
   if (ageMonths < ADULTHOOD_MONTHS) {
     const childMedCost = calculateOutOfPocketMedicalCostCents(
@@ -1848,12 +1874,17 @@ function advanceSingleMonth(
       Math.max(10000, nonRentBase - foodDiscount - healthDiscount) +
       medicalCost +
       sharedPlayerShockCostCents;
-    const coResidentSupport = calculateCoResidentSupportCents(
+    coResidentTransfers = calculateCoResidentSupportTransfers(
       updatedPlayer,
       household,
       nextCharacters,
-      baseEssentialBeforeSupport
-    ) as number;
+      baseEssentialBeforeSupport,
+      nextMonth
+    );
+    const coResidentSupport = coResidentTransfers.reduce(
+      (total, transfer) => total + (transfer.supportCents as number),
+      0
+    );
     const effectiveEssential = asCents(
       Math.max(15000, baseEssentialBeforeSupport - coResidentSupport)
     );
@@ -2200,7 +2231,8 @@ function advanceSingleMonth(
     nextMonth,
     ageMonths,
     world,
-    regionShockCostThisMonth
+    regionShockCostThisMonth,
+    coResidentTransfers
   });
   const postNpcState = npcStep.state;
   updatedPlayer = npcStep.player;

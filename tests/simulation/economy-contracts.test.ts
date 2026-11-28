@@ -1,24 +1,37 @@
 import { describe, expect, it } from "vitest";
 import { loadDefaultWorld, validateWorldAndCatalog } from "../../src/content/worldLoader.js";
 import {
+  addMonths,
   asCents,
+  asCharacterId,
   asChoiceId,
   asEncounterId,
-  asEncounterInstanceId
+  asEncounterInstanceId,
+  asHouseholdId
 } from "../../src/domain/types.js";
 import { exportSaveJson, importSaveJson } from "../../src/persistence/saveEnvelope.js";
 import {
+  DEFAULT_HEALTH_STATE,
   calculateCoResidentSupportCents,
+  calculateCoResidentSupportTransfers,
   calculateDynamicOccupationWageCents,
   calculateMonthlyTimeBudget,
   calculateNetWorthCents,
+  calculateOutOfPocketMedicalCostCents,
+  getHousingMonthlyRentCents,
   selectEligibleOccupations
 } from "../../src/simulation/economy.js";
 import { initialize, step, type GameState } from "../../src/simulation/engine.js";
 import { validateGameState } from "../../src/simulation/invariants.js";
 import { stepNonPlayerOrganizationLifecycle } from "../../src/simulation/population.js";
 import { createRngStreams } from "../../src/simulation/prng.js";
-import { terminateCharacterEmployment } from "../../src/simulation/transitions.js";
+import {
+  buildIndependentAdultHousehold,
+  createNpcCharacter,
+  moveCharacterToHousehold,
+  terminateCharacterEmployment,
+  upsertRelationship
+} from "../../src/simulation/transitions.js";
 import koCatalogJson from "../../world/leonida/ko-KR.json" with { type: "json" };
 import worldPackJson from "../../world/leonida/world-pack.json" with { type: "json" };
 
@@ -989,6 +1002,8 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
         ...state.characters,
         [partnerEntry.id]: {
           ...partnerEntry,
+          birthMonth: p.birthMonth,
+          resolution: "active" as const,
           householdId: hh.id,
           survival: { kind: "alive" as const },
           incarceratedMonthsRemaining: 0,
@@ -1005,9 +1020,317 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
         p,
         sharedHh,
         charsWithEmployedPartner,
-        140000
+        140000,
+        state.currentMonth
       );
       expect((relief as number)).toBeGreaterThan(0);
+
+      const transfer = calculateCoResidentSupportTransfers(
+        p,
+        sharedHh,
+        charsWithEmployedPartner,
+        140000,
+        state.currentMonth
+      );
+      expect(transfer).toEqual([
+        {
+          characterId: partnerEntry.id,
+          incomeCents: asCents(180000),
+          supportCents: asCents(54000)
+        }
+      ]);
+      const currentPartner = charsWithEmployedPartner[partnerEntry.id];
+      if (currentPartner === undefined) {
+        return;
+      }
+      const secondPartnerId = asCharacterId("char-e2-second-partner");
+      const secondPartner = { ...currentPartner, id: secondPartnerId };
+      const twoProviderHousehold = {
+        ...sharedHh,
+        memberIds: [...sharedHh.memberIds, secondPartnerId]
+      };
+      const twoProviderTransfers = calculateCoResidentSupportTransfers(
+        p,
+        twoProviderHousehold,
+        { ...charsWithEmployedPartner, [secondPartnerId]: secondPartner },
+        100000,
+        state.currentMonth
+      );
+      expect(twoProviderTransfers).toEqual(
+        [partnerEntry.id, secondPartnerId]
+          .sort((a, b) => a.localeCompare(b))
+          .map((characterId) => ({
+            characterId,
+            incomeCents: asCents(180000),
+            supportCents: asCents(20000)
+          }))
+      );
+      expect(
+        calculateCoResidentSupportTransfers(
+          p,
+          sharedHh,
+          charsWithEmployedPartner,
+          10000,
+          state.currentMonth
+        )[0]?.supportCents
+      ).toBe(asCents(0));
+
+      const reducedCapacityPartner = {
+        ...currentPartner,
+        health: {
+          ...partnerEntry.health,
+          condition: "chronic-strain" as const,
+          functionalCapacity: 0.5,
+          recoveryMonthsRemaining: 0,
+          monthlyMedicalCostCents: asCents(0)
+        }
+      };
+      const reducedCapacityTransfer = calculateCoResidentSupportTransfers(
+        p,
+        sharedHh,
+        { ...charsWithEmployedPartner, [partnerEntry.id]: reducedCapacityPartner },
+        140000,
+        state.currentMonth
+      );
+      expect(reducedCapacityTransfer[0]?.incomeCents).toBe(asCents(90000));
+      expect(reducedCapacityTransfer[0]?.supportCents).toBe(asCents(27000));
+
+      const unemployedPartner = {
+        ...currentPartner,
+        employment: { kind: "unemployed" as const }
+      };
+      expect(
+        calculateCoResidentSupportTransfers(
+          p,
+          sharedHh,
+          { ...charsWithEmployedPartner, [partnerEntry.id]: unemployedPartner },
+          140000,
+          state.currentMonth
+        )
+      ).toEqual([]);
+
+      const retiredPartner = {
+        ...currentPartner,
+        employment: {
+          kind: "retired" as const,
+          retiredMonth: state.currentMonth,
+          monthlyPensionCents: asCents(115000)
+        }
+      };
+      const deceasedPartner = {
+        ...currentPartner,
+        survival: {
+          kind: "deceased" as const,
+          deathMonth: state.currentMonth,
+          causeKey: "death.cause.aging"
+        }
+      };
+      for (const inactivePartner of [retiredPartner, deceasedPartner]) {
+        const statusTransfer = calculateCoResidentSupportTransfers(
+          p,
+          sharedHh,
+          { ...charsWithEmployedPartner, [partnerEntry.id]: inactivePartner },
+          140000,
+          state.currentMonth
+        );
+        if (inactivePartner.employment.kind === "retired") {
+          expect(statusTransfer).toEqual([
+            {
+              characterId: partnerEntry.id,
+              incomeCents: asCents(115000),
+              supportCents: asCents(34500)
+            }
+          ]);
+        } else {
+          expect(statusTransfer).toEqual([]);
+        }
+      }
     }
+  });
+
+  it("E2: employed adult co-resident wages and support transfers balance across a year and save restore", () => {
+    const initial = makeHealthyAdult("e2-co-resident-ledger", 240);
+    const originalPlayer = initial.characters[initial.playerId];
+    if (originalPlayer === undefined) {
+      return;
+    }
+    const region = world.regionsById.get(originalPlayer.regionId);
+    if (region === undefined) {
+      return;
+    }
+
+    const playerTermination = terminateCharacterEmployment(
+      originalPlayer,
+      initial.organizations,
+      initial.currentMonth,
+      { kind: "unemployed" }
+    );
+    const jointHouseholdId = asHouseholdId("hh-e2-ledger");
+    const spouseId = asCharacterId("char-e2-ledger-spouse");
+    const player = {
+      ...playerTermination.character,
+      householdId: jointHouseholdId,
+      cashCents: asCents(5000000),
+      savingsAssetsCents: asCents(0),
+      arrearsCents: asCents(0),
+      debts: [],
+      training: null,
+      business: null,
+      health: DEFAULT_HEALTH_STATE,
+      benefits: {
+        foodAssistanceActive: false,
+        healthSubsidyActive: false,
+        independentLivingSupportActive: false
+      }
+    };
+    const spouse = createNpcCharacter({
+      id: spouseId,
+      name: "테스트 배우자",
+      birthMonth: player.birthMonth,
+      origin: "procedural",
+      resolution: "active",
+      lastUpdatedMonth: initial.currentMonth,
+      regionId: player.regionId,
+      householdId: jointHouseholdId,
+      attributes: player.attributes
+    });
+    const spouseWage = asCents(180000);
+    const employedSpouse = {
+      ...spouse,
+      employment: {
+        kind: "employed" as const,
+        occupationId: "local-laborer",
+        employerNameKey: "employer.pg.local-labor",
+        monthlyWageCents: spouseWage,
+        startedMonth: initial.currentMonth
+      }
+    };
+    const singleHousehold = buildIndependentAdultHousehold(
+      jointHouseholdId,
+      player.id,
+      player.regionId,
+      player.housingTier,
+      asCents(region.adultMonthlyEssentialCostCents)
+    );
+    const jointHousehold = {
+      ...singleHousehold,
+      memberIds: [player.id, spouseId],
+      monthlyIncomeCents: spouseWage,
+      monthlyEssentialCostCents: asCents(
+        Math.round(region.adultMonthlyEssentialCostCents * 1.35)
+      )
+    };
+    const households = moveCharacterToHousehold(
+      initial.households,
+      player.id,
+      originalPlayer.householdId,
+      jointHousehold
+    );
+    let relationships = upsertRelationship(initial.relationships, {
+      fromId: player.id,
+      toId: spouseId,
+      kind: "spouse",
+      closenessDelta: 0.6,
+      trustDelta: 0.6,
+      month: initial.currentMonth
+    });
+    relationships = upsertRelationship(relationships, {
+      fromId: spouseId,
+      toId: player.id,
+      kind: "spouse",
+      closenessDelta: 0.6,
+      trustDelta: 0.6,
+      month: initial.currentMonth
+    });
+    let state: GameState = {
+      ...initial,
+      phase: { kind: "advancing" },
+      characters: {
+        ...initial.characters,
+        [player.id]: player,
+        [spouseId]: employedSpouse
+      },
+      households,
+      organizations: playerTermination.organizations,
+      relationships
+    };
+
+    const noEncounterWorld = {
+      ...world,
+      pack: { ...world.pack, sharedShocks: [], encounters: [] }
+    };
+    expect(validateGameState(state, noEncounterWorld)).toEqual([]);
+
+    for (let month = 0; month < 12; month += 1) {
+      const playerBefore = state.characters[state.playerId];
+      const spouseBefore = state.characters[spouseId];
+      const householdBefore = state.households[jointHouseholdId];
+      if (playerBefore === undefined || spouseBefore === undefined || householdBefore === undefined) {
+        return;
+      }
+      const regionNow = noEncounterWorld.regionsById.get(playerBefore.regionId);
+      if (regionNow === undefined) {
+        return;
+      }
+      const monthlyCost =
+        (getHousingMonthlyRentCents(
+          playerBefore.housingTier,
+          regionNow.adultMonthlyEssentialCostCents
+        ) as number) +
+        Math.max(10000, Math.round(regionNow.adultMonthlyEssentialCostCents * 0.45)) +
+        (calculateOutOfPocketMedicalCostCents(
+          playerBefore.health,
+          playerBefore.benefits.healthSubsidyActive
+        ) as number);
+      const nextMonth = addMonths(state.currentMonth, 1);
+      const [monthlyTransfer] = calculateCoResidentSupportTransfers(
+        playerBefore,
+        householdBefore,
+        state.characters,
+        monthlyCost,
+        nextMonth
+      );
+      expect(monthlyTransfer?.characterId).toBe(spouseId);
+      if (monthlyTransfer === undefined) {
+        return;
+      }
+
+      const result = step(state, { kind: "advance", maxMonths: 1 }, noEncounterWorld);
+      expect(result.kind).toBe("accepted");
+      if (result.kind !== "accepted") {
+        return;
+      }
+      state = result.transition.state;
+
+      const playerAfter = state.characters[state.playerId];
+      const spouseAfter = state.characters[spouseId];
+      if (playerAfter === undefined || spouseAfter === undefined) {
+        return;
+      }
+      expect((playerAfter.cashCents as number) - (playerBefore.cashCents as number)).toBe(
+        (monthlyTransfer.supportCents as number) - monthlyCost
+      );
+      expect((spouseAfter.cashCents as number) - (spouseBefore.cashCents as number)).toBe(
+        (monthlyTransfer.incomeCents as number) - (monthlyTransfer.supportCents as number)
+      );
+      expect(
+        (playerAfter.cashCents as number) +
+          (spouseAfter.cashCents as number) -
+          (playerBefore.cashCents as number) -
+          (spouseBefore.cashCents as number)
+      ).toBe((monthlyTransfer.incomeCents as number) - monthlyCost);
+      expect(validateGameState(state, noEncounterWorld)).toEqual([]);
+
+      if (month === 5) {
+        const json = exportSaveJson(state, "e2-joint-ledger", "2026-11-27T00:00:00.000Z");
+        const restored = importSaveJson(json, noEncounterWorld);
+        expect(restored.kind).toBe("ok");
+        if (restored.kind !== "ok") {
+          return;
+        }
+        state = restored.state;
+      }
+    }
+    expect(state.currentMonth).toBe(addMonths(initial.currentMonth, 12));
   });
 });

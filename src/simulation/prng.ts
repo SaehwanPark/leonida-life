@@ -63,6 +63,32 @@ export function createPcg32(initState: bigint, initSeq: bigint): Pcg32State {
   return state;
 }
 
+function hashString64Fast(input: string): bigint {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5 ^ 0x9e3779b9;
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 0x01000193);
+    h2 = Math.imul(h2 ^ (code + i), 0x85ebca6b);
+  }
+  return (BigInt(h1 >>> 0) << 32n) | BigInt(h2 >>> 0);
+}
+
+/**
+ * Derives an observation-independent PCG32 stream scoped by master seed, entity/transition
+ * identifier, and month index so unrelated activation or movement never shifts RNG draws.
+ */
+export function deriveScopedRng(
+  masterSeed: string,
+  scope: string,
+  month: number
+): Pcg32State {
+  const key = `${masterSeed}:${scope}:${String(month)}`;
+  const seed = hashString64Fast(key);
+  const seq = hashString64Fast(`${key}:seq`);
+  return createPcg32(seed, seq);
+}
+
 export function createRngStreams(masterSeed: string): RngStreams {
   const baseSeed = hashString64(masterSeed);
   const makeStream = (streamName: RngStreamName): Pcg32State => {

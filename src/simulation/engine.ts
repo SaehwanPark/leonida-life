@@ -106,7 +106,7 @@ import {
   type RngStreams
 } from "./prng.js";
 
-export const ENGINE_VERSION = "0.5.5" as const;
+export const ENGINE_VERSION = "0.5.6" as const;
 
 export type PlayerPolicy = Readonly<{
   savingsFocus: SavingsFocus;

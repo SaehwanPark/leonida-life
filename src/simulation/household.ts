@@ -380,7 +380,14 @@ export function applyFamilyRegionMigration(params: Readonly<{
     if (id === player.id || accompanyingSet.has(id)) {
       continue;
     }
-    if (char.regionId === fromRegionId && char.resolution === "active") {
+    const hasPersistentTie =
+      player.guardianIds.includes(char.id) ||
+      state.relationships.some(
+        (rel) =>
+          (rel.fromId === player.id && rel.toId === char.id) ||
+          (rel.toId === player.id && rel.fromId === char.id)
+      );
+    if (char.regionId === fromRegionId && char.resolution === "active" && !hasPersistentTie) {
       nextCharacters[id] = setNpcDormant(char, state.currentMonth);
     } else if (char.regionId === toRegionId && char.resolution === "dormant") {
       const reactivated = reactivateNpc(
@@ -389,7 +396,8 @@ export function applyFamilyRegionMigration(params: Readonly<{
         world,
         nextNpcRng,
         state.appliedShocks,
-        nextOrganizations
+        nextOrganizations,
+        state.seed
       );
       nextCharacters[id] = reactivated.character;
       nextNpcRng = reactivated.nextRng;
@@ -611,7 +619,8 @@ export function advanceActiveNpcsAndGuardians(params: Readonly<{
       shockDelta,
       !isInPlayerHousehold,
       regionDemand,
-      allowEmploymentSearch
+      allowEmploymentSearch,
+      state.seed
     );
     let updatedNpc = stepOut.character;
     const coResidentTransfer = coResidentTransferById.get(npc.id);
@@ -731,11 +740,13 @@ export function advanceActiveNpcsAndGuardians(params: Readonly<{
       }
     }
 
+    const isLocallyObservable =
+      isInPlayerHousehold || updatedNpc.regionId === params.player.regionId;
     if (stepOut.healthChangedThisMonth && updatedNpc.health.condition !== "healthy") {
       const hasPlayerTie =
         isInPlayerHousehold ||
         nextRelationships.some((r) => r.toId === npc.id || r.fromId === npc.id);
-      if (hasPlayerTie) {
+      if (hasPlayerTie && isLocallyObservable) {
         emittedEvents.push({
           kind: "health-changed",
           month: nextMonth,
@@ -750,7 +761,7 @@ export function advanceActiveNpcsAndGuardians(params: Readonly<{
       const hasPlayerTie =
         isInPlayerHousehold ||
         nextRelationships.some((r) => r.toId === npc.id || r.fromId === npc.id);
-      if (hasPlayerTie) {
+      if (hasPlayerTie && isLocallyObservable) {
         emittedEvents.push({
           kind: "npc-died",
           month: nextMonth,

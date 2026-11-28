@@ -40,7 +40,7 @@ const LEGACY_ENGINE_VERSION_BY_SCHEMA = new Map<number, string>([
 ]);
 const LEGACY_SCHEMA5_ENGINE_VERSION = "0.4.0";
 const COMPATIBLE_PRIOR_ENGINE_VERSIONS_BY_SCHEMA = new Map<number, ReadonlySet<string>>([
-  [6, new Set(["0.5.0", "0.5.1", "0.5.2", "0.5.3", "0.5.4", "0.5.5", "0.5.6"])]
+  [6, new Set(["0.5.0", "0.5.1", "0.5.2", "0.5.3", "0.5.4", "0.5.5", "0.5.6", "0.5.7"])]
 ]);
 
 const SerializedPcg32Schema = z.object({
@@ -523,7 +523,9 @@ const ActiveEncounterSchema = z.object({
         reasonKey: z.string().min(1)
       })
     )
-    .default([])
+    .default([]),
+  sourceEncounterId: z.string().min(1).optional(),
+  sourceChoiceId: z.string().min(1).optional()
 });
 
 const LifeSummarySchema = z.object({
@@ -625,7 +627,10 @@ export const SaveEnvelopeSchema = z.object({
           encounterId: z.string().min(1),
           triggerMonth: z.number().int().nonnegative(),
           expiresMonth: z.number().int().nonnegative(),
-          participantId: z.string().min(1).optional()
+          participantId: z.string().min(1).optional(),
+          sourceEncounterId: z.string().min(1).optional(),
+          sourceChoiceId: z.string().min(1).optional(),
+          participantPolicy: z.enum(["strict", "rebind"]).optional()
         })
       )
       .default([]),
@@ -1098,7 +1103,10 @@ export function createSaveEnvelope(
         encounterId: s.encounterId,
         triggerMonth: s.triggerMonth,
         expiresMonth: s.expiresMonth,
-        ...(s.participantId !== undefined ? { participantId: s.participantId } : {})
+        ...(s.participantId !== undefined ? { participantId: s.participantId } : {}),
+        ...(s.sourceEncounterId !== undefined ? { sourceEncounterId: s.sourceEncounterId } : {}),
+        ...(s.sourceChoiceId !== undefined ? { sourceChoiceId: s.sourceChoiceId } : {}),
+        ...(s.participantPolicy !== undefined ? { participantPolicy: s.participantPolicy } : {})
       })),
       nextEncounterSeq: state.nextEncounterSeq,
       notableChoices: state.notableChoices.map((c) => ({ ...c })),
@@ -1463,7 +1471,11 @@ export function restoreGameStateFromEnvelope(
           unavailableChoices: enc.unavailableChoices.map((u) => ({
             choiceId: asChoiceId(u.choiceId),
             reasonKey: u.reasonKey
-          }))
+          })),
+          ...(enc.sourceEncounterId !== undefined
+            ? { sourceEncounterId: asEncounterId(enc.sourceEncounterId) }
+            : {}),
+          ...(enc.sourceChoiceId !== undefined ? { sourceChoiceId: asChoiceId(enc.sourceChoiceId) } : {})
         }
       };
     } else {
@@ -1528,7 +1540,12 @@ export function restoreGameStateFromEnvelope(
         encounterId: asEncounterId(s.encounterId),
         triggerMonth: asMonthIndex(s.triggerMonth),
         expiresMonth: asMonthIndex(s.expiresMonth),
-        ...(s.participantId !== undefined ? { participantId: asCharacterId(s.participantId) } : {})
+        ...(s.participantId !== undefined ? { participantId: asCharacterId(s.participantId) } : {}),
+        ...(s.sourceEncounterId !== undefined
+          ? { sourceEncounterId: asEncounterId(s.sourceEncounterId) }
+          : {}),
+        ...(s.sourceChoiceId !== undefined ? { sourceChoiceId: asChoiceId(s.sourceChoiceId) } : {}),
+        ...(s.participantPolicy !== undefined ? { participantPolicy: s.participantPolicy } : {})
       })),
       nextEncounterSeq: rawState.nextEncounterSeq,
       notableChoices: rawState.notableChoices.map((c) => ({

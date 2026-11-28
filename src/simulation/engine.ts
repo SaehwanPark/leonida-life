@@ -1,29 +1,20 @@
 import type { LoadedWorld } from "../content/worldLoader.js";
-import {
-  computeFpgThresholdCents,
-  type BirthStratum,
-  type EncounterDefinition
-} from "../content/worldSchema.js";
+import { computeFpgThresholdCents, type BirthStratum } from "../content/worldSchema.js";
 import type {
   BirthContext,
   CarePlacement,
   Character,
-  CharacterAttributes,
   DebtContract,
   Household,
   HousingTier,
-  Relationship,
-  RelationshipKind,
-  SmallBusiness,
-  TrainingEnrollment
+  Relationship
 } from "../domain/character.js";
 import type {
   ActiveEncounter,
   CareerFocus,
   DomainEvent,
   LifeSummary,
-  SavingsFocus,
-  UnavailableChoice
+  SavingsFocus
 } from "../domain/events.js";
 import type { Organization, RegionState, SharedShockRecord } from "../domain/world.js";
 import {
@@ -31,9 +22,6 @@ import {
   addMonths,
   asCents,
   asCharacterId,
-  asChoiceId,
-  asEncounterId,
-  asEncounterInstanceId,
   asHouseholdId,
   asRegionId,
   clampUnit,
@@ -84,18 +72,23 @@ import {
 } from "./population.js";
 import {
   RETIREMENT_AGE_YEARS,
-  addChildToHousehold,
-  allocateUniqueId,
   assignCharacterEmployment,
   checkEmploymentEligibility,
   createNpcCharacter,
   ensureNpcIndependentHousehold,
-  mergeIntoJointHousehold,
   releaseCharacterOrganizationMembership,
-  terminateCharacterEmployment,
-  transitionMinorToCareHousehold,
-  upsertRelationship
+  terminateCharacterEmployment
 } from "./transitions.js";
+import {
+  applyEncounterOutcomeTransition,
+  buildActiveEncounter,
+  compareEncounterPoolExpansion,
+  computeEncounterPoolProfile,
+  selectFairWeightedEncounter,
+  selectMonthlyEncounter,
+  type ScheduledEncounter,
+  type ScheduledParticipantPolicy
+} from "./encounters.js";
 import {
   annualToMonthlyProbability,
   createRngStreams,
@@ -106,7 +99,15 @@ import {
   type RngStreams
 } from "./prng.js";
 
-export const ENGINE_VERSION = "0.5.7" as const;
+export {
+  compareEncounterPoolExpansion,
+  computeEncounterPoolProfile,
+  selectFairWeightedEncounter,
+  type ScheduledEncounter,
+  type ScheduledParticipantPolicy
+};
+
+export const ENGINE_VERSION = "0.5.8" as const;
 
 export type PlayerPolicy = Readonly<{
   savingsFocus: SavingsFocus;
@@ -118,13 +119,6 @@ export type GamePhase =
   | Readonly<{ kind: "advancing" }>
   | Readonly<{ kind: "awaiting-choice"; encounter: ActiveEncounter }>
   | Readonly<{ kind: "ended"; summary: LifeSummary }>;
-
-export type ScheduledEncounter = Readonly<{
-  encounterId: EncounterId;
-  triggerMonth: MonthIndex;
-  expiresMonth: MonthIndex;
-  participantId?: Character["id"];
-}>;
 
 export type GameState = Readonly<{
   engineVersion: string;
@@ -298,84 +292,6 @@ function findMortalityBand(
   return { annualProbability: fallback.annualProbability, causeKey: fallback.causeKey };
 }
 
-function evaluateEncounterChoices(
-  encounter: EncounterDefinition,
-  player: Character,
-  household: Household,
-  month: MonthIndex,
-  world: LoadedWorld,
-  organizations: Readonly<Record<string, Organization>>
-): Readonly<{
-  availableChoiceIds: readonly ChoiceId[];
-  unavailableChoices: readonly UnavailableChoice[];
-}> {
-  const availableChoiceIds: ChoiceId[] = [];
-  const unavailableChoices: UnavailableChoice[] = [];
-
-  for (const choice of encounter.choices) {
-    if (choice.minCashCents !== undefined) {
-      const relevantCash =
-        choice.cashScope === "household" ? household.cashCents : player.cashCents;
-      if ((relevantCash as number) < choice.minCashCents) {
-        unavailableChoices.push({
-          choiceId: asChoiceId(choice.id),
-          reasonKey: "encounter.choiceLocked.cash"
-        });
-        continue;
-      }
-    }
-    if (choice.minSkill !== undefined) {
-      const skillVal = player.skills[choice.minSkill.skillId] ?? 0;
-      if (skillVal < choice.minSkill.level) {
-        unavailableChoices.push({
-          choiceId: asChoiceId(choice.id),
-          reasonKey: "encounter.choiceLocked.skill"
-        });
-        continue;
-      }
-    }
-    const employmentOutcomes = choice.outcomes.filter((o) => o.grantEmployment !== undefined);
-    if (
-      employmentOutcomes.length > 0 &&
-      employmentOutcomes.every((o) => {
-        if (o.grantEmployment === undefined) {
-          return false;
-        }
-        const projectedPlayer: Character = {
-          ...player,
-          ...(o.setEducationStage !== undefined ? { educationStage: o.setEducationStage } : {}),
-          ...(o.skillDelta !== undefined
-            ? {
-                skills: {
-                  ...player.skills,
-                  [o.skillDelta.skillId]: clampUnit(
-                    (player.skills[o.skillDelta.skillId] ?? 0) + o.skillDelta.amount
-                  )
-                }
-              }
-            : {})
-        };
-        return !checkEmploymentEligibility(
-          projectedPlayer,
-          o.grantEmployment,
-          month,
-          world,
-          organizations
-        ).ok;
-      })
-    ) {
-      unavailableChoices.push({
-        choiceId: asChoiceId(choice.id),
-        reasonKey: "encounter.choiceLocked.unavailable"
-      });
-      continue;
-    }
-    availableChoiceIds.push(asChoiceId(choice.id));
-  }
-
-  return { availableChoiceIds, unavailableChoices };
-}
-
 function computeUnlockedOpportunities(player: Character): readonly string[] {
   const unlocked: string[] = [];
   if ((player.skills["mechanics"] ?? 0) >= 0.14) {
@@ -388,23 +304,6 @@ function computeUnlockedOpportunities(player: Character): readonly string[] {
     unlocked.push("community-network");
   }
   return unlocked;
-}
-
-function applyAttributeDelta(
-  current: CharacterAttributes,
-  delta: Readonly<Partial<CharacterAttributes>> | undefined
-): CharacterAttributes {
-  if (delta === undefined) {
-    return current;
-  }
-  return {
-    problemSolving: clampUnit(current.problemSolving + (delta.problemSolving ?? 0)),
-    practical: clampUnit(current.practical + (delta.practical ?? 0)),
-    social: clampUnit(current.social + (delta.social ?? 0)),
-    selfRegulation: clampUnit(current.selfRegulation + (delta.selfRegulation ?? 0)),
-    physical: clampUnit(current.physical + (delta.physical ?? 0)),
-    creativity: clampUnit(current.creativity + (delta.creativity ?? 0))
-  };
 }
 
 function attemptAdultJobSearch(
@@ -910,159 +809,6 @@ export function initialize(seed: string, world: LoadedWorld): GameState {
     lifeLog: [bornEvent],
     rng
   };
-}
-
-function findLivingRelationshipParticipant(
-  relationships: readonly Relationship[],
-  characters: Readonly<Record<string, Character>>,
-  player: Character,
-  requiredKind: RelationshipKind | undefined
-): Readonly<{ eligible: boolean; participantId: Character["id"] | null }> {
-  if (requiredKind === undefined) {
-    return { eligible: true, participantId: null };
-  }
-  const candidate = [...relationships]
-    .filter((rel) => rel.fromId === player.id && rel.kind === requiredKind)
-    .sort((a, b) => a.toId.localeCompare(b.toId))
-    .find((rel) => {
-      const target = characters[rel.toId];
-      return (
-        target !== undefined &&
-        target.survival.kind === "alive" &&
-        target.regionId === player.regionId
-      );
-    });
-  if (candidate === undefined) {
-    return { eligible: false, participantId: null };
-  }
-  return { eligible: true, participantId: candidate.toId };
-}
-
-/**
- * Evaluates all contextual prerequisites (age, region, once/cooldown state, skills,
- * mentor, living relationships, employment, education, legal record, health, choices)
- * for an encounter at the active month.
- */
-function evaluateEncounterEligibility(
-  enc: EncounterDefinition,
-  player: Character,
-  household: Household,
-  state: GameState,
-  world: LoadedWorld,
-  organizations: Readonly<Record<string, Organization>>,
-  month: MonthIndex,
-  ageMonths: number,
-  hasMentor: boolean,
-  ignoreCooldown: boolean = false
-): Readonly<{
-  eligible: boolean;
-  participantIds: readonly Character["id"][];
-  availableChoiceIds: readonly ChoiceId[];
-  unavailableChoices: readonly UnavailableChoice[];
-}> {
-  if (enc.regionIds !== undefined && !enc.regionIds.includes(player.regionId)) {
-    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
-  }
-  if (ageMonths < enc.minAgeMonths || ageMonths > enc.maxAgeMonthsInclusive) {
-    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
-  }
-  if (enc.repeat === "once-per-character" && state.triggeredEncounterIds.includes(enc.id)) {
-    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
-  }
-  if (!ignoreCooldown && enc.repeat === "repeatable") {
-    const cooldownUntil = state.encounterCooldownUntilMonth[enc.id];
-    if (cooldownUntil !== undefined && (month as number) < (cooldownUntil as number)) {
-      return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
-    }
-  }
-  if (enc.requiredSkill !== undefined) {
-    const level = player.skills[enc.requiredSkill.skillId] ?? 0;
-    if (level < enc.requiredSkill.level) {
-      return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
-    }
-  }
-  if (enc.requiredMentor === true && !hasMentor) {
-    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
-  }
-  const relCheck = findLivingRelationshipParticipant(
-    state.relationships,
-    state.characters,
-    player,
-    enc.requiredLivingRelationshipKind
-  );
-  if (!relCheck.eligible) {
-    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
-  }
-  if (enc.requiresUnemployed === true && player.employment.kind !== "unemployed") {
-    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
-  }
-  if (enc.requiresEmployment === true && player.employment.kind !== "employed") {
-    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
-  }
-  if (
-    enc.requiresEducationStages !== undefined &&
-    !enc.requiresEducationStages.includes(player.educationStage)
-  ) {
-    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
-  }
-  if (enc.requiresLegalRecord === true && player.legalRecordCount <= 0) {
-    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
-  }
-  if (enc.requiresHealthStrained === true && player.health.condition === "healthy") {
-    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
-  }
-  const { availableChoiceIds, unavailableChoices } = evaluateEncounterChoices(
-    enc,
-    player,
-    household,
-    month,
-    world,
-    organizations
-  );
-  if (availableChoiceIds.length === 0) {
-    return { eligible: false, participantIds: [], availableChoiceIds: [], unavailableChoices: [] };
-  }
-  return {
-    eligible: true,
-    participantIds:
-      relCheck.participantId !== null ? [player.id, relCheck.participantId] : [player.id],
-    availableChoiceIds,
-    unavailableChoices
-  };
-}
-
-/**
- * Computes order-invariant monthly trigger hazard across eligible encounters and selects
- * proportionally by relative weight to eliminate alphabetical ID preemption bias.
- */
-export function selectFairWeightedEncounter(
-  eligibleEncounters: readonly EncounterDefinition[],
-  playerRegionId: string,
-  rngEncounter: RngStreams["encounter"]
-): Readonly<{ selected: EncounterDefinition | null; nextRng: RngStreams["encounter"] }> {
-  if (eligibleEncounters.length === 0) {
-    return { selected: null, nextRng: rngEncounter };
-  }
-  const sorted = [...eligibleEncounters].sort((a, b) => a.id.localeCompare(b.id));
-  const combinedOccurrenceProb = Math.min(
-    0.38,
-    1 -
-      sorted.reduce((acc, enc) => {
-        const p = Math.max(0.001, Math.min(0.95, enc.monthlyProbability));
-        return acc * (1 - p);
-      }, 1)
-  );
-  const occurrenceRoll = sampleBernoulli(rngEncounter, combinedOccurrenceProb);
-  if (!occurrenceRoll.value) {
-    return { selected: null, nextRng: occurrenceRoll.next };
-  }
-  const weighted = sorted.map((enc) => {
-    const baseWeight = enc.weight ?? enc.monthlyProbability;
-    const regionMultiplier = enc.regionIds?.includes(playerRegionId) ? 1.25 : 1.0;
-    return { item: enc, weight: baseWeight * regionMultiplier };
-  });
-  const picked = sampleWeighted(occurrenceRoll.next, weighted);
-  return { selected: picked.value, nextRng: picked.next };
 }
 
 function advanceSingleMonth(
@@ -2046,156 +1792,74 @@ function advanceSingleMonth(
     logAdditions.push(adulthoodEvent);
   }
 
-  // 12. Evaluate due scheduled follow-ups (with expiration) and fair-weighted contextual encounters
-  let nextScheduledEncounters = postNpcState.scheduledEncounters.filter(
-    (s) => (nextMonth as number) <= (s.expiresMonth as number)
-  );
-  if (!isIncarcerated) {
-    const hasActiveLocalMentor = postNpcState.relationships.some((r) => {
-      if (r.fromId !== updatedPlayer.id || r.kind !== "mentor") {
-        return false;
-      }
-      const mentor = postNpcState.characters[r.toId];
-      return (
-        mentor !== undefined &&
-        mentor.survival.kind === "alive" &&
-        mentor.resolution === "active" &&
-        mentor.regionId === updatedPlayer.regionId
-      );
-    });
-    let chosenCandidate: Readonly<{
-      encounter: EncounterDefinition;
-      participantIds: readonly Character["id"][];
-      availableChoiceIds: readonly ChoiceId[];
-      unavailableChoices: readonly UnavailableChoice[];
-    }> | null = null;
-
-    const dueIdx = nextScheduledEncounters.findIndex((sched) => {
-      if ((nextMonth as number) < (sched.triggerMonth as number)) {
-        return false;
-      }
-      const encDef = world.encountersById.get(sched.encounterId);
-      if (encDef === undefined) {
-        return false;
-      }
-      const check = evaluateEncounterEligibility(
-        encDef,
-        updatedPlayer,
-        updatedHousehold,
-        postNpcState,
-        world,
-        nextOrganizations,
-        nextMonth,
-        ageMonths,
-        hasActiveLocalMentor,
-        true
-      );
-      if (!check.eligible) {
-        return false;
-      }
-      chosenCandidate = {
-        encounter: encDef,
-        participantIds: check.participantIds,
-        availableChoiceIds: check.availableChoiceIds,
-        unavailableChoices: check.unavailableChoices
-      };
-      return true;
-    });
-
-    if (dueIdx >= 0) {
-      nextScheduledEncounters = nextScheduledEncounters.filter((_, idx) => idx !== dueIdx);
-    } else {
-      const eligibleList: EncounterDefinition[] = [];
-      const eligibilityById = new Map<
-        string,
-        Readonly<{
-          participantIds: readonly Character["id"][];
-          availableChoiceIds: readonly ChoiceId[];
-          unavailableChoices: readonly UnavailableChoice[];
-        }>
-      >();
-      for (const enc of world.pack.encounters) {
-        const res = evaluateEncounterEligibility(
-          enc,
-          updatedPlayer,
-          updatedHousehold,
-          postNpcState,
-          world,
-          nextOrganizations,
-          nextMonth,
-          ageMonths,
-          hasActiveLocalMentor
-        );
-        if (res.eligible) {
-          eligibleList.push(enc);
-          eligibilityById.set(enc.id, res);
-        }
-      }
-
-      const fairPick = selectFairWeightedEncounter(
-        eligibleList,
-        updatedPlayer.regionId,
-        rng.encounter
-      );
-      rng = { ...rng, encounter: fairPick.nextRng };
-      if (fairPick.selected !== null) {
-        const pickedElig = eligibilityById.get(fairPick.selected.id);
-        if (pickedElig !== undefined) {
-          chosenCandidate = {
-            encounter: fairPick.selected,
-            participantIds: pickedElig.participantIds,
-            availableChoiceIds: pickedElig.availableChoiceIds,
-            unavailableChoices: pickedElig.unavailableChoices
-          };
-        }
-      }
+  // 12. Evaluate due scheduled follow-ups (cancel/defer/fair tie-break) and random contextual encounters
+  const hasActiveLocalMentor = postNpcState.relationships.some((r) => {
+    if (r.fromId !== updatedPlayer.id || r.kind !== "mentor") {
+      return false;
     }
+    const mentor = postNpcState.characters[r.toId];
+    return (
+      mentor !== undefined &&
+      mentor.survival.kind === "alive" &&
+      mentor.resolution === "active" &&
+      mentor.regionId === updatedPlayer.regionId
+    );
+  });
+  const encounterPick = selectMonthlyEncounter({
+    scheduledEncounters: postNpcState.scheduledEncounters,
+    player: updatedPlayer,
+    household: updatedHousehold,
+    state: postNpcState,
+    world,
+    organizations: nextOrganizations,
+    nextMonth,
+    ageMonths,
+    hasActiveLocalMentor,
+    isIncarcerated,
+    rngEncounter: rng.encounter
+  });
+  rng = { ...rng, encounter: encounterPick.nextRngEncounter };
+  const nextScheduledEncounters = encounterPick.nextScheduledEncounters;
 
-    if (chosenCandidate !== null) {
-      const { encounter, participantIds, availableChoiceIds, unavailableChoices } = chosenCandidate;
-      const instanceId = asEncounterInstanceId(`enc-${String(postNpcState.nextEncounterSeq)}`);
-      const activeEncounter: ActiveEncounter = {
-        instanceId,
-        encounterId: asEncounterId(encounter.id),
-        presentedMonth: nextMonth,
-        narrativeKey: encounter.narrativeKey,
-        participantIds,
-        availableChoiceIds,
-        unavailableChoices
-      };
-      const presentedEvent: DomainEvent = {
-        kind: "encounter-presented",
-        month: nextMonth,
-        encounterId: activeEncounter.encounterId,
-        instanceId,
-        narrativeKey: encounter.narrativeKey
-      };
-      events.push(presentedEvent);
-      const nextCooldowns =
-        encounter.cooldownMonths !== undefined
-          ? {
-              ...postNpcState.encounterCooldownUntilMonth,
-              [encounter.id]: addMonths(nextMonth, encounter.cooldownMonths)
-            }
-          : postNpcState.encounterCooldownUntilMonth;
-      return {
-        state: {
-          ...postNpcState,
-          adulthoodSummaryEmitted,
-          lastJobSearchMonth: nextLastJobSearchMonth,
-          phase: { kind: "awaiting-choice", encounter: activeEncounter },
-          triggeredEncounterIds: postNpcState.triggeredEncounterIds.includes(encounter.id)
-            ? postNpcState.triggeredEncounterIds
-            : [...postNpcState.triggeredEncounterIds, encounter.id],
-          encounterCooldownUntilMonth: nextCooldowns,
-          scheduledEncounters: nextScheduledEncounters,
-          nextEncounterSeq: postNpcState.nextEncounterSeq + 1,
-          lifeLog: [...postNpcState.lifeLog, ...logAdditions, presentedEvent],
-          rng
-        },
-        events
-      };
-    }
+  if (encounterPick.candidate !== null) {
+    const encounter = encounterPick.candidate.encounter;
+    const activeEncounter = buildActiveEncounter(
+      encounterPick.candidate,
+      postNpcState.nextEncounterSeq,
+      nextMonth
+    );
+    const presentedEvent: DomainEvent = {
+      kind: "encounter-presented",
+      month: nextMonth,
+      encounterId: activeEncounter.encounterId,
+      instanceId: activeEncounter.instanceId,
+      narrativeKey: encounter.narrativeKey
+    };
+    events.push(presentedEvent);
+    const nextCooldowns =
+      encounter.cooldownMonths !== undefined
+        ? {
+            ...postNpcState.encounterCooldownUntilMonth,
+            [encounter.id]: addMonths(nextMonth, encounter.cooldownMonths)
+          }
+        : postNpcState.encounterCooldownUntilMonth;
+    return {
+      state: {
+        ...postNpcState,
+        adulthoodSummaryEmitted,
+        lastJobSearchMonth: nextLastJobSearchMonth,
+        phase: { kind: "awaiting-choice", encounter: activeEncounter },
+        triggeredEncounterIds: postNpcState.triggeredEncounterIds.includes(encounter.id)
+          ? postNpcState.triggeredEncounterIds
+          : [...postNpcState.triggeredEncounterIds, encounter.id],
+        encounterCooldownUntilMonth: nextCooldowns,
+        scheduledEncounters: nextScheduledEncounters,
+        nextEncounterSeq: postNpcState.nextEncounterSeq + 1,
+        lifeLog: [...postNpcState.lifeLog, ...logAdditions, presentedEvent],
+        rng
+      },
+      events
+    };
   }
 
   return {
@@ -2291,533 +1955,22 @@ function handleChoose(
     return { kind: "rejected", reason: "incarcerated" };
   }
   const household = requireHousehold(state, player.householdId);
-  const extraEvents: DomainEvent[] = [];
-  let nextCharacters: Record<string, Character> = { ...state.characters };
-  let nextHouseholds: Record<string, Household> = { ...state.households };
-  let nextOrganizations = { ...state.organizations };
-  let nextRelationships = [...state.relationships];
-
-  let nextPlayerCash = player.cashCents;
-  let nextHouseholdCash = household.cashCents;
-  let nextArrears = player.arrearsCents;
-  let nextHouseholdArrears = household.arrearsCents;
-  let realizedCashDeltaCents = outcome.cashDeltaCents;
-
-  if (outcome.cashDeltaCents < 0) {
-    const cost = -outcome.cashDeltaCents;
-    if (outcome.cashScope === "household") {
-      const available = household.cashCents as number;
-      const paid = Math.min(available, cost);
-      const shortfall = cost - paid;
-      nextHouseholdCash = asCents(available - paid);
-      realizedCashDeltaCents = -paid;
-      if (shortfall > 0) {
-        nextHouseholdArrears = asCents((nextHouseholdArrears as number) + shortfall);
-        extraEvents.push({
-          kind: "arrears-incurred",
-          month: state.currentMonth,
-          scope: "household",
-          shortfallCents: asCents(shortfall),
-          totalArrearsCents: nextHouseholdArrears
-        });
-      }
-    } else {
-      const available = player.cashCents as number;
-      const paid = Math.min(available, cost);
-      const shortfall = cost - paid;
-      nextPlayerCash = asCents(available - paid);
-      realizedCashDeltaCents = -paid;
-      if (shortfall > 0) {
-        nextArrears = asCents((nextArrears as number) + shortfall);
-        extraEvents.push({
-          kind: "arrears-incurred",
-          month: state.currentMonth,
-          scope: "personal",
-          shortfallCents: asCents(shortfall),
-          totalArrearsCents: nextArrears
-        });
-      }
-    }
-  } else if (outcome.cashDeltaCents > 0) {
-    if (outcome.cashScope === "household") {
-      nextHouseholdCash = asCents((household.cashCents as number) + outcome.cashDeltaCents);
-    } else {
-      nextPlayerCash = asCents((player.cashCents as number) + outcome.cashDeltaCents);
-    }
-  }
-
-  if (outcome.arrearsDeltaCents !== undefined && outcome.arrearsDeltaCents !== 0) {
-    nextArrears = asCents(Math.max(0, (nextArrears as number) + outcome.arrearsDeltaCents));
-  }
-
-  let nextSkills = player.skills;
-  if (outcome.skillDelta !== undefined) {
-    const existing = player.skills[outcome.skillDelta.skillId] ?? 0;
-    nextSkills = {
-      ...player.skills,
-      [outcome.skillDelta.skillId]: clampUnit(existing + outcome.skillDelta.amount)
-    };
-  }
-
-  const nextAttributes = applyAttributeDelta(player.attributes, outcome.attributeDelta);
-  const nextEducationStage = outcome.setEducationStage ?? player.educationStage;
-
-  let nextEmployment = player.employment;
-  if (outcome.grantEmployment !== undefined) {
-    const empRes = assignCharacterEmployment(
-      {
-        ...player,
-        skills: nextSkills,
-        educationStage: nextEducationStage,
-        employment: nextEmployment
-      },
-      outcome.grantEmployment,
-      state.currentMonth,
-      world,
-      nextOrganizations
-    );
-    if (empRes.ok) {
-      nextOrganizations = empRes.organizations;
-      nextEmployment = empRes.character.employment;
-      extraEvents.push(empRes.event);
-    }
-  }
-
-  let nextTraining: TrainingEnrollment | null = player.training;
-  if (outcome.startTrainingProgramId !== undefined && player.training === null) {
-    const prog = world.trainingProgramsById.get(outcome.startTrainingProgramId);
-    if (prog !== undefined) {
-      nextTraining = {
-        programId: prog.id,
-        remainingMonths: prog.durationMonths,
-        monthlyTuitionCents: asCents(prog.monthlyTuitionCents),
-        missedPaymentMonths: 0
-      };
-      extraEvents.push({
-        kind: "training-started",
-        month: state.currentMonth,
-        programId: prog.id
-      });
-    }
-  }
-
-  let nextBusiness: SmallBusiness | null = player.business;
-  if (outcome.startBusiness !== undefined && (player.business === null || !player.business.active)) {
-    nextBusiness = {
-      id: `biz-${String(state.currentMonth)}`,
-      nameKey: outcome.startBusiness.nameKey,
-      cashCents: asCents(outcome.startBusiness.initialCashCents),
-      monthlyBaseRevenueCents: asCents(outcome.startBusiness.monthlyBaseRevenueCents),
-      monthlyOperatingCostCents: asCents(outcome.startBusiness.monthlyOperatingCostCents),
-      active: true
-    };
-    extraEvents.push({
-      kind: "business-started",
-      month: state.currentMonth,
-      nameKey: outcome.startBusiness.nameKey
-    });
-  }
-
-  let nextLegalRecordCount = player.legalRecordCount;
-  let nextIncarcerated = player.incarceratedMonthsRemaining;
-  let nextBenefits = player.benefits;
-  if (outcome.legalPenalty !== undefined) {
-    if (outcome.legalPenalty.addRecord) {
-      nextLegalRecordCount += 1;
-    }
-    nextIncarcerated += outcome.legalPenalty.incarceratedMonths;
-    if (outcome.legalPenalty.incarceratedMonths > 0) {
-      const termRes = terminateCharacterEmployment(
-        { ...player, employment: nextEmployment },
-        nextOrganizations,
-        state.currentMonth,
-        { kind: "unemployed" }
-      );
-      nextEmployment = termRes.character.employment;
-      nextOrganizations = termRes.organizations;
-      if (termRes.event !== null) {
-        extraEvents.push(termRes.event);
-      }
-      if (nextTraining !== null) {
-        extraEvents.push({
-          kind: "training-interrupted",
-          month: state.currentMonth,
-          programId: nextTraining.programId,
-          reason: "incarcerated"
-        });
-        nextTraining = null;
-      }
-      if (
-        nextBenefits.foodAssistanceActive ||
-        nextBenefits.healthSubsidyActive ||
-        nextBenefits.independentLivingSupportActive
-      ) {
-        nextBenefits = {
-          foodAssistanceActive: false,
-          healthSubsidyActive: false,
-          independentLivingSupportActive: false
-        };
-        extraEvents.push({
-          kind: "benefits-updated",
-          month: state.currentMonth,
-          benefits: nextBenefits
-        });
-      }
-    }
-    extraEvents.push({
-      kind: "legal-outcome",
-      month: state.currentMonth,
-      incarceratedMonths: outcome.legalPenalty.incarceratedMonths,
-      recordAdded: outcome.legalPenalty.addRecord
-    });
-  }
-
-  let nextHouseholdIncome = household.monthlyIncomeCents;
-  if (outcome.householdIncomeDeltaCents !== undefined) {
-    nextHouseholdIncome = asCents(
-      Math.max(0, (household.monthlyIncomeCents as number) + outcome.householdIncomeDeltaCents)
-    );
-  }
-
-  nextHouseholds[household.id] = {
-    ...household,
-    cashCents: nextHouseholdCash,
-    arrearsCents: nextHouseholdArrears,
-    monthlyIncomeCents: nextHouseholdIncome
-  };
-
-  let nextCarePlacement = player.carePlacement;
-  let nextHouseholdId = player.householdId;
-  let nextGuardianIds = player.guardianIds;
-
-  if (outcome.carePlacementChange !== undefined) {
-    const careRes = transitionMinorToCareHousehold({
-      characters: nextCharacters,
-      households: nextHouseholds,
-      relationships: nextRelationships,
-      player,
-      fromHousehold: household,
-      careType: outcome.carePlacementChange.careType,
-      housingTypeKey: outcome.carePlacementChange.housingTypeKey,
-      monthlySupportCents: outcome.carePlacementChange.monthlySupportCents,
-      caregiverName: "친족 보호자",
-      caregiverBirthYear: world.pack.baseBirthYear - 38,
-      caregiverBirthMonth: world.pack.baseBirthMonth,
-      month: state.currentMonth,
-      hhIdPrefix: `hh-care-${String(state.currentMonth)}-${String(state.lifeLog.length)}`,
-      caregiverIdPrefix: `char-caregiver-${String(state.currentMonth)}-${String(state.lifeLog.length)}`
-    });
-    nextCharacters = { ...careRes.characters };
-    nextHouseholds = { ...careRes.households };
-    nextRelationships = [...careRes.relationships];
-    nextCarePlacement = careRes.carePlacement;
-    nextHouseholdId = careRes.careHouseholdId;
-    nextGuardianIds = [careRes.careGuardianId];
-    extraEvents.push(careRes.event);
-  }
-
-  let nextPopRng = nextRng.population;
-
-  if (outcome.introduceMentor !== undefined) {
-    const mentorId = asCharacterId(outcome.introduceMentor.mentorId);
-    if (!(mentorId in nextCharacters)) {
-      const mentorHouseholdRes = ensureNpcIndependentHousehold(
-        nextHouseholds,
-        mentorId,
-        player.regionId,
-        household.monthlyEssentialCostCents
-      );
-      nextHouseholds = { ...mentorHouseholdRes.households };
-      nextCharacters[mentorId] = createNpcCharacter({
-        id: mentorId,
-        name: outcome.introduceMentor.name,
-        birthMonth: toMonthIndex(world.pack.baseBirthYear - 28, world.pack.baseBirthMonth),
-        origin: "authored",
-        resolution: "active",
-        lastUpdatedMonth: state.currentMonth,
-        regionId: player.regionId,
-        householdId: mentorHouseholdRes.householdId,
-        attributes: {
-          problemSolving: 0.6,
-          practical: 0.68,
-          social: 0.62,
-          selfRegulation: 0.65,
-          physical: 0.55,
-          creativity: 0.55
-        },
-        skills: { [outcome.introduceMentor.skillFocus]: 0.7 }
-      });
-    }
-    if (!nextRelationships.some((r) => r.fromId === player.id && r.toId === mentorId)) {
-      nextRelationships = [
-        ...upsertRelationship(nextRelationships, {
-          fromId: player.id,
-          toId: mentorId,
-          kind: "mentor",
-          closenessDelta: 0.05,
-          trustDelta: 0.15,
-          month: state.currentMonth
-        })
-      ];
-    }
-    extraEvents.push({
-      kind: "mentor-met",
-      month: state.currentMonth,
-      mentorId,
-      mentorName: outcome.introduceMentor.name,
-      skillFocus: outcome.introduceMentor.skillFocus
-    });
-  }
-
-  let nextHealth = player.health;
-  if (outcome.healthEffect !== undefined) {
-    if (outcome.healthEffect.condition === "healthy") {
-      nextHealth = { ...DEFAULT_HEALTH_STATE };
-    } else if (outcome.healthEffect.recoveryMonthsDelta !== undefined && nextHealth.condition !== "healthy") {
-      const rem = Math.max(0, nextHealth.recoveryMonthsRemaining + outcome.healthEffect.recoveryMonthsDelta);
-      nextHealth =
-        rem === 0
-          ? { ...DEFAULT_HEALTH_STATE }
-          : { ...nextHealth, recoveryMonthsRemaining: rem };
-    }
-    if (nextHealth.condition !== player.health.condition) {
-      extraEvents.push({
-        kind: "health-changed",
-        month: state.currentMonth,
-        characterId: player.id,
-        characterName: player.name,
-        health: nextHealth
-      });
-    }
-  }
-
-  let updatedPlayer: Character = {
-    ...player,
-    householdId: nextHouseholdId,
-    carePlacement: nextCarePlacement,
-    guardianIds: nextGuardianIds,
-    cashCents: nextPlayerCash,
-    arrearsCents: nextArrears,
-    skills: nextSkills,
-    attributes: nextAttributes,
-    educationStage: nextEducationStage,
-    employment: nextEmployment,
-    training: nextTraining,
-    business: nextBusiness,
-    benefits: nextBenefits,
-    health: nextHealth,
-    legalRecordCount: nextLegalRecordCount,
-    incarceratedMonthsRemaining: nextIncarcerated
-  };
-  nextCharacters[updatedPlayer.id] = updatedPlayer;
-
-  if (outcome.relationshipEffect !== undefined) {
-    const relEff = outcome.relationshipEffect;
-    const regionDef = world.regionsById.get(updatedPlayer.regionId);
-    const adultBaseCost = regionDef?.adultMonthlyEssentialCostCents ?? 135000;
-
-    if (relEff.createKind !== undefined) {
-      const gSample = sampleIntRange(nextPopRng, 0, world.pack.namePool.givenNames.length - 1);
-      nextPopRng = gSample.next;
-      const fSample = sampleIntRange(nextPopRng, 0, world.pack.namePool.familyNames.length - 1);
-      nextPopRng = fSample.next;
-      const given = world.pack.namePool.givenNames[gSample.value] ?? "알렉스";
-      const family = world.pack.namePool.familyNames[fSample.value] ?? "리베라";
-      const npcId = allocateUniqueId(
-        `char-${relEff.createKind}-${String(state.currentMonth)}`,
-        nextCharacters,
-        asCharacterId
-      );
-      const hhRes = ensureNpcIndependentHousehold(
-        nextHouseholds,
-        npcId,
-        updatedPlayer.regionId,
-        asCents(adultBaseCost)
-      );
-      nextHouseholds = { ...hhRes.households };
-      const playerAgeYears = deriveAgeYears(updatedPlayer.birthMonth, state.currentMonth);
-      const peerBirthYear =
-        world.pack.baseBirthYear + Math.max(0, playerAgeYears - Math.max(18, playerAgeYears));
-      const peerNpc = createNpcCharacter({
-        id: npcId,
-        name: `${given} ${family}`,
-        birthMonth: toMonthIndex(peerBirthYear, world.pack.baseBirthMonth),
-        origin: "procedural",
-        resolution: "active",
-        lastUpdatedMonth: state.currentMonth,
-        regionId: updatedPlayer.regionId,
-        householdId: hhRes.householdId,
-        attributes: {
-          problemSolving: 0.5,
-          practical: 0.52,
-          social: 0.56,
-          selfRegulation: 0.54,
-          physical: 0.5,
-          creativity: 0.48
-        }
-      });
-      nextCharacters[npcId] = peerNpc;
-      nextRelationships = [
-        ...upsertRelationship(
-          upsertRelationship(nextRelationships, {
-            fromId: updatedPlayer.id,
-            toId: npcId,
-            kind: relEff.createKind,
-            closenessDelta: relEff.closenessDelta,
-            trustDelta: relEff.trustDelta,
-            month: state.currentMonth
-          }),
-          {
-            fromId: npcId,
-            toId: updatedPlayer.id,
-            kind: relEff.createKind,
-            closenessDelta: relEff.closenessDelta,
-            trustDelta: relEff.trustDelta,
-            month: state.currentMonth
-          }
-        )
-      ];
-      extraEvents.push({
-        kind: "relationship-updated",
-        month: state.currentMonth,
-        targetId: npcId,
-        targetName: peerNpc.name,
-        relationshipKind: relEff.createKind
-      });
-    } else {
-      const targetId = active.participantIds[1];
-      const targetChar = targetId !== undefined ? nextCharacters[targetId] : undefined;
-      if (targetId !== undefined && targetChar !== undefined) {
-        const playerRel = nextRelationships.find(
-          (r) => r.fromId === updatedPlayer.id && r.toId === targetId
-        );
-        const reverseKind =
-          relEff.newRelationshipKind ??
-          nextRelationships.find((r) => r.fromId === targetId && r.toId === updatedPlayer.id)?.kind ??
-          playerRel?.kind ??
-          "acquaintance";
-        const effectiveKind = relEff.newRelationshipKind ?? playerRel?.kind ?? "acquaintance";
-
-        nextRelationships = [
-          ...upsertRelationship(
-            upsertRelationship(nextRelationships, {
-              fromId: updatedPlayer.id,
-              toId: targetId,
-              kind: relEff.newRelationshipKind,
-              closenessDelta: relEff.closenessDelta,
-              trustDelta: relEff.trustDelta,
-              month: state.currentMonth
-            }),
-            {
-              fromId: targetId,
-              toId: updatedPlayer.id,
-              kind: reverseKind,
-              closenessDelta: relEff.closenessDelta,
-              trustDelta: relEff.trustDelta,
-              month: state.currentMonth
-            }
-          )
-        ];
-
-        let updatedTarget = targetChar;
-        if (relEff.targetCashDeltaCents !== undefined && relEff.targetCashDeltaCents > 0) {
-          const aid = relEff.targetCashDeltaCents;
-          const clearedArrears = Math.min(aid, updatedTarget.arrearsCents);
-          const cashGain = aid - clearedArrears;
-          updatedTarget = {
-            ...updatedTarget,
-            arrearsCents: asCents((updatedTarget.arrearsCents as number) - clearedArrears),
-            cashCents: asCents((updatedTarget.cashCents as number) + cashGain)
-          };
-          nextCharacters[targetId] = updatedTarget;
-        }
-
-        if (relEff.formJointHousehold === true && updatedTarget.survival.kind === "alive") {
-          const jointRes = mergeIntoJointHousehold({
-            characters: nextCharacters,
-            households: nextHouseholds,
-            player: updatedPlayer,
-            partner: updatedTarget,
-            adultBaseCostCents: adultBaseCost,
-            month: state.currentMonth
-          });
-          nextCharacters = { ...jointRes.characters };
-          nextHouseholds = { ...jointRes.households };
-          updatedPlayer = nextCharacters[updatedPlayer.id] ?? updatedPlayer;
-          updatedTarget = nextCharacters[targetId] ?? updatedTarget;
-        }
-
-        if (relEff.haveChild === true) {
-          const childGivenSample = sampleIntRange(
-            nextPopRng,
-            0,
-            world.pack.namePool.givenNames.length - 1
-          );
-          nextPopRng = childGivenSample.next;
-          const childGiven = world.pack.namePool.givenNames[childGivenSample.value] ?? "레오";
-          const familyPart = updatedPlayer.name.split(" ").pop() ?? "리베라";
-          const childRes = addChildToHousehold({
-            characters: nextCharacters,
-            households: nextHouseholds,
-            relationships: nextRelationships,
-            player: updatedPlayer,
-            coParent: updatedTarget.survival.kind === "alive" ? updatedTarget : undefined,
-            childName: `${childGiven} ${familyPart}`,
-            month: state.currentMonth
-          });
-          nextCharacters = { ...childRes.characters };
-          nextHouseholds = { ...childRes.households };
-          nextRelationships = [...childRes.relationships];
-          extraEvents.push({
-            kind: "relationship-updated",
-            month: state.currentMonth,
-            targetId: childRes.child.id,
-            targetName: childRes.child.name,
-            relationshipKind: "child"
-          });
-        }
-
-        extraEvents.push({
-          kind: "relationship-updated",
-          month: state.currentMonth,
-          targetId,
-          targetName: updatedTarget.name,
-          relationshipKind: effectiveKind
-        });
-      }
-    }
-  }
-
-  const resolvedEvent: DomainEvent = {
-    kind: "choice-resolved",
-    month: state.currentMonth,
-    encounterId: active.encounterId,
-    instanceId: active.instanceId,
+  const outcomeRes = applyEncounterOutcomeTransition({
+    active,
     choiceId,
-    outcomeKey: outcome.outcomeKey,
-    cashDeltaCents: asCents(realizedCashDeltaCents)
-  };
-
-  const nextScheduled =
-    outcome.scheduleFollowup !== undefined
-      ? [
-          ...state.scheduledEncounters,
-          {
-            encounterId: asEncounterId(outcome.scheduleFollowup.encounterId),
-            triggerMonth: addMonths(state.currentMonth, outcome.scheduleFollowup.delayMonths),
-            expiresMonth: addMonths(
-              state.currentMonth,
-              outcome.scheduleFollowup.delayMonths +
-                (outcome.scheduleFollowup.expiresAfterMonths ?? 18)
-            ),
-            ...(active.participantIds[1] !== undefined
-              ? { participantId: active.participantIds[1] }
-              : {})
-          }
-        ]
-      : state.scheduledEncounters;
-
-  const emitted = [resolvedEvent, ...extraEvents];
+    outcome,
+    player,
+    household,
+    currentMonth: state.currentMonth,
+    lifeLogLength: state.lifeLog.length,
+    characters: state.characters,
+    households: state.households,
+    organizations: state.organizations,
+    relationships: state.relationships,
+    scheduledEncounters: state.scheduledEncounters,
+    world,
+    popRng: nextRng.population
+  });
 
   return {
     kind: "accepted",
@@ -2825,27 +1978,27 @@ function handleChoose(
       state: {
         ...state,
         phase: { kind: "advancing" },
-        characters: nextCharacters,
-        households: nextHouseholds,
-        organizations: nextOrganizations,
-        relationships: nextRelationships,
-        scheduledEncounters: nextScheduled,
+        characters: outcomeRes.characters,
+        households: outcomeRes.households,
+        organizations: outcomeRes.organizations,
+        relationships: outcomeRes.relationships,
+        scheduledEncounters: outcomeRes.scheduledEncounters,
         notableChoices: [
           ...state.notableChoices,
           {
             month: state.currentMonth,
             encounterId: active.encounterId,
             choiceId,
-            outcomeKey: outcome.outcomeKey
+            outcomeKey: outcomeRes.outcomeKey
           }
         ],
-        lifeLog: [...state.lifeLog, ...emitted],
+        lifeLog: [...state.lifeLog, ...outcomeRes.events],
         rng: {
           ...nextRng,
-          population: nextPopRng
+          population: outcomeRes.nextPopRng
         }
       },
-      events: emitted
+      events: outcomeRes.events
     }
   };
 }

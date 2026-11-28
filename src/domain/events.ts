@@ -240,6 +240,8 @@ export type ActiveEncounter = Readonly<{
   participantIds: readonly CharacterId[];
   availableChoiceIds: readonly ChoiceId[];
   unavailableChoices: readonly UnavailableChoice[];
+  sourceEncounterId?: EncounterId;
+  sourceChoiceId?: ChoiceId;
 }>;
 
 export type LifeSummary = Readonly<{

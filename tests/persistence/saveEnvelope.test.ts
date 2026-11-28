@@ -192,7 +192,8 @@ describe("Save envelope, migration & storage validation (SAVE-01)", () => {
       "0.5.10",
       "0.5.11",
       "0.5.12",
-      "0.5.13"
+      "0.5.13",
+      "0.5.14"
     ]) {
       const priorEnvelope = {
         ...currentEnvelope,

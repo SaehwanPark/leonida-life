@@ -115,6 +115,42 @@ function moveAdultToIndependentHousehold(state: GameState, world: LoadedWorld): 
 }
 
 describe("Final-month death settlement, cross-household custody, and adult-child transition (#52)", () => {
+  it.each([
+    { seed: "ux-audit-10", careType: "foster", housingTypeKey: "housing.foster.home" },
+    { seed: "ux-audit-110", careType: "kinship", housingTypeKey: "housing.kinship.home" }
+  ] as const)("preserves custody invariants after audited protection transition: $seed", ({
+    seed,
+    careType,
+    housingTypeKey
+  }) => {
+    const world = validateWorldAndCatalog(worldPackJson, koCatalogJson);
+    const result = step(initialize(seed, world), { kind: "advance", maxMonths: 120 }, world);
+    expect(result.kind).toBe("accepted");
+    if (result.kind !== "accepted") {
+      return;
+    }
+
+    const state = result.transition.state;
+    const player = requireDefined(state.characters[state.playerId], "player");
+    expect(player.carePlacement.kind).toBe("out-of-home-care");
+    if (player.carePlacement.kind !== "out-of-home-care") {
+      return;
+    }
+    expect(player.carePlacement.careType).toBe(careType);
+    expect(player.guardianIds).toHaveLength(1);
+
+    const household = requireDefined(state.households[player.householdId], "care household");
+    expect(household.housingTypeKey).toBe(housingTypeKey);
+    expect(household.guardianIds).toEqual(player.guardianIds);
+    expect(household.memberIds).toContain(player.id);
+    for (const guardianId of player.guardianIds) {
+      expect(household.memberIds).toContain(guardianId);
+      expect(state.characters[guardianId]?.survival.kind).toBe("alive");
+    }
+    expect(state.lifeLog.filter((event) => event.kind === "care-placement-changed")).toHaveLength(1);
+    expect(validateGameState(state, world)).toEqual([]);
+  });
+
   it("settles co-resident transfers, NPC monthly updates, and saves validly when player dies with a co-resident spouse", () => {
     const safeWorld = buildCustomWorld({
       childAnnualMortality: 0,

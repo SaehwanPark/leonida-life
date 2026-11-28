@@ -6,3 +6,4 @@
 
 - [MCP 기반 AI 테스트플레이](2026-11-28-mcp-ai-playtest.md)
 - [GitHub 이슈·PR 실패 시 로컬 문서 대체 절차](2026-11-28-gh-issue-pr-fallback-workflow.md)
+- [보호 전환 주거 라벨 현지화](2026-11-28-protection-housing-localization.md)

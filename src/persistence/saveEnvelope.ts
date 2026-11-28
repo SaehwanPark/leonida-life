@@ -56,7 +56,8 @@ const COMPATIBLE_PRIOR_ENGINE_VERSIONS_BY_SCHEMA = new Map<number, ReadonlySet<s
       "0.5.10",
       "0.5.11",
       "0.5.12",
-      "0.5.13"
+      "0.5.13",
+      "0.5.14"
     ])
   ]
 ]);

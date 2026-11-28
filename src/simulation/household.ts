@@ -1155,7 +1155,8 @@ export function advanceActiveNpcsAndGuardians(params: Readonly<{
       fromHousehold: careFromHousehold,
       coResidentMinorIds,
       careType,
-      housingTypeKey: careType === "kinship" ? "housing.kinship" : "housing.foster",
+      housingTypeKey:
+        careType === "kinship" ? "housing.kinship.home" : "housing.foster.home",
       monthlySupportCents: careType === "kinship" ? 65000 : 75000,
       caregiverName: careType === "kinship" ? "친족 보호자" : "위탁 보호자",
       caregiverBirthYear,

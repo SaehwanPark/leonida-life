@@ -30,7 +30,8 @@ import {
 import {
   DEFAULT_HEALTH_STATE,
   calculateCountableMonthlyIncomeCents,
-  calculateSingleAdultBaselineCostCents
+  calculateSingleAdultBaselineCostCents,
+  getOccupationQualificationFailure
 } from "./economy.js";
 import type { Organization } from "../domain/world.js";
 import {
@@ -52,7 +53,12 @@ export type EmploymentFailureReason =
   | "incarcerated"
   | "underage"
   | "retired"
+  | "missing-occupation"
+  | "missing-education"
+  | "missing-credential"
+  | "missing-skill"
   | "barred-by-legal-record"
+  | "organization-mismatch"
   | "missing-organization"
   | "organization-closed"
   | "region-mismatch"
@@ -492,8 +498,15 @@ export function checkEmploymentEligibility(
     return { ok: false, reason: "retired" };
   }
   const occDef = world.occupationsById.get(target.occupationId);
-  if (occDef?.barredByLegalRecord === true && character.legalRecordCount > 0) {
-    return { ok: false, reason: "barred-by-legal-record" };
+  if (occDef === undefined) {
+    return { ok: false, reason: "missing-occupation" };
+  }
+  const qualFailure = getOccupationQualificationFailure(occDef, character);
+  if (qualFailure !== null) {
+    return { ok: false, reason: qualFailure };
+  }
+  if (occDef.employerOrgId !== undefined && target.employerOrgId !== occDef.employerOrgId) {
+    return { ok: false, reason: "organization-mismatch" };
   }
 
   if (target.employerOrgId !== undefined) {

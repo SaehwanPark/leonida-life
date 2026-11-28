@@ -391,6 +391,8 @@ export function formatCommandError(catalog: KoreanCatalog, reason: CommandError)
       return formatText(catalog, "error.commandRejected.retired");
     case "job-search-limit-reached":
       return formatText(catalog, "error.commandRejected.jobSearchLimitReached");
+    case "ineligible-occupation":
+      return formatText(catalog, "error.commandRejected.ineligibleOccupation");
   }
 }
 

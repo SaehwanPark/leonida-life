@@ -23,9 +23,15 @@ import {
   isMilestoneEvent
 } from "../presentation/formatters.js";
 import type { ChildhoodActivityFocus } from "../simulation/development.js";
-import { calculateMonthlyTimeBudget, calculateNetWorthCents } from "../simulation/economy.js";
+import {
+  calculateDynamicOccupationWageCents,
+  calculateMonthlyTimeBudget,
+  calculateNetWorthCents,
+  selectEligibleOccupations
+} from "../simulation/economy.js";
 import type { Command, GameState } from "../simulation/engine.js";
 import { getRegionPopulationTotal, getTotalOccupiedSlots } from "../simulation/population.js";
+import { checkEmploymentEligibility } from "../simulation/transitions.js";
 import styles from "./App.module.css";
 
 type AppProps = Readonly<{
@@ -59,6 +65,7 @@ export function App({ saveStore }: AppProps) {
   const [importText, setImportText] = useState("");
   const [exportedText, setExportedText] = useState("");
   const [showHelp, setShowHelp] = useState(false);
+  const [selectedOccupationId, setSelectedOccupationId] = useState("auto");
   const loadSeqRef = useRef(0);
 
   const refreshSlots = useCallback(async () => {
@@ -192,6 +199,32 @@ export function App({ saveStore }: AppProps) {
     player !== undefined ? deriveAgeMonths(player.birthMonth, gameState.currentMonth) : 0;
   const ageYears =
     player !== undefined ? deriveAgeYears(player.birthMonth, gameState.currentMonth) : 0;
+  const eligibleAdultOccupations = useMemo(() => {
+    if (player === undefined || ageYears < 18 || ageYears >= 65 || player.employment.kind !== "unemployed") {
+      return [];
+    }
+    const demand = gameState.worldRegions[player.regionId]?.economyDemandIndex ?? 1.0;
+    return selectEligibleOccupations(controller.world.pack.occupations, player, demand).filter((occ) =>
+      checkEmploymentEligibility(
+        player,
+        {
+          occupationId: occ.id,
+          employerNameKey: occ.employerNameKey,
+          ...(occ.employerOrgId !== undefined ? { employerOrgId: occ.employerOrgId } : {}),
+          monthlyWageCents: occ.monthlyWageCents
+        },
+        gameState.currentMonth,
+        controller.world,
+        gameState.organizations
+      ).ok
+    );
+  }, [ageYears, controller.world, gameState.currentMonth, gameState.organizations, gameState.worldRegions, player]);
+
+  const effectiveSelectedOccupationId =
+    selectedOccupationId === "auto" ||
+    eligibleAdultOccupations.some((occ) => occ.id === selectedOccupationId)
+      ? selectedOccupationId
+      : "auto";
 
   const handleSaveSlot = async () => {
     const slotName = slotNameInput.trim();
@@ -848,15 +881,49 @@ export function App({ saveStore }: AppProps) {
                 ageYears < 65 &&
                 player?.employment.kind === "unemployed" &&
                 player.incarceratedMonthsRemaining === 0 && (
-                <button
-                  type="button"
-                  className={styles.button}
-                  onClick={() => {
-                    dispatchCommand({ kind: "perform-action", action: "seek-adult-employment" });
-                  }}
-                >
-                  {formatText(catalog, "ui.seekEmployment")}
-                </button>
+                <>
+                  {eligibleAdultOccupations.length > 0 && (
+                    <select
+                      aria-label={formatText(catalog, "ui.occupationChoiceLabel")}
+                      className={styles.select}
+                      value={effectiveSelectedOccupationId}
+                      onChange={(event) => {
+                        setSelectedOccupationId(event.target.value);
+                      }}
+                    >
+                      <option value="auto">{formatText(catalog, "ui.occupationChoiceAuto")}</option>
+                      {eligibleAdultOccupations.map((occ) => {
+                        const demand =
+                          gameState.worldRegions[player.regionId]?.economyDemandIndex ?? 1.0;
+                        const wage = calculateDynamicOccupationWageCents(
+                          occ.monthlyWageCents,
+                          demand,
+                          player
+                        );
+                        return (
+                          <option key={occ.id} value={occ.id}>
+                            {`${formatText(catalog, occ.titleKey)} (${formatUsdCents(wage)}/월)`}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    className={styles.button}
+                    onClick={() => {
+                      dispatchCommand({
+                        kind: "perform-action",
+                        action: "seek-adult-employment",
+                        ...(effectiveSelectedOccupationId !== "auto"
+                          ? { occupationId: effectiveSelectedOccupationId }
+                          : {})
+                      });
+                    }}
+                  >
+                    {formatText(catalog, "ui.seekEmployment")}
+                  </button>
+                </>
               )}
               {ageYears >= 18 &&
                 player !== undefined &&

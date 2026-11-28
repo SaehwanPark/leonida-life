@@ -348,6 +348,8 @@
   "ui.advance12Months": "12개월 진행",
   "ui.advanceToChoice": "다음 선택까지 진행",
   "ui.seekEmployment": "구직 시도",
+  "ui.occupationChoiceLabel": "지원 직종",
+  "ui.occupationChoiceAuto": "자동 최적 직종",
   "ui.payArrears": "미납금 상환",
   "ui.takeLoan": "생계 소액 대출(US$1,000)",
   "ui.applyBenefits": "공적 지원 신청",
@@ -423,5 +425,6 @@
   "error.commandRejected.invalidRoute": "현재 지역에서 해당 지역으로 직접 이동할 수 있는 경로가 없습니다.",
   "error.commandRejected.incarcerated": "수감 중에는 해당 행동을 실행할 수 없습니다.",
   "error.commandRejected.retired": "이미 은퇴했거나 은퇴 연령(65세) 이후에는 구직할 수 없습니다.",
-  "error.commandRejected.jobSearchLimitReached": "이번 달 구직 시도를 이미 진행했습니다. 다음 달에 다시 시도하세요."
+  "error.commandRejected.jobSearchLimitReached": "이번 달 구직 시도를 이미 진행했습니다. 다음 달에 다시 시도하세요.",
+  "error.commandRejected.ineligibleOccupation": "선택한 직종의 자격 요건, 지역 또는 채용 정원 조건을 충족하지 못했습니다."
 }

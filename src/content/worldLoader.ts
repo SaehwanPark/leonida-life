@@ -154,6 +154,8 @@ export const REQUIRED_UI_KEYS = [
   "ui.advance12Months",
   "ui.advanceToChoice",
   "ui.seekEmployment",
+  "ui.occupationChoiceLabel",
+  "ui.occupationChoiceAuto",
   "ui.payArrears",
   "ui.takeLoan",
   "ui.applyBenefits",
@@ -229,7 +231,8 @@ export const REQUIRED_UI_KEYS = [
   "error.commandRejected.invalidRoute",
   "error.commandRejected.incarcerated",
   "error.commandRejected.retired",
-  "error.commandRejected.jobSearchLimitReached"
+  "error.commandRejected.jobSearchLimitReached",
+  "error.commandRejected.ineligibleOccupation"
 ] as const;
 
 export function validateWorldAndCatalog(

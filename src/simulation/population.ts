@@ -8,6 +8,7 @@ import {
   DEFAULT_RETIREMENT_PENSION_CENTS,
   applyBudgetSettlement,
   calculateCountableMonthlyIncomeCents,
+  calculateDynamicOccupationWageCents,
   calculateOutOfPocketMedicalCostCents,
   healthMortalityMultiplier,
   selectEligibleOccupations,
@@ -248,26 +249,16 @@ export function stepNpcSingleMonth(
           getTotalOccupiedSlots(empOrg) < empOrg.capacity
         );
       });
-      const eligible = selectEligibleOccupations(regionOccs, updatedNpc);
+      const eligible = selectEligibleOccupations(regionOccs, updatedNpc, regionDemandIndex);
       const targetOcc = eligible[0];
       if (targetOcc !== undefined) {
-        const specificOrg =
+        const dynamicWageCents = calculateDynamicOccupationWageCents(
+          targetOcc.monthlyWageCents,
+          regionDemandIndex,
+          updatedNpc
+        );
+        const targetOrg =
           targetOcc.employerOrgId !== undefined ? nextOrgs[targetOcc.employerOrgId] : undefined;
-        const candidateOrgId =
-          specificOrg !== undefined
-            ? specificOrg.id
-            : Object.keys(nextOrgs)
-                .sort()
-                .find((oid) => {
-                  const o = nextOrgs[oid];
-                  return (
-                    o !== undefined &&
-                    o.status === "operating" &&
-                    o.regionId === updatedNpc.regionId &&
-                    getTotalOccupiedSlots(o) < o.capacity
-                  );
-                });
-        const targetOrg = candidateOrgId !== undefined ? nextOrgs[candidateOrgId] : undefined;
         if (targetOrg !== undefined) {
           const hireRes = hireEmployeeIntoOrganization(targetOrg, updatedNpc.id);
           if (hireRes.ok) {
@@ -279,7 +270,7 @@ export function stepNpcSingleMonth(
                 occupationId: targetOcc.id,
                 employerNameKey: targetOrg.nameKey,
                 employerOrgId: targetOrg.id,
-                monthlyWageCents: asCents(targetOcc.monthlyWageCents),
+                monthlyWageCents: dynamicWageCents,
                 startedMonth: monthIdx
               }
             };
@@ -291,7 +282,7 @@ export function stepNpcSingleMonth(
               kind: "employed",
               occupationId: targetOcc.id,
               employerNameKey: targetOcc.employerNameKey,
-              monthlyWageCents: asCents(targetOcc.monthlyWageCents),
+              monthlyWageCents: dynamicWageCents,
               startedMonth: monthIdx
             }
           };

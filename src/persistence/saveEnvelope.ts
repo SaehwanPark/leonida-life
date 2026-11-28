@@ -40,7 +40,10 @@ const LEGACY_ENGINE_VERSION_BY_SCHEMA = new Map<number, string>([
 ]);
 const LEGACY_SCHEMA5_ENGINE_VERSION = "0.4.0";
 const COMPATIBLE_PRIOR_ENGINE_VERSIONS_BY_SCHEMA = new Map<number, ReadonlySet<string>>([
-  [6, new Set(["0.5.0", "0.5.1", "0.5.2", "0.5.3", "0.5.4", "0.5.5", "0.5.6", "0.5.7", "0.5.8", "0.5.9"])]
+  [
+    6,
+    new Set(["0.5.0", "0.5.1", "0.5.2", "0.5.3", "0.5.4", "0.5.5", "0.5.6", "0.5.7", "0.5.8", "0.5.9", "0.5.10"])
+  ]
 ]);
 
 const SerializedPcg32Schema = z.object({

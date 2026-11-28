@@ -3,8 +3,12 @@ import koCatalogJson from "../../world/leonida/ko-KR.json" with { type: "json" }
 import worldPackJson from "../../world/leonida/world-pack.json" with { type: "json" };
 import { validateWorldAndCatalog, type LoadedWorld } from "../../src/content/worldLoader.js";
 import { createSaveEnvelope, restoreGameStateFromEnvelope } from "../../src/persistence/saveEnvelope.js";
-import { asCents, asCharacterId, asHouseholdId, deriveAgeMonths } from "../../src/domain/types.js";
-import { calculateCoResidentSupportTransfers } from "../../src/simulation/economy.js";
+import { addMonths, asCents, asCharacterId, deriveAgeMonths } from "../../src/domain/types.js";
+import {
+  calculateCoResidentSupportTransfers,
+  calculateCountableMonthlyIncomeCents,
+  calculateMonthlyTimeBudget
+} from "../../src/simulation/economy.js";
 import { initialize, step, type GameState } from "../../src/simulation/engine.js";
 import { validateGameState } from "../../src/simulation/invariants.js";
 import {
@@ -15,7 +19,12 @@ import {
   upsertRelationship
 } from "../../src/simulation/transitions.js";
 
-const baseWorld = validateWorldAndCatalog(worldPackJson, koCatalogJson);
+function requireDefined<T>(value: T | undefined, label: string): T {
+  if (value === undefined) {
+    throw new Error(`Expected ${label} to be defined`);
+  }
+  return value;
+}
 
 function buildCustomWorld(options: Readonly<{
   childAnnualMortality?: number;
@@ -86,6 +95,25 @@ function advanceMonthsClean(start: GameState, months: number, world: LoadedWorld
   return current;
 }
 
+function moveAdultToIndependentHousehold(state: GameState, world: LoadedWorld): GameState {
+  const player = state.characters[state.playerId];
+  if (player === undefined) {
+    return state;
+  }
+  const funded: GameState = {
+    ...state,
+    characters: {
+      ...state.characters,
+      [player.id]: {
+        ...player,
+        cashCents: asCents(Math.max(player.cashCents, 500000))
+      }
+    }
+  };
+  const upgraded = step(funded, { kind: "perform-action", action: "upgrade-housing" }, world);
+  return upgraded.kind === "accepted" ? upgraded.transition.state : funded;
+}
+
 describe("Final-month death settlement, cross-household custody, and adult-child transition (#52)", () => {
   it("settles co-resident transfers, NPC monthly updates, and saves validly when player dies with a co-resident spouse", () => {
     const safeWorld = buildCustomWorld({
@@ -101,10 +129,7 @@ describe("Final-month death settlement, cross-household custody, and adult-child
 
     const adultStart = advanceMonthsClean(initialize("h1-coresident-death", safeWorld), 220, safeWorld);
     expect(adultStart.phase.kind).toBe("advancing");
-    const player = adultStart.characters[adultStart.playerId];
-    if (player === undefined) {
-      throw new Error("missing player");
-    }
+    const player = requireDefined(adultStart.characters[adultStart.playerId], "player");
     const term = terminateCharacterEmployment(player, adultStart.organizations, adultStart.currentMonth, {
       kind: "unemployed"
     });
@@ -116,11 +141,11 @@ describe("Final-month death settlement, cross-household custody, and adult-child
     };
 
     const spouseId = asCharacterId("char-spouse-h1");
-    const spouse = {
+    const elderSpouse = {
       ...createNpcCharacter({
         id: spouseId,
         name: "마리아 테스트",
-        birthMonth: player.birthMonth,
+        birthMonth: addMonths(adultStart.currentMonth, -68 * 12),
         origin: "procedural",
         resolution: "active",
         lastUpdatedMonth: adultStart.currentMonth,
@@ -128,7 +153,6 @@ describe("Final-month death settlement, cross-household custody, and adult-child
         householdId: player.householdId,
         attributes: player.attributes
       }),
-      birthMonth: player.birthMonth - 12 * 50, // age ~68 so adultAnnualMortality doesn't kill spouse
       cashCents: asCents(10000),
       employment: {
         kind: "employed" as const,
@@ -137,11 +161,6 @@ describe("Final-month death settlement, cross-household custody, and adult-child
         monthlyWageCents: asCents(200000),
         startedMonth: adultStart.currentMonth
       }
-    };
-    // Make spouse age 68 (elder band) so only player is in adultFatal band
-    const elderSpouse = {
-      ...spouse,
-      birthMonth: adultStart.currentMonth - 68 * 12
     };
 
     const merged = mergeIntoJointHousehold({
@@ -198,30 +217,29 @@ describe("Final-month death settlement, cross-household custody, and adult-child
     expect(endedPlayer?.survival.kind).toBe("deceased");
     expect(endedSpouse?.survival.kind).toBe("alive");
 
-    // World should be settled at currentMonth, NOT left half-advanced at previous month
+    // World must be settled at currentMonth, NOT left half-advanced at previous month
     expect(endedSpouse?.lastUpdatedMonth).toBe(endedState.currentMonth);
 
-    // Verify co-resident cash conservation in final month
+    // Co-resident cash conservation: spouse earned 200000 and paid supportCents to player's budget
+    const jointHhBefore = requireDefined(merged.households[merged.jointHouseholdId], "joint household");
     const expectedTransfers = calculateCoResidentSupportTransfers(
       cleanPlayer,
-      merged.households[merged.jointHouseholdId]!,
+      jointHhBefore,
       merged.characters,
-      // compute with any base cost >= 150000; let's check support > 0 and net income - support
       200000,
       endedState.currentMonth
     );
-    expect(expectedTransfers.length).toBe(1);
+    expect(expectedTransfers).toHaveLength(1);
     const spouseBeforeCash = elderSpouse.cashCents as number;
     expect(endedSpouse?.cashCents as number).toBeGreaterThan(spouseBeforeCash);
-    // Spouse earned 200000 (or capacity-scaled), transferred supportCents to player's living cost,
-    // so spouse ending cash must be strictly less than spouseBeforeCash + 200000
     expect(endedSpouse?.cashCents as number).toBeLessThan(spouseBeforeCash + 200000);
 
-    // Final household & summary consistency
-    if (endedState.phase.kind === "ended" && endedPlayer !== undefined) {
+    // Final household & summary consistency (elder spouse retired at 68 -> 115000 pension)
+    if (endedState.phase.kind === "ended" && endedPlayer !== undefined && endedSpouse !== undefined) {
       const endedHh = endedState.households[endedPlayer.householdId];
       expect(endedState.phase.summary.finalCashCents).toBe(endedPlayer.cashCents);
       expect(endedState.phase.summary.finalHouseholdCashCents).toBe(endedHh?.cashCents);
+      expect(endedHh?.monthlyIncomeCents).toBe(calculateCountableMonthlyIncomeCents(endedSpouse));
     }
 
     expect(validateGameState(endedState, playerFatalWorld)).toEqual([]);
@@ -242,8 +260,11 @@ describe("Final-month death settlement, cross-household custody, and adult-child
       elderAnnualMortality: 0
     });
 
-    const adultStart = advanceMonthsClean(initialize("h1-single-parent-death", safeWorld), 220, safeWorld);
-    const player = adultStart.characters[adultStart.playerId]!;
+    const adultStart = moveAdultToIndependentHousehold(
+      advanceMonthsClean(initialize("h1-single-parent-death", safeWorld), 220, safeWorld),
+      safeWorld
+    );
+    const player = requireDefined(adultStart.characters[adultStart.playerId], "player");
     const withChild = addChildToHousehold({
       characters: adultStart.characters,
       households: adultStart.households,
@@ -252,17 +273,16 @@ describe("Final-month death settlement, cross-household custody, and adult-child
       childName: "루카 테스트",
       month: adultStart.currentMonth
     });
-    const parentHhBefore = withChild.households[player.householdId]!;
-    const fundedHh = {
-      ...parentHhBefore,
-      cashCents: asCents(120000)
-    };
+    const parentHhBefore = requireDefined(withChild.households[player.householdId], "parent household");
     const readyState: GameState = {
       ...adultStart,
       characters: withChild.characters,
       households: {
         ...withChild.households,
-        [fundedHh.id]: fundedHh
+        [parentHhBefore.id]: {
+          ...parentHhBefore,
+          cashCents: asCents(120000)
+        }
       },
       relationships: withChild.relationships
     };
@@ -279,16 +299,15 @@ describe("Final-month death settlement, cross-household custody, and adult-child
     expect(childAfter?.survival.kind).toBe("alive");
     expect(childAfter?.householdId).not.toBe(player.householdId);
     expect(childAfter?.carePlacement.kind).toBe("out-of-home-care");
-    expect(childAfter?.guardianIds.length).toBe(1);
+    expect(childAfter?.guardianIds).toHaveLength(1);
 
     const careHh = childAfter !== undefined ? ended.households[childAfter.householdId] : undefined;
     expect(careHh).toBeDefined();
     expect(careHh?.guardianIds).toEqual(childAfter?.guardianIds);
-    // Dissolved parent household cash transferred to care household
     expect((careHh?.cashCents ?? 0) as number).toBeGreaterThanOrEqual(120000 + 25000);
     expect(ended.households[player.householdId]?.cashCents).toBe(asCents(0));
 
-    // Must NOT emit misleading player carePlacement-changed log after player died
+    // Must NOT emit misleading player care-placement-changed after player died
     expect(ended.lifeLog.some((ev) => ev.kind === "care-placement-changed")).toBe(false);
     expect(validateGameState(ended, playerFatalWorld)).toEqual([]);
 
@@ -297,20 +316,102 @@ describe("Final-month death settlement, cross-household custody, and adult-child
     expect(restored.kind).toBe("ok");
   });
 
-  it("relocates minor sibling in remote origin household when last origin guardian dies after player moved away", () => {
+  it("retains existing co-parent custody when player dies and surviving spouse remains in household", () => {
     const safeWorld = buildCustomWorld({
       childAnnualMortality: 0,
       adultAnnualMortality: 0,
       elderAnnualMortality: 0
     });
-    const adultFatalWorld = buildCustomWorld({
+    const playerOnlyFatalWorld = buildCustomWorld({
       childAnnualMortality: 0,
-      adultAnnualMortality: 0.999999,
-      elderAnnualMortality: 0.999999
+      adultAnnualMortality: 1.0,
+      elderAnnualMortality: 0
+    });
+
+    const adultStart = moveAdultToIndependentHousehold(
+      advanceMonthsClean(initialize("h1-coparent-survives", safeWorld), 220, safeWorld),
+      safeWorld
+    );
+    const player = requireDefined(adultStart.characters[adultStart.playerId], "player");
+    const spouseId = asCharacterId("char-coparent-survives");
+    const spouse = {
+      ...createNpcCharacter({
+        id: spouseId,
+        name: "수잔 공동보호",
+        birthMonth: addMonths(adultStart.currentMonth, -67 * 12),
+        origin: "procedural",
+        resolution: "active",
+        lastUpdatedMonth: adultStart.currentMonth,
+        regionId: player.regionId,
+        householdId: player.householdId,
+        attributes: player.attributes
+      }),
+      employment: {
+        kind: "employed" as const,
+        occupationId: "occ.retail-clerk",
+        employerNameKey: "org.bayside-garage",
+        monthlyWageCents: asCents(180000),
+        startedMonth: adultStart.currentMonth
+      }
+    };
+    const merged = mergeIntoJointHousehold({
+      characters: { ...adultStart.characters, [spouseId]: spouse },
+      households: adultStart.households,
+      player,
+      partner: spouse,
+      adultBaseCostCents:
+        safeWorld.regionsById.get(player.regionId)?.adultMonthlyEssentialCostCents ?? 135000,
+      month: adultStart.currentMonth
+    });
+    const withChild = addChildToHousehold({
+      characters: merged.characters,
+      households: merged.households,
+      relationships: adultStart.relationships,
+      player: requireDefined(merged.characters[player.id], "merged player"),
+      coParent: merged.characters[spouseId],
+      childName: "보존 자녀",
+      month: adultStart.currentMonth
+    });
+
+    const readyState: GameState = {
+      ...adultStart,
+      characters: withChild.characters,
+      households: withChild.households,
+      relationships: withChild.relationships
+    };
+
+    const res = step(readyState, { kind: "advance", maxMonths: 1 }, playerOnlyFatalWorld);
+    expect(res.kind).toBe("accepted");
+    if (res.kind !== "accepted") {
+      return;
+    }
+
+    const ended = res.transition.state;
+    expect(ended.phase.kind).toBe("ended");
+    const childAfter = ended.characters[withChild.child.id];
+    expect(childAfter?.householdId).toBe(merged.jointHouseholdId);
+    expect(childAfter?.carePlacement.kind).toBe("family");
+    expect(ended.characters[spouseId]?.survival.kind).toBe("alive");
+    expect(validateGameState(ended, playerOnlyFatalWorld)).toEqual([]);
+
+    const saved = createSaveEnvelope(ended, "h1-coparent-saved", "2026-11-28T00:00:00.000Z");
+    expect(restoreGameStateFromEnvelope(saved, playerOnlyFatalWorld).kind).toBe("ok");
+  });
+
+  it("relocates minor sibling in remote origin household when all origin guardians die in the same month after player moved away", () => {
+    const safeWorld = buildCustomWorld({
+      childAnnualMortality: 0,
+      adultAnnualMortality: 0,
+      elderAnnualMortality: 0
+    });
+    const elderOnlyFatalWorld = buildCustomWorld({
+      childAnnualMortality: 0,
+      adultAnnualMortality: 0,
+      elderAnnualMortality: 1.0
     });
 
     const adultStart = advanceMonthsClean(initialize("h1-remote-origin-sibling", safeWorld), 220, safeWorld);
-    const player = adultStart.characters[adultStart.playerId]!;
+    const player = requireDefined(adultStart.characters[adultStart.playerId], "player");
     const fundedAdult: GameState = {
       ...adultStart,
       characters: {
@@ -321,27 +422,45 @@ describe("Final-month death settlement, cross-household custody, and adult-child
         }
       }
     };
-    const otherRegion = safeWorld.pack.regions.find((r) => r.id !== player.regionId)!;
-    const movedRes = step(fundedAdult, { kind: "move-region", toRegionId: otherRegion.id as typeof player.regionId }, safeWorld);
+    const otherRegion = requireDefined(
+      safeWorld.pack.regions.find((r) => r.id !== player.regionId),
+      "remote region"
+    );
+    const movedRes = step(
+      fundedAdult,
+      { kind: "move-region", toRegionId: otherRegion.id as typeof player.regionId },
+      safeWorld
+    );
     expect(movedRes.kind).toBe("accepted");
     if (movedRes.kind !== "accepted") {
       return;
     }
     let state = movedRes.transition.state;
 
-    // Ensure hh-origin has a living minor sibling and one remaining guardian
     const originHh = state.households["hh-origin"];
     expect(originHh).toBeDefined();
     if (originHh === undefined) {
       return;
     }
     const minorSibId = asCharacterId("char-minor-sibling-origin");
-    const originGuardianId = originHh.guardianIds[0]!;
-    const minorSibling = {
+    const originGuardianIds = [...originHh.guardianIds];
+    expect(originGuardianIds.length).toBeGreaterThanOrEqual(1);
+
+    const nextChars: Record<string, (typeof state.characters)[string]> = { ...state.characters };
+    for (const gid of originGuardianIds) {
+      const g = nextChars[gid];
+      if (g !== undefined) {
+        nextChars[gid] = {
+          ...g,
+          birthMonth: addMonths(state.currentMonth, -70 * 12)
+        };
+      }
+    }
+    nextChars[minorSibId] = {
       ...createNpcCharacter({
         id: minorSibId,
         name: "동생 테스트",
-        birthMonth: state.currentMonth - 10 * 12,
+        birthMonth: addMonths(state.currentMonth, -10 * 12),
         origin: "procedural",
         resolution: "active",
         lastUpdatedMonth: state.currentMonth,
@@ -349,34 +468,19 @@ describe("Final-month death settlement, cross-household custody, and adult-child
         householdId: originHh.id,
         carePlacement: { kind: "family" },
         attributes: player.attributes,
-        guardianIds: [originGuardianId]
+        guardianIds: originGuardianIds
       }),
       educationStage: "elementary" as const
     };
-    // Make player immortal (in elder-free custom state? Instead, keep player in a separate state or age player? Wait: player is adult; let's set adultAnnualMortality 0.999999 -> player might die too unless we test guardian death when player survives!)
-    // Use elder mortality for origin guardian by making origin guardian age 70!
-    const elderOnlyFatalWorld = buildCustomWorld({
-      childAnnualMortality: 0,
-      adultAnnualMortality: 0,
-      elderAnnualMortality: 1.0
-    });
-    const agedGuardian = {
-      ...state.characters[originGuardianId]!,
-      birthMonth: state.currentMonth - 70 * 12
-    };
+
     state = {
       ...state,
-      characters: {
-        ...state.characters,
-        [originGuardianId]: agedGuardian,
-        [minorSibId]: minorSibling
-      },
+      characters: nextChars,
       households: {
         ...state.households,
         [originHh.id]: {
           ...originHh,
-          memberIds: [originGuardianId, minorSibId],
-          guardianIds: [originGuardianId]
+          memberIds: [...originHh.memberIds, minorSibId]
         }
       }
     };
@@ -388,7 +492,9 @@ describe("Final-month death settlement, cross-household custody, and adult-child
     }
     const nextState = advRes.transition.state;
     expect(nextState.phase.kind).toBe("advancing");
-    expect(nextState.characters[originGuardianId]?.survival.kind).toBe("deceased");
+    for (const gid of originGuardianIds) {
+      expect(nextState.characters[gid]?.survival.kind).toBe("deceased");
+    }
     const updatedMinorSib = nextState.characters[minorSibId];
     expect(updatedMinorSib?.survival.kind).toBe("alive");
     expect(updatedMinorSib?.householdId).not.toBe(originHh.id);
@@ -398,14 +504,96 @@ describe("Final-month death settlement, cross-household custody, and adult-child
     expect(validateGameState(nextState, elderOnlyFatalWorld)).toEqual([]);
   });
 
-  it("handles child 18th-birthday boundary (cost, carePlacement, co-residence) and multi-month relocation", () => {
+  it("relocates minor child when both player and co-parent die in the same month", () => {
     const safeWorld = buildCustomWorld({
       childAnnualMortality: 0,
       adultAnnualMortality: 0,
       elderAnnualMortality: 0
     });
-    const adultStart = advanceMonthsClean(initialize("h1-child-18-boundary", safeWorld), 220, safeWorld);
-    const player = adultStart.characters[adultStart.playerId]!;
+    const allAdultFatalWorld = buildCustomWorld({
+      childAnnualMortality: 0,
+      adultAnnualMortality: 1.0,
+      elderAnnualMortality: 1.0
+    });
+
+    const adultStart = moveAdultToIndependentHousehold(
+      advanceMonthsClean(initialize("h1-both-parents-die", safeWorld), 220, safeWorld),
+      safeWorld
+    );
+    const player = requireDefined(adultStart.characters[adultStart.playerId], "player");
+    const spouseId = asCharacterId("char-coparent-dies");
+    const spouse = {
+      ...createNpcCharacter({
+        id: spouseId,
+        name: "동시 사망 배우자",
+        birthMonth: player.birthMonth,
+        origin: "procedural",
+        resolution: "active",
+        lastUpdatedMonth: adultStart.currentMonth,
+        regionId: player.regionId,
+        householdId: player.householdId,
+        attributes: player.attributes
+      }),
+      cashCents: asCents(45000)
+    };
+    const merged = mergeIntoJointHousehold({
+      characters: { ...adultStart.characters, [spouseId]: spouse },
+      households: adultStart.households,
+      player,
+      partner: spouse,
+      adultBaseCostCents:
+        safeWorld.regionsById.get(player.regionId)?.adultMonthlyEssentialCostCents ?? 135000,
+      month: adultStart.currentMonth
+    });
+    const withChild = addChildToHousehold({
+      characters: merged.characters,
+      households: merged.households,
+      relationships: adultStart.relationships,
+      player: requireDefined(merged.characters[player.id], "merged player"),
+      coParent: merged.characters[spouseId],
+      childName: "공동 양육 자녀",
+      month: adultStart.currentMonth
+    });
+    const readyState: GameState = {
+      ...adultStart,
+      characters: withChild.characters,
+      households: withChild.households,
+      relationships: withChild.relationships
+    };
+
+    const res = step(readyState, { kind: "advance", maxMonths: 1 }, allAdultFatalWorld);
+    expect(res.kind).toBe("accepted");
+    if (res.kind !== "accepted") {
+      return;
+    }
+
+    const ended = res.transition.state;
+    expect(ended.phase.kind).toBe("ended");
+    expect(ended.characters[player.id]?.survival.kind).toBe("deceased");
+    expect(ended.characters[spouseId]?.survival.kind).toBe("deceased");
+    const childAfter = ended.characters[withChild.child.id];
+    expect(childAfter?.survival.kind).toBe("alive");
+    expect(childAfter?.carePlacement.kind).toBe("out-of-home-care");
+    const careHh = childAfter !== undefined ? ended.households[childAfter.householdId] : undefined;
+    // Spouse's residual cash preserved into care household upon dissolution
+    expect((careHh?.cashCents ?? 0) as number).toBeGreaterThanOrEqual(25000 + 45000);
+    expect(validateGameState(ended, allAdultFatalWorld)).toEqual([]);
+
+    const saved = createSaveEnvelope(ended, "h1-both-died", "2026-11-28T00:00:00.000Z");
+    expect(restoreGameStateFromEnvelope(saved, allAdultFatalWorld).kind).toBe("ok");
+  });
+
+  it("handles child 18th-birthday boundary (cost, carePlacement, co-residence, childcare hours) and multi-month relocation", () => {
+    const safeWorld = buildCustomWorld({
+      childAnnualMortality: 0,
+      adultAnnualMortality: 0,
+      elderAnnualMortality: 0
+    });
+    const adultStart = moveAdultToIndependentHousehold(
+      advanceMonthsClean(initialize("h1-child-18-boundary", safeWorld), 220, safeWorld),
+      safeWorld
+    );
+    const player = requireDefined(adultStart.characters[adultStart.playerId], "player");
     const withChild = addChildToHousehold({
       characters: adultStart.characters,
       households: adultStart.households,
@@ -414,15 +602,14 @@ describe("Final-month death settlement, cross-household custody, and adult-child
       childName: "성년직전 자녀",
       month: adultStart.currentMonth
     });
-    // Set child to 17y11m (215 months old)
     const almostAdultChild = {
       ...withChild.child,
-      birthMonth: adultStart.currentMonth - 215,
+      birthMonth: addMonths(adultStart.currentMonth, -215),
       educationStage: "high" as const
     };
-    const hhBefore = withChild.households[player.householdId]!;
+    const hhBefore = requireDefined(withChild.households[player.householdId], "household before");
     const costBefore = hhBefore.monthlyEssentialCostCents as number;
-    const region = safeWorld.regionsById.get(player.regionId)!;
+    const region = requireDefined(safeWorld.regionsById.get(player.regionId), "player region");
     const expectedAdultShare = Math.round(region.adultMonthlyEssentialCostCents * 0.25);
 
     let state: GameState = {
@@ -434,6 +621,15 @@ describe("Final-month death settlement, cross-household custody, and adult-child
       households: withChild.households,
       relationships: withChild.relationships
     };
+    const playerBefore = requireDefined(state.characters[player.id], "player before");
+    const hhStateBefore = requireDefined(state.households[player.householdId], "hh before");
+    const budgetBefore = calculateMonthlyTimeBudget(
+      playerBefore,
+      hhStateBefore,
+      state.characters,
+      state.currentMonth
+    );
+    expect(budgetBefore.childcareHours).toBe(45);
 
     const adv = step(state, { kind: "advance", maxMonths: 1 }, safeWorld);
     expect(adv.kind).toBe("accepted");
@@ -441,15 +637,177 @@ describe("Final-month death settlement, cross-household custody, and adult-child
       return;
     }
     state = adv.transition.state;
-    const turnedAdultChild = state.characters[almostAdultChild.id]!;
+    const turnedAdultChild = requireDefined(state.characters[almostAdultChild.id], "adult child");
     expect(deriveAgeMonths(turnedAdultChild.birthMonth, state.currentMonth)).toBe(216);
     expect(turnedAdultChild.carePlacement.kind).toBe("independent-adult");
     // Child continues co-residing validly in parent household
     expect(turnedAdultChild.householdId).toBe(player.householdId);
-    const hhAfter = state.households[player.householdId]!;
+    const hhAfter = requireDefined(state.households[player.householdId], "household after");
     expect(hhAfter.monthlyEssentialCostCents).toBe(
       asCents(costBefore - 35000 + expectedAdultShare)
     );
+    const playerAfter = requireDefined(state.characters[player.id], "player after");
+    const budgetAfter = calculateMonthlyTimeBudget(
+      playerAfter,
+      hhAfter,
+      state.characters,
+      state.currentMonth
+    );
+    expect(budgetAfter.childcareHours).toBe(0);
     expect(validateGameState(state, safeWorld)).toEqual([]);
+
+    // Multi-month advance after child turns 18 remains valid and deterministic
+    const stateA = advanceMonthsClean(state, 6, safeWorld);
+    const stateB = advanceMonthsClean(state, 6, safeWorld);
+    expect(stateA).toEqual(stateB);
+    expect(validateGameState(stateA, safeWorld)).toEqual([]);
+  });
+
+  it("preserves LIFE-04 on exact 18th-birthday fatal month and enforces END-01 & determinism", () => {
+    const safeWorld = buildCustomWorld({
+      childAnnualMortality: 0,
+      adultAnnualMortality: 0,
+      elderAnnualMortality: 0
+    });
+    const fatalAt18World = buildCustomWorld({
+      childAnnualMortality: 0,
+      adultAnnualMortality: 1.0,
+      elderAnnualMortality: 1.0
+    });
+
+    const at17y11m = advanceMonthsClean(initialize("h1-life04-boundary", safeWorld), 215, safeWorld);
+    expect(at17y11m.phase.kind).toBe("advancing");
+    expect(at17y11m.adulthoodSummaryEmitted).toBe(false);
+
+    const resA = step(at17y11m, { kind: "advance", maxMonths: 1 }, fatalAt18World);
+    const resB = step(at17y11m, { kind: "advance", maxMonths: 1 }, fatalAt18World);
+    expect(resA).toEqual(resB);
+    expect(resA.kind).toBe("accepted");
+    if (resA.kind !== "accepted") {
+      return;
+    }
+
+    const ended = resA.transition.state;
+    expect(ended.phase.kind).toBe("ended");
+    expect(ended.adulthoodSummaryEmitted).toBe(false);
+    expect(ended.lifeLog.some((ev) => ev.kind === "adulthood-reached")).toBe(false);
+    expect(ended.lifeLog.some((ev) => ev.kind === "encounter-presented")).toBe(false);
+    if (ended.phase.kind === "ended") {
+      expect(ended.phase.summary.reachedAdulthood).toBe(false);
+    }
+
+    // END-01: further advance rejected with zero state/RNG mutation
+    const snapshot = structuredClone(ended);
+    const afterEnd = step(ended, { kind: "advance", maxMonths: 1 }, fatalAt18World);
+    expect(afterEnd).toEqual({ kind: "rejected", reason: "ended" });
+    expect(ended).toEqual(snapshot);
+    expect(validateGameState(ended, fatalAt18World)).toEqual([]);
+  });
+
+  it("detects minor-without-living-guardian, duplicate/underage guardian refs, and summary mismatches in invariants & restore", () => {
+    const safeWorld = buildCustomWorld({
+      childAnnualMortality: 0,
+      adultAnnualMortality: 0,
+      elderAnnualMortality: 0
+    });
+    const adultStart = moveAdultToIndependentHousehold(
+      advanceMonthsClean(initialize("h1-inv-checks", safeWorld), 220, safeWorld),
+      safeWorld
+    );
+    const player = requireDefined(adultStart.characters[adultStart.playerId], "player");
+    const playerHh = requireDefined(adultStart.households[player.householdId], "player household");
+    const adultCoResidentId = asCharacterId("char-unrelated-adult");
+    const unrelatedAdult = createNpcCharacter({
+      id: adultCoResidentId,
+      name: "동거 성인",
+      birthMonth: player.birthMonth,
+      origin: "procedural",
+      resolution: "active",
+      lastUpdatedMonth: adultStart.currentMonth,
+      regionId: player.regionId,
+      householdId: player.householdId,
+      attributes: player.attributes
+    });
+    const withChild = addChildToHousehold({
+      characters: { ...adultStart.characters, [adultCoResidentId]: unrelatedAdult },
+      households: {
+        ...adultStart.households,
+        [player.householdId]: {
+          ...playerHh,
+          memberIds: [...playerHh.memberIds, adultCoResidentId]
+        }
+      },
+      relationships: adultStart.relationships,
+      player,
+      childName: "고립 위험 자녀",
+      month: adultStart.currentMonth
+    });
+    const hhWithChild = requireDefined(withChild.households[player.householdId], "hh with child");
+
+    // Even when an unrelated adult lives in the household, a minor whose guardians are all dead violates custody
+    const brokenMinorState: GameState = {
+      ...adultStart,
+      characters: {
+        ...withChild.characters,
+        [withChild.child.id]: {
+          ...withChild.child,
+          guardianIds: [player.id, player.id]
+        },
+        [player.id]: {
+          ...player,
+          resolution: "archived",
+          survival: {
+            kind: "deceased",
+            deathMonth: adultStart.currentMonth,
+            causeKey: "death.cause.accident"
+          }
+        }
+      },
+      households: {
+        ...withChild.households,
+        [player.householdId]: {
+          ...hhWithChild,
+          guardianIds: [withChild.child.id]
+        }
+      }
+    };
+    const codes = validateGameState(brokenMinorState, safeWorld).map((v) => v.code);
+    expect(codes).toContain("duplicate-guardian-ref");
+    expect(codes).toContain("minor-without-living-guardian");
+    expect(codes).toContain("underage-household-guardian");
+
+    // Summary tampering on ended state must fail validateGameState and restoreGameStateFromEnvelope
+    const fatalWorld = buildCustomWorld({
+      childAnnualMortality: 0,
+      adultAnnualMortality: 1.0,
+      elderAnnualMortality: 1.0
+    });
+    const endedRes = step(adultStart, { kind: "advance", maxMonths: 1 }, fatalWorld);
+    expect(endedRes.kind).toBe("accepted");
+    if (endedRes.kind !== "accepted" || endedRes.transition.state.phase.kind !== "ended") {
+      return;
+    }
+    const tamperedEnded: GameState = {
+      ...endedRes.transition.state,
+      phase: {
+        kind: "ended",
+        summary: {
+          ...endedRes.transition.state.phase.summary,
+          finalCashCents: asCents((endedRes.transition.state.phase.summary.finalCashCents as number) + 100)
+        }
+      }
+    };
+    expect(validateGameState(tamperedEnded, fatalWorld).map((v) => v.code)).toContain(
+      "summary-cash-mismatch"
+    );
+    const tamperedEnvelope = createSaveEnvelope(
+      tamperedEnded,
+      "tampered-ended",
+      "2026-11-28T00:00:00.000Z"
+    );
+    expect(restoreGameStateFromEnvelope(tamperedEnvelope, fatalWorld)).toEqual({
+      kind: "error",
+      reason: "invalid-format"
+    });
   });
 });

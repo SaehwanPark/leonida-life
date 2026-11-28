@@ -7,9 +7,10 @@ import {
   DEFAULT_HEALTH_STATE,
   DEFAULT_RETIREMENT_PENSION_CENTS,
   applyBudgetSettlement,
-  calculateCountableMonthlyIncomeCents,
+  calculateAdultNetMonthlyIncomeSettlement,
   calculateDynamicOccupationWageCents,
   calculateOutOfPocketMedicalCostCents,
+  calculateSingleAdultBaselineCostCents,
   healthMortalityMultiplier,
   selectEligibleOccupations,
   stepCharacterHealth
@@ -293,20 +294,20 @@ export function stepNpcSingleMonth(
 
   const region = world.regionsById.get(updatedNpc.regionId);
   if (settleIndependentFinances && ageMonths >= 216) {
-    const baseCost = region?.adultMonthlyEssentialCostCents ?? 135000;
+    const regionalAdultBaseCost = region?.adultMonthlyEssentialCostCents ?? 135000;
+    const baseCost = calculateSingleAdultBaselineCostCents(
+      updatedNpc.housingTier,
+      regionalAdultBaseCost
+    ) as number;
     const medCost = calculateOutOfPocketMedicalCostCents(
       updatedNpc.health,
       updatedNpc.benefits.healthSubsidyActive
     ) as number;
     const totalCost = Math.max(0, baseCost + medCost + sharedShockCostDeltaCents);
-    const baseIncome = calculateCountableMonthlyIncomeCents(updatedNpc) as number;
-    const effectiveIncome =
-      updatedNpc.employment.kind === "employed" && updatedNpc.health.functionalCapacity < 0.7
-        ? Math.round(baseIncome * updatedNpc.health.functionalCapacity)
-        : baseIncome;
+    const effectiveIncome = calculateAdultNetMonthlyIncomeSettlement(updatedNpc).netLivingIncomeCents;
     const settled = applyBudgetSettlement(
       updatedNpc.cashCents,
-      asCents(effectiveIncome),
+      effectiveIncome,
       asCents(totalCost),
       updatedNpc.arrearsCents
     );

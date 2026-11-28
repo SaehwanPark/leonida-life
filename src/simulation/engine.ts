@@ -47,6 +47,7 @@ import {
   DEFAULT_HEALTH_STATE,
   DEFAULT_RETIREMENT_PENSION_CENTS,
   applyBudgetSettlement,
+  calculateAdultNetMonthlyIncomeSettlement,
   calculateCoResidentSupportTransfers,
   calculateCountableMonthlyIncomeCents,
   calculateDynamicOccupationWageCents,
@@ -57,7 +58,6 @@ import {
   evaluateBenefitsEligibility,
   hasOutOfHomeCareHistory,
   healthMortalityMultiplier,
-  calculateMonthlyIncomeTaxCents,
   selectEligibleOccupations,
   stepCharacterHealth,
   stepDebtContract,
@@ -113,7 +113,7 @@ export {
   type ScheduledParticipantPolicy
 };
 
-export const ENGINE_VERSION = "0.5.11" as const;
+export const ENGINE_VERSION = "0.5.12" as const;
 
 export type PlayerPolicy = Readonly<{
   savingsFocus: SavingsFocus;
@@ -1580,33 +1580,17 @@ function advanceSingleMonth(
     const savingsYield = calculateSavingsYieldCents(updatedPlayer.savingsAssetsCents);
     let nextSavings = addCents(updatedPlayer.savingsAssetsCents, savingsYield);
 
-    const baseWageOrPension =
-      updatedPlayer.employment.kind === "employed"
-        ? updatedPlayer.employment.monthlyWageCents
-        : updatedPlayer.employment.kind === "retired"
-          ? updatedPlayer.employment.monthlyPensionCents
-          : asCents(0);
-    const wageOrPension =
-      updatedPlayer.employment.kind === "employed" && updatedPlayer.health.functionalCapacity < 0.7
-        ? asCents(Math.round((baseWageOrPension as number) * updatedPlayer.health.functionalCapacity))
-        : baseWageOrPension;
-
-    const ilStipend = updatedPlayer.benefits.independentLivingSupportActive ? 45000 : 0;
-    const earnedIncomeCents =
-      (updatedPlayer.employment.kind === "employed" ? (wageOrPension as number) : 0) +
-      (businessDrawCents as number);
-    const monthlyTaxCents = calculateMonthlyIncomeTaxCents(
-      asCents(earnedIncomeCents),
-      savingsYield
-    ) as number;
-    const taxFromEarned = Math.min(earnedIncomeCents, monthlyTaxCents);
-    const remainingTax = monthlyTaxCents - taxFromEarned;
-    if (remainingTax > 0) {
-      nextSavings = subtractCents(nextSavings, asCents(Math.min(nextSavings, remainingTax)));
+    const incomeSettlement = calculateAdultNetMonthlyIncomeSettlement(updatedPlayer, {
+      businessDrawCents,
+      savingsYieldCents: savingsYield
+    });
+    if ((incomeSettlement.remainingSavingsTaxCents as number) > 0) {
+      nextSavings = subtractCents(
+        nextSavings,
+        asCents(Math.min(nextSavings, incomeSettlement.remainingSavingsTaxCents))
+      );
     }
-    const totalIncome = asCents(
-      Math.max(0, (wageOrPension as number) + (businessDrawCents as number) - taxFromEarned + ilStipend)
-    );
+    const totalIncome = incomeSettlement.netLivingIncomeCents;
 
     const singleAdultBaseline = calculateSingleAdultBaselineCostCents(
       updatedPlayer.housingTier,

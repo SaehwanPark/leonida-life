@@ -260,6 +260,62 @@ export function calculateMonthlyIncomeTaxCents(
   return asCents(Math.min(earned + passive, payrollTax + incomeTax));
 }
 
+export type AdultIncomeSettlement = Readonly<{
+  baseWageOrPensionCents: Cents;
+  capacityAdjustedWageOrPensionCents: Cents;
+  earnedIncomeCents: Cents;
+  monthlyTaxCents: Cents;
+  taxFromEarnedCents: Cents;
+  remainingSavingsTaxCents: Cents;
+  netLivingIncomeCents: Cents;
+}>;
+
+/**
+ * Shared monthly net income and tax settlement for independent adults and co-residents:
+ * applies health capacity reduction on wages, payroll + progressive income tax on earned
+ * income (plus taxable savings yield when provided), and preserves tax-exempt pensions/stipends.
+ */
+export function calculateAdultNetMonthlyIncomeSettlement(
+  character: Character,
+  options?: Readonly<{
+    businessDrawCents?: Cents;
+    savingsYieldCents?: Cents;
+  }>
+): AdultIncomeSettlement {
+  const baseWageOrPension =
+    character.employment.kind === "employed"
+      ? character.employment.monthlyWageCents
+      : character.employment.kind === "retired"
+        ? character.employment.monthlyPensionCents
+        : asCents(0);
+  const capacityAdjusted =
+    character.employment.kind === "employed" && character.health.functionalCapacity < 0.7
+      ? asCents(Math.round((baseWageOrPension as number) * character.health.functionalCapacity))
+      : baseWageOrPension;
+  const businessDraw = options?.businessDrawCents ?? asCents(0);
+  const savingsYield = options?.savingsYieldCents ?? asCents(0);
+  const ilStipend = character.benefits.independentLivingSupportActive ? 45000 : 0;
+  const earnedIncome =
+    (character.employment.kind === "employed" ? (capacityAdjusted as number) : 0) +
+    (businessDraw as number);
+  const monthlyTax = calculateMonthlyIncomeTaxCents(asCents(earnedIncome), savingsYield) as number;
+  const taxFromEarned = Math.min(earnedIncome, monthlyTax);
+  const remainingSavingsTax = monthlyTax - taxFromEarned;
+  const netLivingIncome = Math.max(
+    0,
+    (capacityAdjusted as number) + (businessDraw as number) - taxFromEarned + ilStipend
+  );
+  return {
+    baseWageOrPensionCents: baseWageOrPension,
+    capacityAdjustedWageOrPensionCents: capacityAdjusted,
+    earnedIncomeCents: asCents(earnedIncome),
+    monthlyTaxCents: asCents(monthlyTax),
+    taxFromEarnedCents: asCents(taxFromEarned),
+    remainingSavingsTaxCents: asCents(remainingSavingsTax),
+    netLivingIncomeCents: asCents(netLivingIncome)
+  };
+}
+
 export function stepDebtContract(
   debt: DebtContract,
   availableCashCents: Cents
@@ -571,18 +627,11 @@ export function calculateCoResidentSupportTransfers(
     ) {
       continue;
     }
-    const baseIncome =
-      member.employment.kind === "employed"
-        ? (member.employment.monthlyWageCents as number)
-        : (member.employment.monthlyPensionCents as number);
-    const income =
-      member.employment.kind === "employed" && member.health.functionalCapacity < 0.7
-        ? Math.round(baseIncome * member.health.functionalCapacity)
-        : baseIncome;
+    const netIncome = calculateAdultNetMonthlyIncomeSettlement(member).netLivingIncomeCents;
     employedCoResidents.push({
       characterId: member.id,
-      incomeCents: asCents(income),
-      maxSupportCents: asCents(Math.round(income * 0.3))
+      incomeCents: netIncome,
+      maxSupportCents: asCents(Math.round((netIncome as number) * 0.3))
     });
   }
 

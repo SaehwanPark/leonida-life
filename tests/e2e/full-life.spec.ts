@@ -9,7 +9,7 @@ async function pressEnterOn(locator: Locator, page: Page): Promise<void> {
   await page.keyboard.press("Enter");
 }
 
-test.describe("Leonida Life E2E (UX-01/02, LANG-01, EVT-02, SAVE-01/02)", () => {
+test.describe("Leonida Life E2E (UX-01/02/03, LANG-01, EVT-02, SAVE-01/02)", () => {
   test("keyboard-only title, save management, full playthrough, reload, and replay", async ({
     page
   }) => {
@@ -21,7 +21,7 @@ test.describe("Leonida Life E2E (UX-01/02, LANG-01, EVT-02, SAVE-01/02)", () => 
     expect(initialBodyText).not.toMatch(/ui\.|encounter\.|error\.|\{[a-zA-Z0-9_]+\}/);
     expect(initialBodyText).not.toMatch(/\(으\)로|을\(를\)|이\(가\)|은\(는\)/);
 
-    // UX-02: the title appears before a life is initialized; start and final confirmation are keyboard reachable.
+    // UX-02 / UX-03: the title appears first; inspect an exact birth candidate before accepting it.
     const startLifeButton = page.getByRole("button", { name: "새 인생 시작" });
     await expect(startLifeButton).toBeEnabled();
     await page.keyboard.press("Tab");
@@ -38,8 +38,14 @@ test.describe("Leonida Life E2E (UX-01/02, LANG-01, EVT-02, SAVE-01/02)", () => 
     await page.keyboard.press("Shift+Tab");
     await expect(startLifeButton).toBeFocused();
     await page.keyboard.press("Enter");
-    const confirmNewLifeButton = page.getByRole("button", { name: "확정하고 시작" });
-    await expect(confirmNewLifeButton).toBeFocused();
+    await expect(page.getByRole("heading", { name: "출생 조건 미리보기" })).toBeFocused();
+    const candidateFacts = page.getByRole("region", { name: "현재 알려진 출발 조건" });
+    await expect(candidateFacts).toContainText("포트 겔혼");
+    await expect(candidateFacts).toContainText("원가정");
+    await expect(candidateFacts).toContainText("연방 빈곤 가이드라인");
+    const acceptCandidateButton = page.getByRole("button", { name: "이 삶 시작" });
+    await page.keyboard.press("Tab");
+    await expect(acceptCandidateButton).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { name: "생애 기록" })).toBeVisible();
 
@@ -140,12 +146,52 @@ test.describe("Leonida Life E2E (UX-01/02, LANG-01, EVT-02, SAVE-01/02)", () => 
 
     // Replay starts a fresh 0-year life via keyboard without deleting slot-1
     await pressEnterOn(page.getByRole("button", { name: "새 생애 시작하기" }), page);
-    await pressEnterOn(page.getByRole("button", { name: "확정하고 시작" }), page);
+    await pressEnterOn(page.getByRole("button", { name: "이 삶 시작" }), page);
     await expect(page.getByText("0세 0개월")).toBeVisible();
     await pressEnterOn(page.getByRole("button", { name: "타이틀" }), page);
     await pressEnterOn(page.getByRole("button", { name: "저장 관리" }), page);
     await expect(page.locator("li", { hasText: "slot-1" })).toBeVisible();
     await pressEnterOn(page.getByRole("button", { name: "현재 세션으로 돌아가기" }), page);
+  });
+
+  test("keyboard-only care birth preview can be rerolled and returned without starting", async ({
+    page
+  }) => {
+    await page.goto("/");
+    const startLifeButton = page.getByRole("button", { name: "새 인생 시작" });
+    await expect(startLifeButton).toBeEnabled();
+    await page.keyboard.press("Tab");
+    await expect(startLifeButton).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.locator("summary")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    const seedInput = page.getByLabel("시드");
+    await expect(seedInput).toBeFocused();
+    await seedInput.fill("ux-audit-5");
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(startLifeButton).toBeFocused();
+    await page.keyboard.press("Enter");
+
+    const candidateFacts = page.getByRole("region", { name: "현재 알려진 출발 조건" });
+    await expect(candidateFacts).toContainText("보호양육");
+    await expect(candidateFacts).toContainText("위탁보호");
+    await expect(candidateFacts).toContainText("부모 사망 여부");
+    await expect(candidateFacts).not.toContainText("연방 빈곤 가이드라인");
+
+    const rerollButton = page.getByRole("button", { name: "다시 뽑기" });
+    await pressEnterOn(rerollButton, page);
+    await expect(rerollButton).toBeFocused();
+    await expect(page.getByRole("status")).toHaveText("새 출생 후보로 바뀌었습니다.");
+    await expect(page.getByText(/^시드: leonida-/)).toBeVisible();
+
+    await page.keyboard.press("Tab");
+    const backButton = page.getByRole("button", { name: "뒤로" });
+    await expect(backButton).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(startLifeButton).toBeFocused();
+    await expect(page.getByRole("region", { name: "생애 기록" })).not.toBeVisible();
   });
 
   test("responsive panels keep choices and log available at desktop and narrow viewports", async ({
@@ -163,7 +209,7 @@ test.describe("Leonida Life E2E (UX-01/02, LANG-01, EVT-02, SAVE-01/02)", () => 
       const startLifeButton = page.getByRole("button", { name: "새 인생 시작" });
       await expect(startLifeButton).toBeEnabled();
       await pressEnterOn(startLifeButton, page);
-      await pressEnterOn(page.getByRole("button", { name: "확정하고 시작" }), page);
+      await pressEnterOn(page.getByRole("button", { name: "이 삶 시작" }), page);
       await page.getByRole("button", { name: "다음 선택까지 진행" }).click();
 
       const firstChoice = page.locator("button[data-choice-idx='0']");

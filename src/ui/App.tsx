@@ -31,6 +31,7 @@ import {
   isMilestoneEvent
 } from "../presentation/formatters.js";
 import type { ChildhoodActivityFocus } from "../simulation/development.js";
+import { getBirthPreviewFacts } from "./birthPreview.js";
 import {
   calculateDynamicOccupationWageCents,
   calculateMonthlyTimeBudget,
@@ -52,7 +53,7 @@ type AppProps = Readonly<{
 }>;
 
 type ViewTab = "log" | "character" | "household" | "finance" | "world";
-type AppView = "title" | "game" | "saves";
+type AppView = "title" | "birth-preview" | "game" | "saves";
 
 function cx(...parts: readonly (string | false | undefined)[]): string {
   return parts.filter((part): part is string => typeof part === "string" && part.length > 0).join(" ");
@@ -62,8 +63,8 @@ function isObjectRecord(value: unknown): value is Readonly<Record<string, unknow
   return typeof value === "object" && value !== null;
 }
 
-function createRandomSeed(): string {
-  return `leonida-${String(Math.floor(Math.random() * 1_000_000))}`;
+function createRandomSeed(sequence: number): string {
+  return `leonida-${String(Math.floor(Math.random() * 1_000_000))}-${String(sequence)}`;
 }
 
 export function App({ saveStore }: AppProps) {
@@ -89,7 +90,8 @@ export function App({ saveStore }: AppProps) {
   const [slotNameInput, setSlotNameInput] = useState("slot-1");
   const [savedSlots, setSavedSlots] = useState<readonly SaveSlotRecord[]>([]);
   const [saveListStatus, setSaveListStatus] = useState<"loading" | "ready" | "error">("loading");
-  const [pendingNewLifeSeed, setPendingNewLifeSeed] = useState<string | null>(null);
+  const [birthPreviewState, setBirthPreviewState] = useState<GameState | null>(null);
+  const [birthPreviewAnnouncement, setBirthPreviewAnnouncement] = useState("");
   const [isStartingNewLife, setIsStartingNewLife] = useState(false);
   const [isLoadingSave, setIsLoadingSave] = useState(false);
   const [pendingDeleteSlotName, setPendingDeleteSlotName] = useState<string | null>(null);
@@ -102,12 +104,12 @@ export function App({ saveStore }: AppProps) {
   const [selectedNurtureMode, setSelectedNurtureMode] = useState<NurtureMode>("contact");
   const loadSeqRef = useRef(0);
   const pendingAutosaveRef = useRef<Promise<SaveSlotRecord> | null>(null);
+  const randomSeedSequenceRef = useRef(0);
   const detailTabRef = useRef<HTMLButtonElement | null>(null);
   const viewHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const newLifeStartButtonRef = useRef<HTMLButtonElement | null>(null);
-  const newLifeConfirmButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousViewRef = useRef(view);
-  const previousNewLifeConfirmationRef = useRef(false);
+  const focusNewLifeStartOnTitleRef = useRef(false);
 
   const autosaveSlot = savedSlots.find((s) => s.slotName === AUTOSAVE_SLOT_NAME);
   const namedSlots = savedSlots.filter((s) => s.slotName !== AUTOSAVE_SLOT_NAME);
@@ -130,19 +132,21 @@ export function App({ saveStore }: AppProps) {
 
   useEffect(() => {
     if (previousViewRef.current !== view) {
-      viewHeadingRef.current?.focus();
+      if (view === "title" && focusNewLifeStartOnTitleRef.current) {
+        newLifeStartButtonRef.current?.focus();
+        focusNewLifeStartOnTitleRef.current = false;
+      } else {
+        viewHeadingRef.current?.focus();
+      }
       previousViewRef.current = view;
     }
   }, [view]);
 
-  useEffect(() => {
-    if (pendingNewLifeSeed !== null) {
-      newLifeConfirmButtonRef.current?.focus();
-    } else if (previousNewLifeConfirmationRef.current && view === "title") {
-      newLifeStartButtonRef.current?.focus();
-    }
-    previousNewLifeConfirmationRef.current = pendingNewLifeSeed !== null;
-  }, [pendingNewLifeSeed, view]);
+  const nextRandomSeed = useCallback(() => {
+    const sequence = randomSeedSequenceRef.current;
+    randomSeedSequenceRef.current += 1;
+    return createRandomSeed(sequence);
+  }, []);
 
   const dispatchCommand = useCallback(
     (command: Command) => {
@@ -176,7 +180,7 @@ export function App({ saveStore }: AppProps) {
   );
 
   const handleRequestNewLife = useCallback((candidateSeed?: string) => {
-    const requestedSeed = candidateSeed ?? (hasCustomSeedInput ? seedInput : createRandomSeed());
+    const requestedSeed = candidateSeed ?? (hasCustomSeedInput ? seedInput : nextRandomSeed());
     const trimmed = requestedSeed.trim();
     if (saveListStatus !== "ready") {
       setErrorMessage(
@@ -197,30 +201,44 @@ export function App({ saveStore }: AppProps) {
     setErrorMessage(null);
     setShowSaveRecovery(false);
     setSeedInput(trimmed);
-    setPendingNewLifeSeed(trimmed);
-  }, [catalog, hasCustomSeedInput, saveListStatus, seedInput]);
+    setBirthPreviewAnnouncement(formatText(catalog, "ui.birthPreviewReady"));
+    setBirthPreviewState(controller.startNewLife(trimmed));
+    setView("birth-preview");
+  }, [catalog, controller, hasCustomSeedInput, nextRandomSeed, saveListStatus, seedInput]);
 
   const handleRandomSeed = useCallback(() => {
-    const randomSeed = createRandomSeed();
+    const randomSeed = nextRandomSeed();
     setHasCustomSeedInput(false);
     setSeedInput(randomSeed);
     handleRequestNewLife(randomSeed);
-  }, [handleRequestNewLife]);
+  }, [handleRequestNewLife, nextRandomSeed]);
 
   const handleReplay = () => {
-    const randomSeed = createRandomSeed();
+    const randomSeed = nextRandomSeed();
     setHasCustomSeedInput(false);
     setSeedInput(randomSeed);
-    handleReturnToTitle();
     handleRequestNewLife(randomSeed);
   };
 
-  const handleConfirmNewLife = async () => {
-    if (pendingNewLifeSeed === null || isStartingNewLife) {
+  const handleRerollBirthPreview = () => {
+    if (birthPreviewState === null || isStartingNewLife) {
+      return;
+    }
+    const seed = nextRandomSeed();
+    setSeedInput(seed);
+    setHasCustomSeedInput(false);
+    setBirthPreviewState(controller.startNewLife(seed));
+    setBirthPreviewAnnouncement(formatText(catalog, "ui.birthPreviewRerolled"));
+    setErrorMessage(null);
+    setShowSaveRecovery(false);
+  };
+
+  const handleAcceptBirthPreview = async () => {
+    if (birthPreviewState === null || isStartingNewLife) {
       return;
     }
     const requestSequence = ++loadSeqRef.current;
-    const nextState = controller.startNewLife(pendingNewLifeSeed);
+    const nextState = birthPreviewState;
     setIsStartingNewLife(true);
     setErrorMessage(null);
     setShowSaveRecovery(false);
@@ -234,7 +252,8 @@ export function App({ saveStore }: AppProps) {
       setHasActiveSession(true);
       setSelectedChoiceIdx(0);
       setActiveTab("log");
-      setPendingNewLifeSeed(null);
+      setBirthPreviewState(null);
+      setBirthPreviewAnnouncement("");
       setView("game");
       await refreshSlots();
     } catch {
@@ -253,18 +272,26 @@ export function App({ saveStore }: AppProps) {
     loadSeqRef.current += 1;
     setErrorMessage(null);
     setShowSaveRecovery(false);
-    setPendingNewLifeSeed(null);
+    setBirthPreviewState(null);
+    setBirthPreviewAnnouncement("");
     setView("title");
   };
 
   const handleOpenSaveManagement = () => {
-    setPendingNewLifeSeed(null);
+    setBirthPreviewState(null);
+    setBirthPreviewAnnouncement("");
     setView("saves");
   };
 
   const handleReturnToSession = () => {
-    setPendingNewLifeSeed(null);
+    setBirthPreviewState(null);
+    setBirthPreviewAnnouncement("");
     setView("game");
+  };
+
+  const handleBackFromBirthPreview = () => {
+    focusNewLifeStartOnTitleRef.current = true;
+    handleReturnToTitle();
   };
 
   const activeEncounter =
@@ -488,7 +515,8 @@ export function App({ saveStore }: AppProps) {
       setGameState(state);
       setHasActiveSession(true);
       setSelectedChoiceIdx(0);
-      setPendingNewLifeSeed(null);
+      setBirthPreviewState(null);
+      setBirthPreviewAnnouncement("");
       setView("game");
       if (persistAsAutosave) {
         await refreshSlots();
@@ -653,6 +681,194 @@ export function App({ saveStore }: AppProps) {
       </div>
     );
 
+  const birthPreviewFacts =
+    birthPreviewState === null ? undefined : getBirthPreviewFacts(birthPreviewState);
+  const birthPreviewMonthlyMargin =
+    birthPreviewFacts === undefined
+      ? 0
+      : (birthPreviewFacts.monthlyIncomeCents as number) -
+        (birthPreviewFacts.monthlyEssentialCostCents as number);
+
+  if (view === "birth-preview") {
+    if (birthPreviewFacts === undefined) {
+      return (
+        <main className={styles.menuShell}>
+          <header className={styles.menuHeader}>
+            <h1 ref={viewHeadingRef} tabIndex={-1} className={styles.title}>
+              {formatText(catalog, "ui.birthPreviewTitle")}
+            </h1>
+          </header>
+          <div role="alert" className={cx(styles.errorBanner, styles.menuAlert)}>
+            <span>{formatText(catalog, "ui.birthPreviewUnavailable")}</span>
+            <button type="button" className={styles.button} onClick={handleBackFromBirthPreview}>
+              {formatText(catalog, "ui.birthPreviewBack")}
+            </button>
+          </div>
+        </main>
+      );
+    }
+    const birthContext = birthPreviewFacts.birthContext;
+    const monthlyMarginCents = asCents(Math.abs(birthPreviewMonthlyMargin));
+    return (
+      <main className={styles.menuShell}>
+        <header className={styles.menuHeader}>
+          <h1 ref={viewHeadingRef} tabIndex={-1} className={styles.title}>
+            {formatText(catalog, "ui.birthPreviewTitle")}
+          </h1>
+          <p className={styles.subtitle}>{formatText(catalog, "ui.birthPreviewIntro")}</p>
+        </header>
+
+        {errorBanner}
+
+        <section className={cx(styles.card, styles.birthPreviewCard)} aria-label={formatText(catalog, "ui.birthPreviewKnownTitle")}>
+          <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.birthPreviewKnownTitle")}</h2>
+          <p className={styles.hint}>{formatText(catalog, "ui.birthPreviewFactsNote")}</p>
+          <dl className={styles.birthPreviewFacts}>
+            <div>
+              <dt>{formatText(catalog, "ui.birthPreviewName")}</dt>
+              <dd>{birthPreviewFacts.playerName}</dd>
+            </div>
+            <div>
+              <dt>{formatText(catalog, "ui.birthPreviewBirthDate")}</dt>
+              <dd>{formatCalendarMonth(birthPreviewFacts.birthMonth)}</dd>
+            </div>
+            <div>
+              <dt>{formatText(catalog, "ui.birthPreviewRegion")}</dt>
+              <dd>{formatRegionName(controller.world, birthPreviewFacts.regionId)}</dd>
+            </div>
+            <div>
+              <dt>{formatText(catalog, "ui.birthPreviewPath")}</dt>
+              <dd>
+                {birthContext.kind === "family"
+                  ? formatText(catalog, "ui.birthPreviewFamily")
+                  : birthContext.kind === "out-of-home-care"
+                    ? formatText(catalog, "ui.birthPreviewCare")
+                    : formatText(catalog, "ui.birthPreviewGeneralPopulation")}
+              </dd>
+            </div>
+            <div>
+              <dt>{formatText(catalog, "ui.birthPreviewHouseholdSize")}</dt>
+              <dd>{formatText(catalog, "ui.birthPreviewHouseholdSizeValue", { count: birthPreviewFacts.householdSize })}</dd>
+            </div>
+            {birthContext.kind === "family" && (
+              <>
+                <div>
+                  <dt>{formatText(catalog, "ui.birthPreviewAnnualIncome")}</dt>
+                  <dd>{formatUsdCents(birthContext.annualHouseholdIncomeCents)}</dd>
+                </div>
+                <div>
+                  <dt>{formatText(catalog, "ui.birthPreviewFpg")}</dt>
+                  <dd>
+                    {formatText(catalog, "ui.birthPreviewFpgValue", {
+                      year: birthContext.fpgYear,
+                      threshold: formatUsdCents(birthContext.fpgThresholdCents),
+                      percent: Math.round(
+                        ((birthContext.annualHouseholdIncomeCents as number) /
+                          (birthContext.fpgThresholdCents as number)) *
+                          100
+                      )
+                    })}
+                  </dd>
+                </div>
+              </>
+            )}
+            {birthContext.kind === "out-of-home-care" && (
+              <>
+                <div>
+                  <dt>{formatText(catalog, "ui.birthPreviewCareType")}</dt>
+                  <dd>{formatText(catalog, `care.type.${birthContext.careType}`)}</dd>
+                </div>
+                <div>
+                  <dt>{formatText(catalog, "ui.birthPreviewOrphanStatus")}</dt>
+                  <dd>{formatText(catalog, `orphan.status.${birthContext.orphanStatus}`)}</dd>
+                </div>
+              </>
+            )}
+            <div>
+              <dt>{formatText(catalog, "ui.birthPreviewHousing")}</dt>
+              <dd>{formatText(catalog, birthPreviewFacts.housingTypeKey)}</dd>
+            </div>
+            <div>
+              <dt>{formatText(catalog, "ui.birthPreviewHouseholdCash")}</dt>
+              <dd>{formatUsdCents(birthPreviewFacts.householdCashCents)}</dd>
+            </div>
+            <div>
+              <dt>{formatText(catalog, "ui.birthPreviewMonthlyIncome")}</dt>
+              <dd>{formatUsdCents(birthPreviewFacts.monthlyIncomeCents)}</dd>
+            </div>
+            <div>
+              <dt>{formatText(catalog, "ui.birthPreviewMonthlyCosts")}</dt>
+              <dd>{formatUsdCents(birthPreviewFacts.monthlyEssentialCostCents)}</dd>
+            </div>
+          </dl>
+          {birthContext.kind === "family" && (
+            <p className={styles.hint}>{formatText(catalog, "ui.birthPreviewFpgNote")}</p>
+          )}
+        </section>
+
+        <section className={cx(styles.card, styles.birthPreviewCard)} aria-label={formatText(catalog, "ui.birthPreviewEffectsTitle")}>
+          <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.birthPreviewEffectsTitle")}</h2>
+          <ul className={styles.birthPreviewEffects}>
+            <li>
+              {formatText(
+                catalog,
+                birthPreviewMonthlyMargin > 0
+                  ? "ui.birthPreviewBudgetSurplus"
+                  : birthPreviewMonthlyMargin < 0
+                    ? "ui.birthPreviewBudgetShortfall"
+                    : "ui.birthPreviewBudgetEven",
+                { amount: formatUsdCents(monthlyMarginCents) }
+              )}
+            </li>
+            <li>{formatText(catalog, "ui.birthPreviewAgencyEffect")}</li>
+          </ul>
+          <p className={styles.hint}>{formatText(catalog, "ui.birthPreviewScoreNote")}</p>
+        </section>
+
+        <section className={cx(styles.card, styles.birthPreviewCard)} aria-label={formatText(catalog, "ui.birthPreviewAcceptTitle")}>
+          <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.birthPreviewAcceptTitle")}</h2>
+          <p className={styles.hint}>
+            {hasActiveSession || autosaveSlot !== undefined
+              ? formatText(catalog, "ui.birthPreviewReplaceAutosave")
+              : formatText(catalog, "ui.birthPreviewFirstLife")}
+          </p>
+          <p className={styles.hint}>{`${formatText(catalog, "ui.seedLabel")}: ${birthPreviewFacts.seed}`}</p>
+          <p className={styles.statusMessage} role="status" aria-live="polite">
+            {isStartingNewLife
+              ? formatText(catalog, "ui.savingInitialLife")
+              : birthPreviewAnnouncement}
+          </p>
+          <div className={styles.buttonRow}>
+            <button
+              type="button"
+              className={cx(styles.button, styles.buttonPrimary)}
+              disabled={isStartingNewLife || isLoadingSave}
+              onClick={() => void handleAcceptBirthPreview()}
+            >
+              {formatText(catalog, "ui.birthPreviewStart")}
+            </button>
+            <button
+              type="button"
+              className={styles.button}
+              disabled={isStartingNewLife || isLoadingSave}
+              onClick={handleRerollBirthPreview}
+            >
+              {formatText(catalog, "ui.birthPreviewReroll")}
+            </button>
+            <button
+              type="button"
+              className={styles.button}
+              disabled={isStartingNewLife || isLoadingSave}
+              onClick={handleBackFromBirthPreview}
+            >
+              {formatText(catalog, "ui.birthPreviewBack")}
+            </button>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
   if (view === "title") {
     return (
       <main className={styles.menuShell}>
@@ -680,12 +896,7 @@ export function App({ saveStore }: AppProps) {
                 type="submit"
                 ref={newLifeStartButtonRef}
                 className={cx(styles.button, styles.buttonPrimary)}
-              disabled={
-                saveListStatus !== "ready" ||
-                isStartingNewLife ||
-                isLoadingSave ||
-                pendingNewLifeSeed !== null
-              }
+                disabled={saveListStatus !== "ready" || isStartingNewLife || isLoadingSave}
               >
                 {formatText(catalog, "ui.startNewLife")}
               </button>
@@ -698,7 +909,7 @@ export function App({ saveStore }: AppProps) {
                     className={styles.input}
                     value={seedInput}
                     placeholder={formatText(catalog, "ui.seedPlaceholder")}
-                    disabled={pendingNewLifeSeed !== null || isStartingNewLife || isLoadingSave}
+                    disabled={isStartingNewLife || isLoadingSave}
                     onChange={(event) => {
                       setSeedInput(event.target.value);
                       setHasCustomSeedInput(true);
@@ -707,7 +918,7 @@ export function App({ saveStore }: AppProps) {
                   <button
                     type="button"
                     className={styles.button}
-                    disabled={pendingNewLifeSeed !== null || isStartingNewLife || isLoadingSave}
+                    disabled={isStartingNewLife || isLoadingSave}
                     onClick={handleRandomSeed}
                   >
                     {formatText(catalog, "ui.randomSeed")}
@@ -716,36 +927,6 @@ export function App({ saveStore }: AppProps) {
               </details>
             </form>
 
-            {pendingNewLifeSeed !== null && (
-              <div className={styles.confirmPanel} role="region" aria-label={formatText(catalog, "ui.confirmNewLifeTitle")}>
-                <h3 className={styles.sectionTitle}>{formatText(catalog, "ui.confirmNewLifeTitle")}</h3>
-                <p className={styles.hint}>
-                  {hasActiveSession || autosaveSlot !== undefined
-                    ? formatText(catalog, "ui.confirmReplaceAutosave")
-                    : formatText(catalog, "ui.confirmFirstLife")}
-                </p>
-                <p className={styles.hint}>{`${formatText(catalog, "ui.seedLabel")}: ${pendingNewLifeSeed}`}</p>
-                <div className={styles.buttonRow}>
-                  <button
-                    type="button"
-                    ref={newLifeConfirmButtonRef}
-                    className={cx(styles.button, styles.buttonPrimary)}
-                    disabled={isStartingNewLife || isLoadingSave}
-                    onClick={() => void handleConfirmNewLife()}
-                  >
-                    {formatText(catalog, isStartingNewLife ? "ui.savingInitialLife" : "ui.confirmNewLife")}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.button}
-                    disabled={isStartingNewLife || isLoadingSave}
-                    onClick={() => { setPendingNewLifeSeed(null); }}
-                  >
-                    {formatText(catalog, "ui.cancelNewLife")}
-                  </button>
-                </div>
-              </div>
-            )}
           </section>
 
           <section className={cx(styles.card, styles.menuCard)} aria-label={formatText(catalog, "ui.continueLife")}>

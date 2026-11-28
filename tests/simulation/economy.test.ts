@@ -4,6 +4,7 @@ import { loadDefaultWorld } from "../../src/content/worldLoader.js";
 import type { DebtContract, SmallBusiness } from "../../src/domain/character.js";
 import { asCents } from "../../src/domain/types.js";
 import {
+  calculateMonthlyIncomeTaxCents,
   calculateSavingsYieldCents,
   evaluateBenefitsEligibility,
   getHousingMonthlyRentCents,
@@ -146,11 +147,19 @@ describe("Socioeconomic domain contracts (M3)", () => {
     expect(recordJobs).toContain("local-laborer");
   });
 
-  it("keeps housing rent positive and savings yield bounded", () => {
+  it("keeps housing rent positive, savings yield bounded, and progressive taxes zero on pensions/unemployed", () => {
     expect(getHousingMonthlyRentCents("shared-room", 135000)).toBeLessThan(
       getHousingMonthlyRentCents("one-bedroom", 135000)
     );
     expect(calculateSavingsYieldCents(asCents(0))).toBe(asCents(0));
-    expect(calculateSavingsYieldCents(asCents(100_000_000))).toBeLessThanOrEqual(150000);
+    expect(calculateSavingsYieldCents(asCents(100_000_000))).toBe(asCents(60000));
+
+    expect(calculateMonthlyIncomeTaxCents(asCents(0), asCents(0))).toBe(asCents(0));
+    expect(calculateMonthlyIncomeTaxCents(asCents(0), asCents(60000))).toBe(asCents(0));
+    const lowWageTax = calculateMonthlyIncomeTaxCents(asCents(145000), asCents(0));
+    const highWageTax = calculateMonthlyIncomeTaxCents(asCents(310000), asCents(40000));
+    expect(lowWageTax as number).toBeGreaterThan(0);
+    expect(highWageTax as number).toBeGreaterThan((lowWageTax as number) * 3);
+    expect(highWageTax as number).toBeLessThan(150000);
   });
 });

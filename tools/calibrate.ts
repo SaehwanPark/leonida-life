@@ -4,7 +4,12 @@ import { dirname, resolve } from "node:path";
 import { loadDefaultWorld, type LoadedWorld } from "../src/content/worldLoader.js";
 import { deriveAgeMonths, type Cents, type ChoiceId } from "../src/domain/types.js";
 import { SAVE_SCHEMA_VERSION } from "../src/persistence/saveEnvelope.js";
-import { sumOutstandingDebtCents } from "../src/simulation/economy.js";
+import {
+  OWNED_HOME_EQUITY_CENTS,
+  calculateCountableMonthlyIncomeCents,
+  calculateNetWorthCents,
+  sumOutstandingDebtCents
+} from "../src/simulation/economy.js";
 import { initialize, step, type GameState, type PlayerPolicy } from "../src/simulation/engine.js";
 import { annualToMonthlyProbability, createRngStreams, sampleBernoulli } from "../src/simulation/prng.js";
 
@@ -35,10 +40,25 @@ export type AgeMilestoneMetrics = Readonly<{
   denominatorCount: number;
   survivalRate: number;
   cashDollars: QuantileSummary;
+  arrearsDollars: QuantileSummary;
+  debtDollars: QuantileSummary;
   netWorthDollars: QuantileSummary;
+  inArrearsRate: number;
+  meanHouseholdSize: number;
   employedCount: number;
   employedRate: number;
   meanCredentials: number;
+  housingShares: Readonly<{
+    sharedRoom: number;
+    studioRental: number;
+    oneBedroom: number;
+    ownedHome: number;
+  }>;
+  healthShares: Readonly<{
+    healthy: number;
+    chronicStrain: number;
+    acuteIllness: number;
+  }>;
 }>;
 
 export type SurvivalComparisonPoint = Readonly<{
@@ -81,10 +101,14 @@ export type PolicyMetrics = Readonly<{
   meanLiteracySkill: number;
   meanMonthsWithArrears: number;
   meanAdultUnemployedMonths: number;
+  meanAdultEmployedMonths: number;
+  everAppliedBenefitsRate: number;
   everOwnedHomeRate: number;
   everIncarceratedRate: number;
   meanResolvedEncounters: number;
   meanNotableChoices: number;
+  educationDistribution: Readonly<{ graduated: number; leftEarly: number }>;
+  peakOccupationCounts: Readonly<Record<string, number>>;
   survivalByAge: readonly SurvivalComparisonPoint[];
   ageMilestones: readonly AgeMilestoneMetrics[];
   outliers: OutlierSummary;
@@ -377,21 +401,70 @@ type CohortRunSpec = Readonly<{
   policyName: SimulationPolicyName;
   policy: PlayerPolicy;
   useStudyEncounterPreference: boolean;
+  useAutonomousAdultActions: boolean;
 }>;
+
+function applyAutonomousAdultStepActions(state: GameState, world: LoadedWorld): GameState {
+  if (state.phase.kind !== "advancing") {
+    return state;
+  }
+  const player = state.characters[state.playerId];
+  if (player === undefined || player.incarceratedMonthsRemaining > 0) {
+    return state;
+  }
+  const ageMonths = deriveAgeMonths(player.birthMonth, state.currentMonth);
+  if (ageMonths < 216) {
+    return state;
+  }
+  let cur = state;
+
+  if ((player.arrearsCents as number) > 0 && (player.cashCents as number) >= 30000) {
+    const payRes = step(cur, { kind: "perform-action", action: "pay-arrears" }, world);
+    if (payRes.kind === "accepted") {
+      cur = payRes.transition.state;
+    }
+  }
+
+  const pAfterPay = cur.characters[cur.playerId];
+  if (pAfterPay !== undefined && !pAfterPay.benefits.foodAssistanceActive) {
+    const monthlyFpg = world.pack.fpgGuidelines.baseCents / 12;
+    const countable = calculateCountableMonthlyIncomeCents(pAfterPay) as number;
+    if (countable <= monthlyFpg * 1.3) {
+      const benRes = step(cur, { kind: "perform-action", action: "apply-benefits" }, world);
+      if (benRes.kind === "accepted") {
+        cur = benRes.transition.state;
+      }
+    }
+  }
+
+  const pAfterBen = cur.characters[cur.playerId];
+  if (
+    pAfterBen !== undefined &&
+    (pAfterBen.arrearsCents as number) === 0 &&
+    pAfterBen.employment.kind === "employed"
+  ) {
+    const cash = pAfterBen.cashCents as number;
+    const shouldUpgrade =
+      (pAfterBen.housingTier === "shared-room" && cash >= 300000) ||
+      (pAfterBen.housingTier === "studio-rental" && cash >= 550000) ||
+      (pAfterBen.housingTier === "one-bedroom" && cash >= 2500000);
+    if (shouldUpgrade) {
+      const upgRes = step(cur, { kind: "perform-action", action: "upgrade-housing" }, world);
+      if (upgRes.kind === "accepted") {
+        cur = upgRes.transition.state;
+      }
+    }
+  }
+
+  return cur;
+}
 
 function computeNetWorthDollars(state: GameState): number {
   const player = state.characters[state.playerId];
   if (player === undefined) {
     return 0;
   }
-  const debtCents = sumOutstandingDebtCents(player.debts);
-  return (
-    ((player.cashCents as number) +
-      (player.savingsAssetsCents as number) -
-      (player.arrearsCents as number) -
-      (debtCents as number)) /
-    100
-  );
+  return (calculateNetWorthCents(player) as number) / 100;
 }
 
 function runCohortWithSpec(
@@ -418,25 +491,48 @@ function runCohortWithSpec(
   const literacySkills: number[] = [];
   const monthsWithArrearsList: number[] = [];
   const adultUnemployedMonthsList: number[] = [];
+  const adultEmployedMonthsList: number[] = [];
   const resolvedEncountersList: number[] = [];
   const notableChoicesList: number[] = [];
+  let everAppliedBenefitsCount = 0;
   let everOwnedHomeCount = 0;
   let everIncarceratedCount = 0;
+  let graduatedCount = 0;
+  let leftEarlyCount = 0;
+  const peakOccupationCounts: Record<string, number> = {};
 
   const survivalAliveCounts = new Map<number, number>(SURVIVAL_CHECK_AGES.map((a) => [a, 0]));
   const milestoneSnapshots = new Map<
     number,
     {
       cashDollars: number[];
+      arrearsDollars: number[];
+      debtDollars: number[];
       netWorthDollars: number[];
+      inArrearsCount: number;
+      householdSizeTotal: number;
       employedCount: number;
       credentialsTotal: number;
       aliveCount: number;
+      housingCounts: { sharedRoom: number; studioRental: number; oneBedroom: number; ownedHome: number };
+      healthCounts: { healthy: number; chronicStrain: number; acuteIllness: number };
     }
   >(
     MILESTONE_AGES.map((a) => [
       a,
-      { cashDollars: [], netWorthDollars: [], employedCount: 0, credentialsTotal: 0, aliveCount: 0 }
+      {
+        cashDollars: [],
+        arrearsDollars: [],
+        debtDollars: [],
+        netWorthDollars: [],
+        inArrearsCount: 0,
+        householdSizeTotal: 0,
+        employedCount: 0,
+        credentialsTotal: 0,
+        aliveCount: 0,
+        housingCounts: { sharedRoom: 0, studioRental: 0, oneBedroom: 0, ownedHome: 0 },
+        healthCounts: { healthy: 0, chronicStrain: 0, acuteIllness: 0 }
+      }
     ])
   );
 
@@ -472,8 +568,11 @@ function runCohortWithSpec(
 
     let monthsWithArrears = 0;
     let adultUnemployedMonths = 0;
+    let adultEmployedMonths = 0;
+    let everAppliedBenefits = false;
     let everOwnedHome = false;
     let everIncarcerated = false;
+    let lastKnownOccupation = "unemployed";
     const recordedTargetMonths = new Set<number>();
 
     let guard = 0;
@@ -498,6 +597,9 @@ function runCohortWithSpec(
         }
         state = res.transition.state;
       } else {
+        if (spec.useAutonomousAdultActions) {
+          state = applyAutonomousAdultStepActions(state, world);
+        }
         const playerBefore = state.characters[state.playerId];
         const ageMonthsNow =
           playerBefore === undefined ? 0 : deriveAgeMonths(playerBefore.birthMonth, state.currentMonth);
@@ -520,20 +622,30 @@ function runCohortWithSpec(
           }
           if (ev.kind === "housing-changed" && ev.tier === "owned-home") {
             everOwnedHome = true;
+          } else if (ev.kind === "benefits-updated" && ev.benefits.foodAssistanceActive) {
+            everAppliedBenefits = true;
           } else if (ev.kind === "legal-outcome" && ev.incarceratedMonths > 0) {
             everIncarcerated = true;
           } else if (ev.kind === "arrears-incurred" && ev.scope === "personal") {
             monthsWithArrears += 1;
           } else if (ev.kind === "month-advanced") {
             const curP = state.characters[state.playerId];
-            if (ev.ageMonths >= 216 && ev.ageMonths < 65 * 12 && curP?.employment.kind === "unemployed") {
-              adultUnemployedMonths += 1;
+            if (ev.ageMonths >= 216 && ev.ageMonths < 65 * 12) {
+              if (curP?.employment.kind === "unemployed") {
+                adultUnemployedMonths += 1;
+              } else if (curP?.employment.kind === "employed") {
+                adultEmployedMonths += 1;
+                lastKnownOccupation = curP.employment.occupationId;
+              }
             }
           }
         }
 
         const pAfter = state.characters[state.playerId];
         if (pAfter !== undefined && state.phase.kind !== "ended") {
+          if (pAfter.employment.kind === "employed") {
+            lastKnownOccupation = pAfter.employment.occupationId;
+          }
           const ageM = deriveAgeMonths(pAfter.birthMonth, state.currentMonth);
           if (pAfter.housingTier === "owned-home") {
             everOwnedHome = true;
@@ -552,11 +664,24 @@ function runCohortWithSpec(
             if (bucket !== undefined) {
               bucket.aliveCount += 1;
               bucket.cashDollars.push(centsToDollars(pAfter.cashCents));
+              bucket.arrearsDollars.push(centsToDollars(pAfter.arrearsCents));
+              bucket.debtDollars.push(centsToDollars(sumOutstandingDebtCents(pAfter.debts)));
               bucket.netWorthDollars.push(computeNetWorthDollars(state));
+              if ((pAfter.arrearsCents as number) > 0) {
+                bucket.inArrearsCount += 1;
+              }
+              bucket.householdSizeTotal += state.households[pAfter.householdId]?.memberIds.length ?? 1;
               if (pAfter.employment.kind === "employed") {
                 bucket.employedCount += 1;
               }
               bucket.credentialsTotal += pAfter.credentials.length;
+              if (pAfter.housingTier === "shared-room") bucket.housingCounts.sharedRoom += 1;
+              else if (pAfter.housingTier === "studio-rental") bucket.housingCounts.studioRental += 1;
+              else if (pAfter.housingTier === "one-bedroom") bucket.housingCounts.oneBedroom += 1;
+              else bucket.housingCounts.ownedHome += 1;
+              if (pAfter.health.condition === "healthy") bucket.healthCounts.healthy += 1;
+              else if (pAfter.health.condition === "chronic-strain") bucket.healthCounts.chronicStrain += 1;
+              else bucket.healthCounts.acuteIllness += 1;
             }
           }
         }
@@ -577,9 +702,10 @@ function runCohortWithSpec(
 
     const cashD = centsToDollars(summary.finalCashCents);
     const savingsD = centsToDollars(summary.finalSavingsAssetsCents);
+    const homeEquityD = summary.finalHousingTier === "owned-home" ? OWNED_HOME_EQUITY_CENTS / 100 : 0;
     const arrearsD = centsToDollars(summary.finalArrearsCents);
     const debtD = centsToDollars(summary.finalDebtRemainingCents);
-    const netWorthD = cashD + savingsD - arrearsD - debtD;
+    const netWorthD = cashD + savingsD + homeEquityD - arrearsD - debtD;
 
     finalCashDollars.push(cashD);
     finalSavingsDollars.push(savingsD);
@@ -590,8 +716,18 @@ function runCohortWithSpec(
     literacySkills.push(endPlayer?.skills["literacy"] ?? 0);
     monthsWithArrearsList.push(monthsWithArrears);
     adultUnemployedMonthsList.push(adultUnemployedMonths);
+    adultEmployedMonthsList.push(adultEmployedMonths);
     resolvedEncountersList.push(state.triggeredEncounterIds.length);
     notableChoicesList.push(state.notableChoices.length);
+    if (summary.finalEducationStage === "graduated") {
+      graduatedCount += 1;
+    } else if (summary.finalEducationStage === "left-early") {
+      leftEarlyCount += 1;
+    }
+    peakOccupationCounts[lastKnownOccupation] = (peakOccupationCounts[lastKnownOccupation] ?? 0) + 1;
+    if (everAppliedBenefits) {
+      everAppliedBenefitsCount += 1;
+    }
     if (everOwnedHome) {
       everOwnedHomeCount += 1;
     }
@@ -645,10 +781,16 @@ function runCohortWithSpec(
         denominatorCount: count,
         survivalRate: 0,
         cashDollars: computeQuantiles([], 0),
+        arrearsDollars: computeQuantiles([], 0),
+        debtDollars: computeQuantiles([], 0),
         netWorthDollars: computeQuantiles([], 0),
+        inArrearsRate: 0,
+        meanHouseholdSize: 0,
         employedCount: 0,
         employedRate: 0,
-        meanCredentials: 0
+        meanCredentials: 0,
+        housingShares: { sharedRoom: 0, studioRental: 0, oneBedroom: 0, ownedHome: 0 },
+        healthShares: { healthy: 0, chronicStrain: 0, acuteIllness: 0 }
       };
     }
     return {
@@ -657,10 +799,25 @@ function runCohortWithSpec(
       denominatorCount: count,
       survivalRate: roundTo(bucket.aliveCount / denom, 4),
       cashDollars: computeQuantiles(bucket.cashDollars, 0),
+      arrearsDollars: computeQuantiles(bucket.arrearsDollars, 0),
+      debtDollars: computeQuantiles(bucket.debtDollars, 0),
       netWorthDollars: computeQuantiles(bucket.netWorthDollars, 0),
+      inArrearsRate: roundTo(bucket.inArrearsCount / bucket.aliveCount, 4),
+      meanHouseholdSize: roundTo(bucket.householdSizeTotal / bucket.aliveCount, 2),
       employedCount: bucket.employedCount,
       employedRate: roundTo(bucket.employedCount / bucket.aliveCount, 4),
-      meanCredentials: roundTo(bucket.credentialsTotal / bucket.aliveCount, 3)
+      meanCredentials: roundTo(bucket.credentialsTotal / bucket.aliveCount, 3),
+      housingShares: {
+        sharedRoom: roundTo(bucket.housingCounts.sharedRoom / bucket.aliveCount, 4),
+        studioRental: roundTo(bucket.housingCounts.studioRental / bucket.aliveCount, 4),
+        oneBedroom: roundTo(bucket.housingCounts.oneBedroom / bucket.aliveCount, 4),
+        ownedHome: roundTo(bucket.housingCounts.ownedHome / bucket.aliveCount, 4)
+      },
+      healthShares: {
+        healthy: roundTo(bucket.healthCounts.healthy / bucket.aliveCount, 4),
+        chronicStrain: roundTo(bucket.healthCounts.chronicStrain / bucket.aliveCount, 4),
+        acuteIllness: roundTo(bucket.healthCounts.acuteIllness / bucket.aliveCount, 4)
+      }
     };
   });
 
@@ -685,10 +842,14 @@ function runCohortWithSpec(
     meanLiteracySkill: roundTo(computeMeanAndSe(literacySkills).mean, 4),
     meanMonthsWithArrears: roundTo(computeMeanAndSe(monthsWithArrearsList).mean, 2),
     meanAdultUnemployedMonths: roundTo(computeMeanAndSe(adultUnemployedMonthsList).mean, 2),
+    meanAdultEmployedMonths: roundTo(computeMeanAndSe(adultEmployedMonthsList).mean, 2),
+    everAppliedBenefitsRate: roundTo(everAppliedBenefitsCount / denom, 4),
     everOwnedHomeRate: roundTo(everOwnedHomeCount / denom, 4),
     everIncarceratedRate: roundTo(everIncarceratedCount / denom, 4),
     meanResolvedEncounters: roundTo(computeMeanAndSe(resolvedEncountersList).mean, 2),
     meanNotableChoices: roundTo(computeMeanAndSe(notableChoicesList).mean, 2),
+    educationDistribution: { graduated: graduatedCount, leftEarly: leftEarlyCount },
+    peakOccupationCounts,
     survivalByAge,
     ageMilestones,
     outliers: {
@@ -717,7 +878,8 @@ export function runPolicyCohort(
     {
       policyName: policy,
       policy: policyConfig(policy),
-      useStudyEncounterPreference: policy === "study-focused"
+      useStudyEncounterPreference: policy === "study-focused",
+      useAutonomousAdultActions: policy !== "first-choice"
     },
     count,
     seedPrefix
@@ -737,13 +899,23 @@ function runPairedExperiment(
 ): PairedExperimentComparison {
   const resA = runCohortWithSpec(
     world,
-    { policyName: "first-choice", policy: policyA, useStudyEncounterPreference: false },
+    {
+      policyName: "first-choice",
+      policy: policyA,
+      useStudyEncounterPreference: false,
+      useAutonomousAdultActions: false
+    },
     sampleCount,
     seedPrefix
   );
   const resB = runCohortWithSpec(
     world,
-    { policyName: "first-choice", policy: policyB, useStudyEncounterPreference: false },
+    {
+      policyName: "first-choice",
+      policy: policyB,
+      useStudyEncounterPreference: false,
+      useAutonomousAdultActions: false
+    },
     sampleCount,
     seedPrefix
   );

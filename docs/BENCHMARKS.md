@@ -89,6 +89,7 @@
 | 출생·빈곤선 | `fpgGuidelines` (`$10,400 + $3,600/인`) | `empirical` (2008 HHS 법정 산식) | 2008 명목 달러(센트 정수) | 출생 시 가구 소득 자격 판정에 사용; CPI 물가 연동 전 단계 |
 | 사망률 기준 | `cdc_us_life_table_2010_table01.csv` | `empirical` (CDC NVSR Vol. 63 No. 7 Table 1) | 2010 미국 공식 단일 연령 생명표 (`e0 = 78.7` / `78.66`세, 7구간 100세 cap 집계 `76.7`세) | 게임 기본 위험률 `GAME_BANDS`(`73.13`세)는 허구 격차용 `designed` 상수로 실증 수치와 분리 |
 | 지역 생활비·임금 | `regions[].adultMonthlyEssentialCostCents`, `occupations[].monthlyWageCents` | `designed` | 고정 2008 명목 USD 근사 계층 | 지역 간 상대 비용·임금 격차 재현용 대리치(OEWS/FMR 미시 연동 전) |
+| 조세·저축 수익 | `calculateMonthlyIncomeTaxCents`(급여세 7.65% + `$1,100` 공제 후 누진 12%/22%), 월 저축 실질이자 ~2.4% APY 상한 `$600/월` | `designed` | 2008 불변 달러 기준 추상화 | 연금·복지 급여 비과세 유지 및 무세금 무한 복리 궤적 방지 |
 | 시간 자원·노동 | 월 가용 활동 시간 `240h`, 전일제 `160h`, 자영업 `50~90h`, 훈련 `60h`, 돌봄 `25~45h/인` | `designed` | 월 단위 시간(hours) | 초과 예약 시 훈련 반감속·과로 건강 악화·여가 발달 저하 결합 |
 | 교육·주거·조직 동태 | 고교 중퇴 위험, `prog.ged` 성인 회복, 연체 3배 초과 시 강제 하향 퇴거, 경기 기반 임금/재개장·인원 변동 | `designed` | 월별 확률·임계치 | 가계 곤란/실직/회복 경로 및 비플레이어 조직 생명주기 모델링 |
 | 정적 세계관 고유설정 | 6개 지역명, `org-allied-crystal` 등 일부 지명 | `canon` / `inferred` | 비수치 세계관 맥락 | 공식 캠페인 사건 빈도를 인구통계 확률로 오용하지 않음 |

@@ -264,6 +264,27 @@ export function runRepresentativePlaytestProfile(
         invariantViolations += validateGameState(state, world).length;
       }
     } else {
+      if (spec.policy.careerFocus !== "steady" && curPlayer.incarceratedMonthsRemaining === 0 && ageMonths >= 216) {
+        if ((curPlayer.arrearsCents as number) > 0 && (curPlayer.cashCents as number) >= 30000) {
+          const pay = step(state, { kind: "perform-action", action: "pay-arrears" }, world);
+          if (pay.kind === "accepted") {
+            state = pay.transition.state;
+            invariantViolations += validateGameState(state, world).length;
+          }
+        } else if (
+          (curPlayer.arrearsCents as number) === 0 &&
+          curPlayer.employment.kind === "employed" &&
+          ((curPlayer.housingTier === "shared-room" && (curPlayer.cashCents as number) >= 350000) ||
+            (curPlayer.housingTier === "studio-rental" && (curPlayer.cashCents as number) >= 650000) ||
+            (curPlayer.housingTier === "one-bedroom" && (curPlayer.cashCents as number) >= 2800000))
+        ) {
+          const upg = step(state, { kind: "perform-action", action: "upgrade-housing" }, world);
+          if (upg.kind === "accepted") {
+            state = upg.transition.state;
+            invariantViolations += validateGameState(state, world).length;
+          }
+        }
+      }
       const adv = step(state, { kind: "advance", maxMonths: 120 }, world);
       if (adv.kind === "accepted") {
         state = adv.transition.state;

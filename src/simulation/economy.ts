@@ -225,9 +225,39 @@ export function calculateSavingsYieldCents(savingsAssetsCents: Cents): Cents {
   if ((savingsAssetsCents as number) <= 0) {
     return asCents(0);
   }
-  // Modest ~3% APY compounded monthly, capped cleanly to avoid runaway wealth loops
-  const yieldAmount = Math.floor((savingsAssetsCents as number) * 0.0025);
-  return asCents(Math.min(yieldAmount, 150000));
+  // ~2.4% real APY compounded monthly in constant 2008 dollars, capped to avoid runaway loops
+  const yieldAmount = Math.floor((savingsAssetsCents as number) * 0.002);
+  return asCents(Math.min(yieldAmount, 60000));
+}
+
+/**
+ * Abstracted monthly payroll + progressive income tax for constant-dollar adult settlement.
+ * Applies 7.65% payroll tax on positive earned income and progressive brackets above a $1,100/mo
+ * standard exempt threshold; retirement pensions and public benefits stipends are excluded.
+ */
+export function calculateMonthlyIncomeTaxCents(
+  earnedIncomeCents: Cents,
+  taxableYieldCents: Cents = asCents(0)
+): Cents {
+  const earned = Math.max(0, earnedIncomeCents);
+  const passive = Math.max(0, taxableYieldCents);
+  if (earned === 0 && passive === 0) {
+    return asCents(0);
+  }
+  const payrollTax = Math.round(earned * 0.0765);
+  const grossTaxable = earned + passive;
+  const standardExempt = 110000;
+  const bracket1Cap = 240000;
+  let incomeTax = 0;
+  if (grossTaxable > standardExempt) {
+    const tier1 = Math.min(grossTaxable, bracket1Cap) - standardExempt;
+    incomeTax += Math.round(tier1 * 0.12);
+  }
+  if (grossTaxable > bracket1Cap) {
+    const tier2 = grossTaxable - bracket1Cap;
+    incomeTax += Math.round(tier2 * 0.22);
+  }
+  return asCents(Math.min(earned + passive, payrollTax + incomeTax));
 }
 
 export function stepDebtContract(

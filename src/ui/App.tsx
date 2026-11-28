@@ -218,6 +218,8 @@ export function App({ saveStore }: AppProps) {
           catalog,
           res.reason === "unsupported-version"
             ? "error.unsupportedSaveVersion"
+            : res.reason === "engine-version-mismatch"
+              ? "error.engineVersionMismatch"
             : res.reason === "world-pack-mismatch"
               ? "error.worldPackMismatch"
               : "error.invalidSaveFile"

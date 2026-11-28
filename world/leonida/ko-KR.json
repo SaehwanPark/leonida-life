@@ -402,6 +402,7 @@
   "error.invalidSeed": "시드는 비어 있을 수 없습니다.",
   "error.invalidSaveFile": "세이브 파일 형식이 올바르지 않거나 손상되었습니다.",
   "error.unsupportedSaveVersion": "지원하지 않는 세이브 버전입니다. 최신 버전에서 다시 확인해 주세요.",
+  "error.engineVersionMismatch": "이 세이브는 다른 시뮬레이션 규칙에서 만들어져 현재 버전에서 이어갈 수 없습니다. 원본 저장은 변경되지 않았습니다.",
   "error.worldPackMismatch": "세이브의 세계관 버전이 현재 버전과 일치하지 않습니다.",
   "error.saveFailed": "저장 중 오류가 발생했습니다. 내보내기로 백업해 주세요.",
   "error.loadFailed": "저장 슬롯을 불러오는 중 오류가 발생했습니다.",

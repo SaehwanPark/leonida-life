@@ -105,7 +105,7 @@ import {
   type RngStreams
 } from "./prng.js";
 
-export const ENGINE_VERSION = "0.4.0" as const;
+export const ENGINE_VERSION = "0.5.0" as const;
 
 export type PlayerPolicy = Readonly<{
   savingsFocus: SavingsFocus;
@@ -128,6 +128,7 @@ export type ScheduledEncounter = Readonly<{
 export type GameState = Readonly<{
   engineVersion: string;
   worldPackVersion: string;
+  migratedFromEngineVersion?: string;
   seed: string;
   currentMonth: MonthIndex;
   phase: GamePhase;

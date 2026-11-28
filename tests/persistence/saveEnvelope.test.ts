@@ -1,17 +1,26 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { createSessionController } from "../../src/application/session.js";
 import { loadDefaultWorld } from "../../src/content/worldLoader.js";
 import {
   createSaveEnvelope,
   importSaveJson,
   restoreGameStateFromEnvelope,
+  SaveEnvelopeSchema,
   type SaveSlotRecord
 } from "../../src/persistence/saveEnvelope.js";
 import { MemorySaveStore, type SaveStore } from "../../src/persistence/storage.js";
-import { initialize, step, type GameState } from "../../src/simulation/engine.js";
+import { ENGINE_VERSION, initialize, step, type GameState } from "../../src/simulation/engine.js";
 import { validateGameState } from "../../src/simulation/invariants.js";
+import { serializeRngStreams } from "../../src/simulation/prng.js";
 
 const world = loadDefaultWorld();
+const LEGACY_ENGINE_VERSION_BY_SCHEMA = {
+  1: "0.0.1",
+  2: "0.1.0",
+  3: "0.2.0",
+  4: "0.3.0"
+} as const;
 
 function buildLegacySnapshot(schemaVersion: 1 | 2 | 3 | 4, state: GameState) {
   const v5Env = createSaveEnvelope(state, `legacy-v${String(schemaVersion)}`, "2026-11-27T00:00:00.000Z");
@@ -55,7 +64,7 @@ function buildLegacySnapshot(schemaVersion: 1 | 2 | 3 | 4, state: GameState) {
   );
 
   const legacyState: Record<string, unknown> = {
-    engineVersion: `0.${String(schemaVersion - 1)}.0`,
+    engineVersion: LEGACY_ENGINE_VERSION_BY_SCHEMA[schemaVersion],
     worldPackVersion: world.pack.version,
     seed: v5Env.seed,
     currentMonth: v5Env.state.currentMonth,
@@ -80,7 +89,7 @@ function buildLegacySnapshot(schemaVersion: 1 | 2 | 3 | 4, state: GameState) {
 
   return {
     schemaVersion,
-    engineVersion: `0.${String(schemaVersion - 1)}.0`,
+    engineVersion: LEGACY_ENGINE_VERSION_BY_SCHEMA[schemaVersion],
     worldPackVersion: world.pack.version,
     rngAlgorithm: v5Env.rngAlgorithm,
     seed: v5Env.seed,
@@ -88,6 +97,11 @@ function buildLegacySnapshot(schemaVersion: 1 | 2 | 3 | 4, state: GameState) {
     savedAtIso: v5Env.savedAtIso,
     state: legacyState
   };
+}
+
+function readHistoricalSave(fileName: string): unknown {
+  const fixtureUrl = new URL(`../fixtures/saves/${fileName}`, import.meta.url);
+  return JSON.parse(readFileSync(fixtureUrl, "utf8")) as unknown;
 }
 
 describe("Save envelope, migration & storage validation (SAVE-01)", () => {
@@ -120,7 +134,7 @@ describe("Save envelope, migration & storage validation (SAVE-01)", () => {
     expect(existingSlots[0]?.slotName).toBe("existing");
   });
 
-  it("migrates legacy v1-v4 save fixtures and flags cross-engine-version provenance", () => {
+  it("migrates legacy v1-v4 saves and preserves their engine provenance across re-save", () => {
     const state = initialize("legacy-fixture-seed", world);
     for (const version of [1, 2, 3, 4] as const) {
       const legacyEnv = buildLegacySnapshot(version, state);
@@ -129,21 +143,128 @@ describe("Save envelope, migration & storage validation (SAVE-01)", () => {
       if (restored.kind === "ok") {
         expect(restored.migratedFromSchemaVersion).toBe(version);
         expect(restored.crossEngineVersion).toBe(true);
+        expect(restored.state.engineVersion).toBe(ENGINE_VERSION);
+        expect(restored.state.migratedFromEngineVersion).toBe(legacyEnv.engineVersion);
         expect(validateGameState(restored.state, world)).toEqual([]);
+
+        const resaved = createSaveEnvelope(restored.state, "migrated", "2026-11-27T00:00:00.000Z");
+        expect(resaved.schemaVersion).toBe(6);
+        expect(resaved.engineVersion).toBe(ENGINE_VERSION);
+        expect(resaved.migratedFromEngineVersion).toBe(legacyEnv.engineVersion);
+        const restoredAgain = restoreGameStateFromEnvelope(resaved, world);
+        expect(restoredAgain.kind).toBe("ok");
+        if (restoredAgain.kind === "ok") {
+          expect(restoredAgain.state.engineVersion).toBe(ENGINE_VERSION);
+          expect(restoredAgain.state.migratedFromEngineVersion).toBe(legacyEnv.engineVersion);
+          expect(restoredAgain.crossEngineVersion).toBe(true);
+        }
       }
     }
 
-    // Current v5 save has no migration and matches engineVersion
-    const currentEnv = createSaveEnvelope(state, "v5-current", "2026-11-27T00:00:00.000Z");
-    const restoredV5 = restoreGameStateFromEnvelope(currentEnv, world);
-    expect(restoredV5.kind).toBe("ok");
-    if (restoredV5.kind === "ok") {
-      expect(restoredV5.migratedFromSchemaVersion).toBeUndefined();
-      expect(restoredV5.crossEngineVersion).toBe(false);
+    const currentEnv = createSaveEnvelope(state, "v6-current", "2026-11-27T00:00:00.000Z");
+    const restoredV6 = restoreGameStateFromEnvelope(currentEnv, world);
+    expect(restoredV6.kind).toBe("ok");
+    if (restoredV6.kind === "ok") {
+      expect(restoredV6.migratedFromSchemaVersion).toBeUndefined();
+      expect(restoredV6.crossEngineVersion).toBe(false);
     }
   });
 
-  it("rejects semantically corrupted v5 saves without touching existing save slots", async () => {
+  it("migrates the recognized late schema-v5 shape and rejects ambiguous v0.6.0 saves", async () => {
+    const store = new MemorySaveStore();
+    const currentState = initialize("current-slot", world);
+    await store.saveSlot("existing", currentState, "2026-11-27T00:00:00.000Z");
+    const savedSlotBefore = await store.loadSlot("existing");
+
+    const v060Save = readHistoricalSave("v0.6.0-schema5.json");
+    expect(restoreGameStateFromEnvelope(v060Save, world)).toEqual({
+      kind: "error",
+      reason: "engine-version-mismatch"
+    });
+
+    const v091Save = readHistoricalSave("v0.9.1-schema5.json");
+    const v091Envelope = SaveEnvelopeSchema.parse(v091Save);
+    const scheduledV091Save = {
+      ...v091Envelope,
+      state: {
+        ...v091Envelope.state,
+        scheduledEncounters: [
+          {
+            encounterId: "pg.adult.clinic-followup",
+            triggerMonth: v091Envelope.state.currentMonth + 1,
+            expiresMonth: v091Envelope.state.currentMonth + 3,
+            participantId: v091Envelope.state.playerId
+          }
+        ]
+      }
+    };
+    const migratedV091 = restoreGameStateFromEnvelope(scheduledV091Save, world);
+    expect(migratedV091.kind).toBe("ok");
+    if (migratedV091.kind === "ok") {
+      expect(migratedV091.migratedFromSchemaVersion).toBe(5);
+      expect(migratedV091.state.engineVersion).toBe(ENGINE_VERSION);
+      expect(migratedV091.state.migratedFromEngineVersion).toBe("0.4.0");
+      expect(migratedV091.crossEngineVersion).toBe(true);
+      expect(migratedV091.state.relationships).toEqual(v091Envelope.state.relationships);
+      expect(migratedV091.state.characters[migratedV091.state.playerId]?.health).toEqual(
+        v091Envelope.state.characters[v091Envelope.state.playerId]?.health
+      );
+      expect(serializeRngStreams(migratedV091.state.rng)).toEqual(v091Envelope.state.rng);
+      expect(migratedV091.state.scheduledEncounters).toEqual(scheduledV091Save.state.scheduledEncounters);
+      expect(validateGameState(migratedV091.state, world)).toEqual([]);
+
+      const resaved = createSaveEnvelope(migratedV091.state, "migrated-v091", "2026-11-27T00:00:00.000Z");
+      const restoredAgain = restoreGameStateFromEnvelope(resaved, world);
+      expect(restoredAgain.kind).toBe("ok");
+      if (restoredAgain.kind === "ok") {
+        expect(restoredAgain.state.engineVersion).toBe(ENGINE_VERSION);
+        expect(restoredAgain.state.migratedFromEngineVersion).toBe("0.4.0");
+        expect(restoredAgain.crossEngineVersion).toBe(true);
+        expect(restoredAgain.state.scheduledEncounters).toEqual(
+          scheduledV091Save.state.scheduledEncounters
+        );
+      }
+    }
+
+    expect(await store.loadSlot("existing")).toEqual(savedSlotBefore);
+    expect((await store.listSlots()).map((slot) => slot.slotName)).toEqual(["existing"]);
+  });
+
+  it("keeps an incompatible schema-v5 slot unchanged when loading it", async () => {
+    const state = initialize("legacy-slot", world);
+    const current = createSaveEnvelope(state, "legacy-slot", "2026-11-27T00:00:00.000Z");
+    const oldEngineEnvelope = {
+      ...current,
+      schemaVersion: 5,
+      engineVersion: "0.4.0",
+      state: { ...current.state, engineVersion: "0.4.0" }
+    };
+    Reflect.deleteProperty(oldEngineEnvelope.state, "scheduledEncounters");
+    const record: SaveSlotRecord = {
+      slotName: "legacy-slot",
+      savedAtIso: current.savedAtIso,
+      seed: current.seed,
+      playerName: "legacy",
+      ageYears: 0,
+      ended: false,
+      envelope: oldEngineEnvelope
+    };
+    const store: SaveStore = {
+      listSlots: () => Promise.resolve([record]),
+      saveSlot: () => Promise.resolve(record),
+      loadSlot: (slotName) => Promise.resolve(slotName === record.slotName ? record : undefined),
+      deleteSlot: () => Promise.resolve()
+    };
+    const controller = createSessionController(world, store);
+
+    expect(await controller.loadFromSlot(record.slotName)).toEqual({
+      kind: "error",
+      reason: "engine-version-mismatch"
+    });
+    expect(await controller.listSaves()).toEqual([record]);
+  });
+
+  it("rejects semantically corrupted current saves without touching existing save slots", async () => {
     const store = new MemorySaveStore();
     const state = initialize("semantic-corrupt-seed", world);
     await store.saveSlot("safe-slot", state, "2026-11-27T00:00:00.000Z");

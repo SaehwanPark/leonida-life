@@ -2,6 +2,10 @@
 
 완료된 제품 변경을 최신 버전부터 기록한다. 버전 증가 및 기록 기준은 [버전 관리 정책](docs/VERSIONING.md)을 따른다.
 
+## 0.9.20 - 2026-11-28
+- MCP stdio 서버를 추가해 AI 에이전트가 결정적 시드로 생애 시작, 상태 확인, 시간 진행, 인카운터 선택, 방침·직접 행동·이동, 로그 조회 및 저장 복원까지 실제 엔진 계약으로 수행할 수 있게 했다. 연결별 게임 상태는 휘발성이며 정상 상태 조회는 숨은 난수와 미관측 정보를 노출하지 않는다.
+- 재현 가능한 MCP 플레이 절차와 검증 범위를 문서화했다. 기능·논리는 MCP, 화면 동작은 Computer Use로 점검하며 인간 마찰 피드백은 비동기 보조 관측으로 기록한다.
+
 ## 0.9.19 - 2026-11-28
 - 베타 평가 범위 정리·단일 요인 방향 비교·인간 플레이 게이트 정비 (#56):
   - `tools/playtest.ts`에 `balanced/balanced/auto-job-search/safe-legal` 방침을 고정한 채 `lifeFocus`만 변경하는 `runSingleFactorLifeFocusComparison`과 `meta` 비교 설명을 추가하고, 기존 `runGoalComparisonTraces`가 대표 플레이 스타일 묶음 비교임을 명시해 두 해석을 분리(`tests/simulation/playtest.test.ts`에 단일 요인 계약 테스트 추가; 엔진 `0.5.14` 유지, 제품 `0.9.19`).

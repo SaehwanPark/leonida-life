@@ -1,6 +1,6 @@
 {
   "name": "leonida-life",
-  "version": "0.9.19",
+  "version": "0.9.20",
   "private": true,
   "description": "GTA VI의 리오나이다를 배경으로, 통계 기반 인생 시뮬레이터와 주사위 판정형 게임북에서 영감을 받은 텍스트 기반 인생 시뮬레이션 게임.",
   "type": "module",
@@ -20,7 +20,8 @@
     "validate:world": "tsx tools/validate-world.ts",
     "simulate": "tsx tools/simulate.ts",
     "calibrate": "tsx tools/calibrate.ts",
-    "playtest": "tsx tools/playtest.ts"
+    "playtest": "tsx tools/playtest.ts",
+    "mcp:playtest": "tsx tools/playtest-mcp.ts"
   },
   "dependencies": {
     "react": "^19.1.0",
@@ -29,6 +30,8 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@modelcontextprotocol/server": "^2.4.0",
     "@playwright/test": "^1.65.1",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.0",
@@ -45,6 +48,7 @@
     "typescript": "^5.8.2",
     "typescript-eslint": "^8.26.1",
     "vite": "^6.2.1",
-    "vitest": "^3.0.8"
+    "vitest": "^3.0.8",
+    "zod4": "npm:zod@^4.6.7"
   }
 }

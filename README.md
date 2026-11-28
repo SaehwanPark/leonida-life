@@ -19,14 +19,14 @@ GTA VI의 리오나이다를 배경으로, 통계 기반 인생 시뮬레이터�
 
 ## 개발 상태
 
-**베타 프로토타입 (`0.9.19`).** [v0.6.0 감사](docs/audit/2026-11-27-v0.6.0.md)와 후속 구현·H1~H5 감사(#31~#37, #52~#56)를 거쳐 사망 월 정산·전 가구 보호, 개인/가구 단일 장부, 월간 자유 시간·돌봄 모드·기회비용 UI, 원거리 미관측 지식·결산 지표 일관성, 스타일 묶음/단일 요인 플레이테스트 분리까지 자동 검증을 마쳤다. 실제 인간 플레이테스트와 공개 출시 판단은 별도로 남아 있다.
+**베타 프로토타입 (`0.9.20`).** [v0.6.0 감사](docs/audit/2026-11-27-v0.6.0.md)와 후속 구현을 거쳐 사망 월 정산·전 가구 보호, 개인/가구 단일 장부, 월간 자유 시간·돌봄 모드·기회비용 UI, 원거리 미관측 지식·결산 지표 일관성, 스타일 묶음/단일 요인 비교까지 자동 검증을 마쳤다. AI 에이전트가 MCP로 실제 엔진 명령을 따라 기능·논리 테스트플레이를 할 수 있으며, 시각 확인은 Computer Use로 수행한다. 인간 마찰 피드백은 비동기 보조 관측으로 남고 공개 출시 판단은 별도로 필요하다.
 
 - **M0~M1 (스캐폴딩·완결 인생)**: 달성 (결정적 순수 엔진, 저장/복원, 키보드·한국어 UI/CLI).
 - **M2 (아동기와 가구)**: 통합·계약 검증 완료 (저소득/보호양육 출생 자격, 보호자 사망·소득 충격 및 가정 외 보호 전환, 성인기 전환).
 - **M3 (사회경제 경로)**: 통합·계약 검증 완료 (240시간 월간 시간 예산, 고교 중퇴/검정고시 회복, 연체 강제 주거 하향, 동거 가구 비용 분담, 순자산 분리, 6개 지역 산업·조직 개폐업 및 임금 동태).
 - **M4 (살아 있는 리오나이다)**: 통합·계약 검증 완료 (활성/휴면 NPC 월별 생애·공유 충격 재적용·독립 조직 폐업/재개장·방향성 관계/공동 가구/자녀·건강 연결·순서 무관 가중 인카운터 및 후속 예약·6개 지역 고유 경험).
 - **M5 (실증 보정)**: 부분 달성 (2008 HHS FPG + CDC 2010 간이 생명표 Polars 파이프라인·분위수·4종 단일 요인 paired-seed 정책 비교·세율/저축 수익 상한 보정; 카운티 미시 분포는 설계 대리값 명시).
-- **M6 (출시 준비)**: 자동 검증 완료, 인간 플레이테스트 및 공개 출시 판단 대기 ([플레이테스트 가이드 및 베타 점검](docs/PLAYTEST_GUIDE.md), 공개 `1.0.0` 릴리즈 및 제3자 세계관 권리 판단은 관리자 검수 후 결정).
+- **M6 (출시 준비)**: 자동·MCP 계약 검증 완료. 기능·논리 테스트플레이는 MCP, 시각 확인은 Computer Use로 진행하며 인간 마찰 피드백은 비동기로 보완한다. 공개 `1.0.0` 릴리즈 및 제3자 세계관 권리 판단은 관리자 검수 후 결정 ([플레이테스트 가이드 및 베타 점검](docs/PLAYTEST_GUIDE.md)).
 
 공개 정식 릴리즈(`1.0.0`) 및 제3자 세계관 팩 공개 배포 여부는 [버전 관리 정책](docs/VERSIONING.md) 및 권리 검토에 따라 관리자가 결정한다.
 
@@ -39,11 +39,12 @@ GTA VI의 리오나이다를 배경으로, 통계 기반 인생 시뮬레이터�
 - `npm run validate:world` — World Pack, 보정 산출물 및 한국어 카탈로그 검증
 - `npm test` — Vitest 단위·속성·통합 테스트 실행
 - `npm run test:e2e` — Playwright 브라우저 E2E(키보드 전용 완주·세이브 복원·반응형·한국어) 실행
+- `npm run mcp:playtest` — stdio MCP 서버를 실행해 AI 에이전트의 기능·논리 테스트플레이 지원
 - `npm run simulate -- --seed <시드>` — 헤드리스 생애 시뮬레이션 CLI 실행
 - `npm run calibrate -- --count 200 --check` — 홀드아웃 시드 코호트 보정 및 정책 비교 검증
 - `cd research && uv run pytest && uv run python pipelines/build_calibration.py` — 오프라인 실증 보정 파이프라인 실행
 
-구현 기술스택: TypeScript(strict), React, Vite, CSS Modules, Zod, IndexedDB, Vitest, fast-check, Playwright. Python(uv, Polars, NumPy/SciPy)은 `research/` 오프라인 데이터 연구와 모델 보정에 활용한다.
+구현 기술스택: TypeScript(strict), React, Vite, CSS Modules, Zod, IndexedDB, Vitest, fast-check, Playwright, MCP TypeScript SDK. Python(uv, Polars, NumPy/SciPy)은 `research/` 오프라인 데이터 연구와 모델 보정에 활용한다.
 
 ## 프로젝트 문서
 
@@ -56,7 +57,9 @@ GTA VI의 리오나이다를 배경으로, 통계 기반 인생 시뮬레이터�
 | [기술설계](docs/TECHNICAL_DESIGN.md) | 아키텍처, 모델링, 콘텐츠, 저장, 검증 |
 | [벤치마크 조사](docs/BENCHMARKS.md) | 레퍼런스 게임, 공개 데이터, 연구 및 검증 계획 |
 | [버전 관리 정책](docs/VERSIONING.md) | 제품 버전 증가 및 변경 이력 관리 |
-| [플레이테스트 가이드 및 베타 점검](docs/PLAYTEST_GUIDE.md) | 인간 플레이 시나리오, 헤드리스 비교 추적 및 MVP 게이트 |
+| [플레이테스트 가이드 및 베타 점검](docs/PLAYTEST_GUIDE.md) | 헤드리스 비교, MCP AI 플레이, Computer Use 시각 점검 및 보조 인간 피드백 |
+| [AI 테스트플레이 스킬](.agents/skills/ai-playtest/SKILL.md) | MCP 도구로 수행하는 재현 가능한 기능·논리 테스트플레이 절차 |
+| [로컬 이슈 기록](docs/issues/README.md) / [개발 슬라이스 기록](docs/slices/README.md) | 재현 가능한 발견과 구현 범위 기록 |
 | [변경 이력](CHANGELOG.md) | 완료된 제품 버전별 변경 사항 |
 | [개발 에이전트 지침](AGENTS.md) | 엔지니어링 및 자율 개발 원칙 |
 | [v0.6.0 감사](docs/audit/2026-11-27-v0.6.0.md) | 구현과 명세의 대조, 결함 및 후속 개발 계획 |

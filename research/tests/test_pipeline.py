@@ -23,9 +23,14 @@ def test_fpg_2008_thresholds() -> None:
 
 def test_build_artifact_invariants_and_sync() -> None:
   art = build_artifact()
+  assert art["calibrationVersion"] == "0.6.5-f1"
   assert art["validationTargets"]["maxIneligibleFamilyStarts"] == 0
-  assert 60.0 < art["mortalityBaseline"]["empiricalLifeExpectancyYears"] < 90.0
-  assert 60.0 < art["mortalityBaseline"]["analyticalLifeExpectancyYears"] < 90.0
+  assert art["mortalityBaseline"]["classification"] == "empirical"
+  assert art["mortalityBaseline"]["gameCalibrationClassification"] == "designed"
+  assert art["mortalityBaseline"]["officialPublishedLifeExpectancyYears"] == 78.7
+  assert abs(art["mortalityBaseline"]["empiricalSingleYearLifeExpectancyYears"] - 78.66) <= 0.02
+  assert 75.0 < art["mortalityBaseline"]["empiricalLifeExpectancyYears"] < 80.0
+  assert 70.0 < art["mortalityBaseline"]["analyticalLifeExpectancyYears"] < 76.0
   assert len(art["regionalBaselines"]) == 6
   assert art["sourceManifestSha256"] == hashlib.sha256(MANIFEST_PATH.read_bytes()).hexdigest()
   assert art["mortalitySourceSha256"] == hashlib.sha256(LIFE_TABLE_PATH.read_bytes()).hexdigest()

@@ -80,14 +80,14 @@
 
 출처 레코드 필드 예시: `sourceUrl`, `sourceTable`, `referenceYear`, `retrievedAt`, `geographicProxy`, `weightVariable`, `estimand`, `units`, `transformationVersion`, `classification`, `adjustment`, `limitations`, `licenseOrTerms`. README에 사이트 목록만 남기지 말고 모델/파라미터 수준에서 근거를 추적한다.
 
-현재 `research/pipelines/build_calibration.py`는 2008 HHS 연방빈곤지침(FPG) 법정 산식과 `research/sources/cdc_us_life_table_2010_abridged.csv`(CDC NVSR Vol. 63 No. 7 미국 2010 간이 생명표, 전국 대리값) 원천 스냅샷을 Polars 변환으로 연결해 실증 기준 기대수명(76.08세) 및 연령대별 사망률을 추출한 뒤, 리오나이다 허구 격차 보정값(73.13세)과 분리해 기록한다. 지역별 성인 기초 생활비(`fl_regional_cost_wage_proxy`) 및 출생 가중치는 아직 플로리다 카운티별 미시 집계 확보 전 단계로 `designed` 분류와 지역·시점 대리 한계를 명시한다.
+현재 `research/pipelines/build_calibration.py`는 2008 HHS 연방빈곤지침(FPG) 법정 산식과 공식 CDC NVSR Vol. 63 No. 7 Table 1(`ftp.cdc.gov/.../NVSR/63_07/Table01.xlsx` → `research/sources/cdc_us_life_table_2010_table01.csv`) 단일 연령 생명표를 Polars로 변환한다. 공식 미국 전체 출생 기대수명 78.7세(정밀 78.66세)와 7개 연령 구간·100세 상한 집계 이산값(76.7세), 그리고 게임 설계용 허구 격차 상수 `GAME_BANDS`(연간 이산 기준 73.13세, `designed`)를 명시적으로 분리한다. 지역별 성인 기초 생활비(`fl_regional_cost_wage_proxy`) 및 출생 가중치는 아직 플로리다 카운티별 미시 집계 확보 전 단계로 `designed` 분류와 지역·시점 대리 한계를 명시한다.
 
 ### 현행 파라미터 분류 및 명목 기준 계약
 
 | 범주 | 항목 | 분류 | 기준 단위 / 범위 | 비고 및 한계 |
 | --- | --- | --- | --- | --- |
 | 출생·빈곤선 | `fpgGuidelines` (`$10,400 + $3,600/인`) | `empirical` (2008 HHS 법정 산식) | 2008 명목 달러(센트 정수) | 출생 시 가구 소득 자격 판정에 사용; CPI 물가 연동 전 단계 |
-| 사망률 기준 | `cdc_us_life_table_2010_abridged.csv` | `empirical` (CDC NVSR Vol. 63 No. 7) | 2010 미국 간이 생명표 연간 확률 | 기대수명 76.08세(실증) 대비 게임 기본 곡선 73.13세(허구 격차 분리) |
+| 사망률 기준 | `cdc_us_life_table_2010_table01.csv` | `empirical` (CDC NVSR Vol. 63 No. 7 Table 1) | 2010 미국 공식 단일 연령 생명표 (`e0 = 78.7` / `78.66`세, 7구간 100세 cap 집계 `76.7`세) | 게임 기본 위험률 `GAME_BANDS`(`73.13`세)는 허구 격차용 `designed` 상수로 실증 수치와 분리 |
 | 지역 생활비·임금 | `regions[].adultMonthlyEssentialCostCents`, `occupations[].monthlyWageCents` | `designed` | 고정 2008 명목 USD 근사 계층 | 지역 간 상대 비용·임금 격차 재현용 대리치(OEWS/FMR 미시 연동 전) |
 | 시간 자원·노동 | 월 가용 활동 시간 `240h`, 전일제 `160h`, 자영업 `50~90h`, 훈련 `60h`, 돌봄 `25~45h/인` | `designed` | 월 단위 시간(hours) | 초과 예약 시 훈련 반감속·과로 건강 악화·여가 발달 저하 결합 |
 | 교육·주거·조직 동태 | 고교 중퇴 위험, `prog.ged` 성인 회복, 연체 3배 초과 시 강제 하향 퇴거, 경기 기반 임금/재개장·인원 변동 | `designed` | 월별 확률·임계치 | 가계 곤란/실직/회복 경로 및 비플레이어 조직 생명주기 모델링 |

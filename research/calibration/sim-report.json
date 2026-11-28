@@ -1,20 +1,78 @@
 {
-  "productVersion": "0.9.10",
+  "productVersion": "0.9.11",
   "engineVersion": "0.5.8",
   "worldPackVersion": "0.6.0-m6",
-  "calibrationVersion": "0.6.4-a4",
+  "calibrationVersion": "0.6.5-f1",
   "saveSchemaVersion": 6,
-  "sourceCommit": "63f77f8f6934b5a80d32ae4816e2f96b4d32d97b",
+  "sourceCommit": "7462878130593bbd3a59372d67fa03bb4b78297f",
   "seedPrefix": "cal-holdout",
   "sampleCount": 200,
   "notRealWorldCausalEstimate": true,
   "designNotes": [
-    "Implementation checks verify Monte Carlo survival against analytical hazard curves derived from port-gellhorn bands; mortality is calibrated as a fictionalized gap (~73.13y) below CDC US 2010 empirical life expectancy (~76.08y).",
+    "Implementation checks verify the pure PCG32 monthly mortality sampler (`baseMortalitySampler`, without game health-strain multipliers) directly against the monthly analytical hazard curve from designed GAME_BANDS (~73.13y annual / ~72.62y monthly discrete vs official CDC US 2010 Table 1 e0 = 78.7y, exact 78.66y, 7-band discrete cap-100 = 76.7y).",
+    "Full game cohorts (`policies`) include health strain, acute illness mortality multipliers, economy, and encounters, kept separate from base-hazard sampler verification.",
     "Eligibility checks verify 2008 HHS FPG birth eligibility on actual generated household sizes and incomes, plus out-of-home care share.",
     "Paired single-factor comparisons vary one policy axis on shared seeds; composite policies and paired deltas reflect internal game mechanics, not real-world causal treatment effects."
   ],
+  "officialPublishedLifeExpectancyYears": 78.7,
+  "empiricalSingleYearLifeExpectancyYears": 78.66,
   "analyticalLifeExpectancyYears": 73.13,
-  "empiricalLifeExpectancyYears": 76.08,
+  "empiricalLifeExpectancyYears": 76.7,
+  "baseMortalitySampler": {
+    "sampleCount": 200,
+    "seedPrefix": "cal-holdout",
+    "analyticalMonthlyLifeExpectancyYears": 72.53,
+    "meanLifespanYears": 72.84,
+    "lifespanSeYears": 1.21,
+    "survivalByAge": [
+      {
+        "ageYears": 18,
+        "aliveCount": 197,
+        "denominatorCount": 200,
+        "observedRate": 0.985,
+        "analyticalRate": 0.9859,
+        "standardError": 0.0083,
+        "zScore": -0.11
+      },
+      {
+        "ageYears": 30,
+        "aliveCount": 193,
+        "denominatorCount": 200,
+        "observedRate": 0.965,
+        "analyticalRate": 0.9625,
+        "standardError": 0.0134,
+        "zScore": 0.19
+      },
+      {
+        "ageYears": 50,
+        "aliveCount": 179,
+        "denominatorCount": 200,
+        "observedRate": 0.895,
+        "analyticalRate": 0.8968,
+        "standardError": 0.0215,
+        "zScore": -0.08
+      },
+      {
+        "ageYears": 65,
+        "aliveCount": 160,
+        "denominatorCount": 200,
+        "observedRate": 0.8,
+        "analyticalRate": 0.7925,
+        "standardError": 0.0287,
+        "zScore": 0.26
+      },
+      {
+        "ageYears": 85,
+        "aliveCount": 66,
+        "denominatorCount": 200,
+        "observedRate": 0.33,
+        "analyticalRate": 0.3103,
+        "standardError": 0.0327,
+        "zScore": 0.6
+      }
+    ],
+    "elapsedMs": 20.1
+  },
   "policies": [
     {
       "policy": "first-choice",
@@ -198,8 +256,8 @@
         "maxArrearsSeed": "cal-holdout-0141",
         "maxArrearsDollars": 1761950
       },
-      "elapsedMs": 1773.7,
-      "msPerLife": 8.87
+      "elapsedMs": 1769.2,
+      "msPerLife": 8.85
     },
     {
       "policy": "frugal-first",
@@ -383,8 +441,8 @@
         "maxArrearsSeed": "cal-holdout-0025",
         "maxArrearsDollars": 343668
       },
-      "elapsedMs": 1675.5,
-      "msPerLife": 8.38
+      "elapsedMs": 1650.6,
+      "msPerLife": 8.25
     },
     {
       "policy": "study-focused",
@@ -568,8 +626,8 @@
         "maxArrearsSeed": "cal-holdout-0025",
         "maxArrearsDollars": 432329
       },
-      "elapsedMs": 1669.7,
-      "msPerLife": 8.35
+      "elapsedMs": 1643.5,
+      "msPerLife": 8.22
     },
     {
       "policy": "workshop-focused",
@@ -753,8 +811,8 @@
         "maxArrearsSeed": "cal-holdout-0025",
         "maxArrearsDollars": 431929
       },
-      "elapsedMs": 1638.8,
-      "msPerLife": 8.19
+      "elapsedMs": 1618.5,
+      "msPerLife": 8.09
     }
   ],
   "pairedSingleFactorExperiments": [
@@ -875,34 +933,34 @@
     "passed": true,
     "implementationChecks": [
       {
-        "name": "mc-lifespan-matches-analytical",
+        "name": "base-sampler-lifespan-matches-analytical",
         "passed": true,
-        "detail": "observed=72.4y (SE=1.23y) vs analytical=73.13y"
+        "detail": "baseSampler=72.84y (SE=1.21y) vs monthlyAnalytical=72.53y"
       },
       {
-        "name": "survival-at-18-matches-analytical",
+        "name": "base-sampler-survival-at-18",
         "passed": true,
-        "detail": "age=18 alive=198/200 obs=0.99 analytical=0.9859 z=0.49"
+        "detail": "age=18 alive=197/200 obs=0.985 analytical=0.9859 z=-0.11"
       },
       {
-        "name": "survival-at-30-matches-analytical",
+        "name": "base-sampler-survival-at-30",
         "passed": true,
-        "detail": "age=30 alive=191/200 obs=0.955 analytical=0.9625 z=-0.56"
+        "detail": "age=30 alive=193/200 obs=0.965 analytical=0.9625 z=0.19"
       },
       {
-        "name": "survival-at-50-matches-analytical",
+        "name": "base-sampler-survival-at-50",
         "passed": true,
-        "detail": "age=50 alive=183/200 obs=0.915 analytical=0.8968 z=0.85"
+        "detail": "age=50 alive=179/200 obs=0.895 analytical=0.8968 z=-0.08"
       },
       {
-        "name": "survival-at-65-matches-analytical",
+        "name": "base-sampler-survival-at-65",
         "passed": true,
-        "detail": "age=65 alive=159/200 obs=0.795 analytical=0.7925 z=0.09"
+        "detail": "age=65 alive=160/200 obs=0.8 analytical=0.7925 z=0.26"
       },
       {
-        "name": "survival-at-85-matches-analytical",
+        "name": "base-sampler-survival-at-85",
         "passed": true,
-        "detail": "age=85 alive=57/200 obs=0.285 analytical=0.3103 z=-0.77"
+        "detail": "age=85 alive=66/200 obs=0.33 analytical=0.3103 z=0.6"
       }
     ],
     "eligibilityChecks": [
@@ -918,6 +976,11 @@
       }
     ],
     "gameModelChecks": [
+      {
+        "name": "full-game-baseline-survival-range",
+        "passed": true,
+        "detail": "fullGameMean=72.4y, age18=0.99, healthHazardDelta=-0.44y vs baseSampler"
+      },
       {
         "name": "paired-activity-skill-divergence",
         "passed": true,
@@ -941,34 +1004,34 @@
     ],
     "checks": [
       {
-        "name": "mc-lifespan-matches-analytical",
+        "name": "base-sampler-lifespan-matches-analytical",
         "passed": true,
-        "detail": "observed=72.4y (SE=1.23y) vs analytical=73.13y"
+        "detail": "baseSampler=72.84y (SE=1.21y) vs monthlyAnalytical=72.53y"
       },
       {
-        "name": "survival-at-18-matches-analytical",
+        "name": "base-sampler-survival-at-18",
         "passed": true,
-        "detail": "age=18 alive=198/200 obs=0.99 analytical=0.9859 z=0.49"
+        "detail": "age=18 alive=197/200 obs=0.985 analytical=0.9859 z=-0.11"
       },
       {
-        "name": "survival-at-30-matches-analytical",
+        "name": "base-sampler-survival-at-30",
         "passed": true,
-        "detail": "age=30 alive=191/200 obs=0.955 analytical=0.9625 z=-0.56"
+        "detail": "age=30 alive=193/200 obs=0.965 analytical=0.9625 z=0.19"
       },
       {
-        "name": "survival-at-50-matches-analytical",
+        "name": "base-sampler-survival-at-50",
         "passed": true,
-        "detail": "age=50 alive=183/200 obs=0.915 analytical=0.8968 z=0.85"
+        "detail": "age=50 alive=179/200 obs=0.895 analytical=0.8968 z=-0.08"
       },
       {
-        "name": "survival-at-65-matches-analytical",
+        "name": "base-sampler-survival-at-65",
         "passed": true,
-        "detail": "age=65 alive=159/200 obs=0.795 analytical=0.7925 z=0.09"
+        "detail": "age=65 alive=160/200 obs=0.8 analytical=0.7925 z=0.26"
       },
       {
-        "name": "survival-at-85-matches-analytical",
+        "name": "base-sampler-survival-at-85",
         "passed": true,
-        "detail": "age=85 alive=57/200 obs=0.285 analytical=0.3103 z=-0.77"
+        "detail": "age=85 alive=66/200 obs=0.33 analytical=0.3103 z=0.6"
       },
       {
         "name": "zero-ineligible-family-starts",
@@ -979,6 +1042,11 @@
         "name": "foster-share-within-binomial-ci",
         "passed": true,
         "detail": "foster=20/200 (0.1) vs target=0.1"
+      },
+      {
+        "name": "full-game-baseline-survival-range",
+        "passed": true,
+        "detail": "fullGameMean=72.4y, age18=0.99, healthHazardDelta=-0.44y vs baseSampler"
       },
       {
         "name": "paired-activity-skill-divergence",

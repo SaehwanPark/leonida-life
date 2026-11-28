@@ -357,16 +357,14 @@ export function transitionMinorToCareHousehold(params: Readonly<{
   const fromHasLivingMember =
     remainingFromHh !== undefined &&
     remainingFromHh.memberIds.some((mid) => nextCharacters[mid]?.survival.kind === "alive");
-  if (!fromHasLivingMember && (fromHousehold.cashCents as number) > 0) {
+  const residualCashCents = (remainingFromHh?.cashCents ?? fromHousehold.cashCents) as number;
+  if (!fromHasLivingMember && residualCashCents > 0) {
     const currentCareHh = nextHouseholds[careHhId] ?? careHousehold;
     nextHouseholds = {
       ...nextHouseholds,
       [careHhId]: {
         ...currentCareHh,
-        cashCents: asCents(
-          (currentCareHh.cashCents as number) +
-            ((remainingFromHh?.cashCents ?? fromHousehold.cashCents) as number)
-        )
+        cashCents: asCents((currentCareHh.cashCents as number) + residualCashCents)
       }
     };
   }
@@ -383,18 +381,24 @@ export function transitionMinorToCareHousehold(params: Readonly<{
     };
   }
 
-  const nextRelationships: Relationship[] = [
-    ...params.relationships,
-    {
-      id: `rel-player-${careGuardianId}`,
-      fromId: player.id,
+  let nextRelationships = upsertRelationship(params.relationships, {
+    fromId: player.id,
+    toId: careGuardianId,
+    kind: "guardian",
+    closenessDelta: 0.12,
+    trustDelta: 0.18,
+    month
+  });
+  for (const minorId of params.coResidentMinorIds ?? []) {
+    nextRelationships = upsertRelationship(nextRelationships, {
+      fromId: minorId,
       toId: careGuardianId,
       kind: "guardian",
-      closeness: 0.62,
-      trust: 0.68,
-      lastInteractionMonth: month
-    }
-  ];
+      closenessDelta: 0.12,
+      trustDelta: 0.18,
+      month
+    });
+  }
 
   return {
     characters: nextCharacters,

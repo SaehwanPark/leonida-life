@@ -113,7 +113,7 @@ export {
   type ScheduledParticipantPolicy
 };
 
-export const ENGINE_VERSION = "0.5.10" as const;
+export const ENGINE_VERSION = "0.5.11" as const;
 
 export type PlayerPolicy = Readonly<{
   savingsFocus: SavingsFocus;
@@ -1927,14 +1927,23 @@ function advanceSingleMonth(
   const deathCheck = sampleBernoulli(rng.health, monthlyMortalityProb);
   rng = { ...rng, health: deathCheck.next };
 
-  const monthEvent: DomainEvent = {
-    kind: "month-advanced",
-    month: nextMonth,
-    ageMonths,
-    householdCashCents: updatedHousehold.cashCents,
-    personalCashCents: updatedPlayer.cashCents
-  };
-  events.push(monthEvent);
+  if (deathCheck.value) {
+    nextOrganizations = releaseCharacterOrganizationMembership(
+      updatedPlayer,
+      nextOrganizations
+    );
+    updatedPlayer = {
+      ...updatedPlayer,
+      resolution: "archived",
+      health: { ...DEFAULT_HEALTH_STATE },
+      incarceratedMonthsRemaining: 0,
+      survival: {
+        kind: "deceased",
+        deathMonth: nextMonth,
+        causeKey: band.causeKey
+      }
+    };
+  }
 
   nextCharacters[updatedPlayer.id] = updatedPlayer;
   const baseState: GameState = {
@@ -1952,58 +1961,8 @@ function advanceSingleMonth(
     rng
   };
 
-  if (deathCheck.value) {
-    const organizationsOnDeath = releaseCharacterOrganizationMembership(
-      updatedPlayer,
-      nextOrganizations
-    );
-    const deceasedPlayer: Character = {
-      ...updatedPlayer,
-      resolution: "archived",
-      health: { ...DEFAULT_HEALTH_STATE },
-      incarceratedMonthsRemaining: 0,
-      survival: {
-        kind: "deceased",
-        deathMonth: nextMonth,
-        causeKey: band.causeKey
-      }
-    };
-    const diedEvent: DomainEvent = {
-      kind: "died",
-      month: nextMonth,
-      ageMonths,
-      causeKey: band.causeKey
-    };
-    events.push(diedEvent);
-
-    const stateOnDeath: GameState = {
-      ...baseState,
-      lastJobSearchMonth: nextLastJobSearchMonth,
-      organizations: organizationsOnDeath,
-      characters: {
-        ...baseState.characters,
-        [deceasedPlayer.id]: deceasedPlayer
-      }
-    };
-
-    const summary = buildLifeSummary(
-      stateOnDeath,
-      deceasedPlayer,
-      updatedHousehold,
-      nextMonth,
-      band.causeKey
-    );
-
-    return {
-      state: {
-        ...stateOnDeath,
-        phase: { kind: "ended", summary },
-        lifeLog: [...baseState.lifeLog, ...logAdditions, diedEvent]
-      },
-      events
-    };
-  }
-
+  // 10b. Settle co-resident transfers, active NPC steps, adult-child boundary, and
+  // per-household minor custody before closing the month (including player death months).
   const npcStep = advanceActiveNpcsAndGuardians({
     state: baseState,
     player: updatedPlayer,
@@ -2022,6 +1981,47 @@ function advanceSingleMonth(
   if (npcStep.events.length > 0) {
     events.push(...npcStep.events);
     logAdditions.push(...npcStep.events);
+  }
+
+  const monthEvent: DomainEvent = {
+    kind: "month-advanced",
+    month: nextMonth,
+    ageMonths,
+    householdCashCents: updatedHousehold.cashCents,
+    personalCashCents: updatedPlayer.cashCents
+  };
+  events.push(monthEvent);
+
+  if (deathCheck.value) {
+    const diedEvent: DomainEvent = {
+      kind: "died",
+      month: nextMonth,
+      ageMonths,
+      causeKey: band.causeKey
+    };
+    events.push(diedEvent);
+
+    const stateOnDeath: GameState = {
+      ...postNpcState,
+      lastJobSearchMonth: nextLastJobSearchMonth
+    };
+
+    const summary = buildLifeSummary(
+      stateOnDeath,
+      updatedPlayer,
+      updatedHousehold,
+      nextMonth,
+      band.causeKey
+    );
+
+    return {
+      state: {
+        ...stateOnDeath,
+        phase: { kind: "ended", summary },
+        lifeLog: [...stateOnDeath.lifeLog, ...logAdditions, diedEvent]
+      },
+      events
+    };
   }
 
   // 11. Adulthood transition summary emitted once at age 18 (LIFE-03)

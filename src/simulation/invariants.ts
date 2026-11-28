@@ -1,6 +1,6 @@
 import type { LoadedWorld } from "../content/worldLoader.js";
 import { computeFpgThresholdCents } from "../content/worldSchema.js";
-import { deriveAgeMonths, deriveAgeYears } from "../domain/types.js";
+import { addCents, deriveAgeMonths, deriveAgeYears } from "../domain/types.js";
 import type { GameState } from "./engine.js";
 import { getTotalOccupiedSlots } from "./population.js";
 import { RETIREMENT_AGE_YEARS } from "./transitions.js";
@@ -81,8 +81,32 @@ export function validateGameState(
   if (player.survival.kind === "deceased") {
     if (state.phase.kind !== "ended") {
       push("dead-player-not-ended", "Deceased player must have phase.kind === ended");
-    } else if (state.phase.summary.deathMonth !== player.survival.deathMonth) {
-      push("summary-death-month-mismatch", "LifeSummary deathMonth mismatches player survival");
+    } else {
+      const summary = state.phase.summary;
+      if (summary.deathMonth !== player.survival.deathMonth) {
+        push("summary-death-month-mismatch", "LifeSummary deathMonth mismatches player survival");
+      }
+      if (summary.reachedAdulthood !== state.adulthoodSummaryEmitted) {
+        push("summary-adulthood-mismatch", "LifeSummary reachedAdulthood mismatches adulthoodSummaryEmitted");
+      }
+      if (summary.finalCashCents !== player.cashCents) {
+        push("summary-cash-mismatch", "LifeSummary finalCashCents mismatches player cashCents");
+      }
+      const playerHh = state.households[player.householdId];
+      if (playerHh !== undefined) {
+        if (summary.finalHouseholdCashCents !== playerHh.cashCents) {
+          push(
+            "summary-household-cash-mismatch",
+            "LifeSummary finalHouseholdCashCents mismatches player household cashCents"
+          );
+        }
+        if (summary.finalArrearsCents !== addCents(player.arrearsCents, playerHh.arrearsCents)) {
+          push(
+            "summary-arrears-mismatch",
+            "LifeSummary finalArrearsCents mismatches player and household arrears"
+          );
+        }
+      }
     }
     if (player.resolution !== "archived") {
       push("dead-player-not-archived", "Deceased player must have archived resolution");
@@ -277,6 +301,9 @@ export function validateGameState(
       }
     }
 
+    if (new Set(char.guardianIds).size !== char.guardianIds.length) {
+      push("duplicate-guardian-ref", `Character ${char.id} has duplicate guardianIds`);
+    }
     for (const gid of char.guardianIds) {
       if (gid === char.id || !(gid in state.characters)) {
         push("invalid-guardian-ref", `Character ${char.id} has invalid guardianId ${gid}`);
@@ -296,6 +323,20 @@ export function validateGameState(
           `Minor ${char.id} in household ${char.householdId} has no living guardian in the same household`
         );
       }
+      const hasLivingAdultGuardianInHh = livingGuardians.some((gid) => {
+        const guardian = state.characters[gid];
+        return (
+          guardian !== undefined &&
+          guardian.householdId === char.householdId &&
+          deriveAgeYears(guardian.birthMonth, state.currentMonth) >= 18
+        );
+      });
+      if (!hasLivingAdultGuardianInHh) {
+        push(
+          "minor-without-living-guardian",
+          `Minor ${char.id} in household ${char.householdId} has no living adult guardian in the same household`
+        );
+      }
       if (hh !== undefined) {
         const hasLivingAdultInHousehold = hh.memberIds.some((mid) => {
           const member = state.characters[mid];
@@ -311,15 +352,20 @@ export function validateGameState(
             `Minor ${char.id} in household ${hh.id} has no living adult member`
           );
         }
-        if (char.id === state.playerId) {
-          const hasLivingHhGuardian = hh.guardianIds.some(
-            (gid) =>
-              hh.memberIds.includes(gid) && state.characters[gid]?.survival.kind === "alive"
-          );
+        if (char.id === state.playerId || hh.id === "hh-origin" || hh.guardianIds.length > 0) {
+          const hasLivingHhGuardian = hh.guardianIds.some((gid) => {
+            const guardian = state.characters[gid];
+            return (
+              hh.memberIds.includes(gid) &&
+              guardian !== undefined &&
+              guardian.survival.kind === "alive" &&
+              deriveAgeYears(guardian.birthMonth, state.currentMonth) >= 18
+            );
+          });
           if (!hasLivingHhGuardian) {
             push(
               "minor-player-without-household-guardian",
-              `Minor player ${char.id} in household ${hh.id} has no living household guardian`
+              `Minor ${char.id} in origin/care household ${hh.id} has no living household guardian`
             );
           }
         }
@@ -402,6 +448,14 @@ export function validateGameState(
           push(
             "deceased-household-guardian",
             `Household ${hh.id} still lists deceased guardian ${gid}`
+          );
+        } else if (
+          guardian !== undefined &&
+          deriveAgeYears(guardian.birthMonth, state.currentMonth) < 18
+        ) {
+          push(
+            "underage-household-guardian",
+            `Household ${hh.id} lists minor ${gid} as a guardian`
           );
         }
       }

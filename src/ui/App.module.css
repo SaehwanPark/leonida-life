@@ -24,15 +24,69 @@ body {
 }
 
 .shell {
-  max-width: 860px;
+  max-width: 1540px;
   margin: 0 auto;
   padding: 24px 16px 48px;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(190px, 225px) minmax(0, 1fr) minmax(250px, 300px);
+  grid-template-areas:
+    "header header header"
+    "alert alert alert"
+    "summary action nav"
+    "summary log detail"
+    "newLife newLife newLife"
+    "save save save";
+  align-items: start;
   gap: 16px;
 }
 
+.summaryPanel {
+  grid-area: summary;
+  min-width: 0;
+}
+
+.explorerNav {
+  grid-area: nav;
+  display: grid;
+  grid-template-columns: 1fr;
+  align-content: start;
+}
+
+.explorerNav .tabButton {
+  width: 100%;
+  text-align: left;
+}
+
+.layoutAlert {
+  grid-area: alert;
+}
+
+.logPanel {
+  grid-area: log;
+  min-width: 0;
+}
+
+.detailPanel {
+  grid-area: detail;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.actionPanel {
+  grid-area: action;
+  min-width: 0;
+}
+
+.newLifePanel {
+  grid-area: newLife;
+}
+
+.savePanel {
+  grid-area: save;
+}
+
 .header {
+  grid-area: header;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -67,6 +121,13 @@ body {
   gap: 10px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
+}
+
+.summaryPanel .statusGrid {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 
 .statusItem {
@@ -203,6 +264,11 @@ body {
   outline-offset: 2px;
 }
 
+.tabButton:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
 .buttonRow {
   display: flex;
   flex-wrap: wrap;
@@ -333,5 +399,66 @@ body {
   .card,
   .header {
     padding: 14px 14px;
+  }
+}
+
+@media (max-width: 980px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 34%);
+    grid-template-areas:
+      "header header"
+      "alert alert"
+      "action nav"
+      "log detail"
+      "summary summary"
+      "newLife newLife"
+      "save save";
+  }
+
+  .summaryPanel .statusGrid {
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .shell {
+    gap: 12px;
+  }
+
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "header"
+      "alert"
+      "action"
+      "nav"
+      "detail"
+      "log"
+      "summary"
+      "newLife"
+      "save";
+    gap: 10px;
+  }
+
+  .explorerNav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .explorerNav .tabButton {
+    min-width: 0;
+    padding: 8px 10px;
+  }
+
+  .logPanel .titleRow {
+    align-items: flex-start;
+  }
+
+  .logPanel .formRow {
+    gap: 4px;
+  }
+
+  .logPanel .button {
+    padding: 7px 8px;
+    font-size: 12px;
   }
 }

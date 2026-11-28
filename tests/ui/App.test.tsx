@@ -81,11 +81,20 @@ describe("App UI integration (DET-01, SAVE-01, UX-01)", () => {
     expect(screen.getByRole("heading", { name: "Leonida Life" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "생애 기록" })).toBeInTheDocument();
 
-    // Detail tab inspection and Escape back to log
-    fireEvent.click(screen.getByRole("button", { name: "개인" }));
+    // Detail inspection keeps the log and current action mounted.
+    const logRegion = screen.getByRole("region", { name: "생애 기록" });
+    const logEntriesBefore = logRegion.querySelectorAll("li").length;
+    const characterTab = screen.getByRole("button", { name: "개인" });
+    characterTab.focus();
+    fireEvent.click(characterTab);
     expect(screen.getByText(/학력 상태/)).toBeInTheDocument();
+    expect(logRegion).toBeInTheDocument();
+    expect(logRegion.querySelectorAll("li")).toHaveLength(logEntriesBefore);
+    expect(screen.getByRole("region", { name: "현재 상황 및 선택" })).toBeInTheDocument();
+    screen.getByRole("button", { name: "전체 기록" }).focus();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.getByRole("heading", { name: "생애 기록" })).toBeInTheDocument();
+    expect(characterTab).toHaveFocus();
 
     // Advance 12 months triggers autosave without creating a named slot
     fireEvent.click(screen.getByRole("button", { name: "12개월 진행" }));

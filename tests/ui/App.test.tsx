@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { AUTOSAVE_SLOT_NAME } from "../../src/application/session.js";
 import { loadDefaultWorld } from "../../src/content/worldLoader.js";
 import type { ChoiceId } from "../../src/domain/types.js";
@@ -17,15 +17,30 @@ import { App } from "../../src/ui/App.js";
 
 const world = loadDefaultWorld();
 
-describe("App UI integration (DET-01, SAVE-01, UX-01)", () => {
+async function startLifeFromTitle(seed?: string): Promise<void> {
+  if (seed !== undefined) {
+    fireEvent.click(screen.getByText("고급 설정 · 시드"));
+    fireEvent.change(screen.getByLabelText("시드"), { target: { value: seed } });
+  }
+  const startButton = screen.getByRole("button", { name: "새 인생 시작" });
+  await waitFor(() => expect(startButton).toBeEnabled());
+  fireEvent.click(startButton);
+  const confirmButton = await screen.findByRole("button", { name: "확정하고 시작" });
+  await waitFor(() => expect(confirmButton).toHaveFocus());
+  fireEvent.click(confirmButton);
+  await screen.findByRole("heading", { name: "생애 기록" });
+}
+
+async function renderFreshLife(saveStore: SaveStore): Promise<void> {
+  render(<App saveStore={saveStore} />);
+  await startLifeFromTitle();
+}
+
+describe("App UI integration (DET-01, SAVE-01/02, UX-01/02)", () => {
   it("DET-01: matches UI command trace and rendered state against headless CLI step-by-step", async () => {
     const store = new MemorySaveStore();
     render(<App saveStore={store} />);
-
-    // Start specific deterministic seed via UI
-    const seedBox = screen.getByLabelText("시드");
-    fireEvent.change(seedBox, { target: { value: "det-01-equiv" } });
-    fireEvent.click(screen.getByRole("button", { name: "출생 시작" }));
+    await startLifeFromTitle("det-01-equiv");
 
     let cliState: GameState = initialize("det-01-equiv", world);
 
@@ -74,9 +89,74 @@ describe("App UI integration (DET-01, SAVE-01, UX-01)", () => {
     expect(logSection.querySelectorAll("li")).toHaveLength(cliState.lifeLog.length);
   });
 
-  it("renders Korean UI, keeps named slots isolated from autosave, and handles save errors safely", async () => {
+  it("UX-02 / SAVE-02: starts at title, preserves a cancelled session, and switches autosave only after confirmation", async () => {
     const store = new MemorySaveStore();
     render(<App saveStore={store} />);
+
+    expect(screen.getByRole("heading", { name: "Leonida Life" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "생애 기록" })).not.toBeInTheDocument();
+    await startLifeFromTitle("leonida-001");
+    const initialAutosave = await store.loadSlot(AUTOSAVE_SLOT_NAME);
+    expect(initialAutosave?.seed).toBe("leonida-001");
+
+    fireEvent.click(screen.getByRole("button", { name: "12개월 진행" }));
+    await waitFor(async () => {
+      const saved = await store.loadSlot(AUTOSAVE_SLOT_NAME);
+      expect(saved?.envelope.state.currentMonth).not.toBe(initialAutosave?.envelope.state.currentMonth);
+    });
+    const progressedAutosave = await store.loadSlot(AUTOSAVE_SLOT_NAME);
+    expect(progressedAutosave).toBeDefined();
+
+    const currentHeader = document.querySelector("main > header")?.textContent;
+    fireEvent.click(screen.getByRole("button", { name: "타이틀" }));
+    expect(screen.getByRole("button", { name: "현재 세션으로 돌아가기" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "새 인생 시작" }));
+    expect(screen.getByText(/자동 저장을 이 인생으로 바꿉니다/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "새 인생 시작" })).toHaveFocus());
+    expect(await store.loadSlot(AUTOSAVE_SLOT_NAME)).toEqual(progressedAutosave);
+    fireEvent.click(screen.getByRole("button", { name: "현재 세션으로 돌아가기" }));
+    expect(document.querySelector("main > header")?.textContent).toBe(currentHeader);
+
+    fireEvent.click(screen.getByRole("button", { name: "타이틀" }));
+    fireEvent.click(screen.getByText("고급 설정 · 시드"));
+    fireEvent.change(screen.getByLabelText("시드"), { target: { value: "ux-02-replacement" } });
+    fireEvent.click(screen.getByRole("button", { name: "새 인생 시작" }));
+    fireEvent.click(await screen.findByRole("button", { name: "확정하고 시작" }));
+    await screen.findByRole("heading", { name: "생애 기록" });
+
+    const replacedAutosave = await store.loadSlot(AUTOSAVE_SLOT_NAME);
+    expect(replacedAutosave?.seed).toBe("ux-02-replacement");
+    expect(replacedAutosave?.envelope.state.currentMonth).toBe(
+      initialize("ux-02-replacement", world).currentMonth
+    );
+  });
+
+  it("generates a fresh default seed for each cancelled start request", async () => {
+    const random = vi.spyOn(Math, "random");
+    random.mockReturnValueOnce(0.2).mockReturnValueOnce(0.3);
+
+    try {
+      render(<App saveStore={new MemorySaveStore()} />);
+      const startButton = screen.getByRole("button", { name: "새 인생 시작" });
+      await waitFor(() => expect(startButton).toBeEnabled());
+
+      fireEvent.click(startButton);
+      expect(screen.getByText("시드: leonida-200000")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "취소" }));
+
+      fireEvent.click(startButton);
+      expect(screen.getByText("시드: leonida-300000")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "확정하고 시작" }));
+      await screen.findByRole("heading", { name: "생애 기록" });
+    } finally {
+      random.mockRestore();
+    }
+  });
+
+  it("renders Korean UI, keeps named slots isolated from autosave, and handles save errors safely", async () => {
+    const store = new MemorySaveStore();
+    await renderFreshLife(store);
 
     expect(screen.getByRole("heading", { name: "Leonida Life" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "생애 기록" })).toBeInTheDocument();
@@ -99,9 +179,11 @@ describe("App UI integration (DET-01, SAVE-01, UX-01)", () => {
     // Advance 12 months triggers autosave without creating a named slot
     fireEvent.click(screen.getByRole("button", { name: "12개월 진행" }));
     expect(screen.getByText(/1세 0개월/)).toBeInTheDocument();
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "자동 저장 이어하기" })).toBeInTheDocument();
+    await waitFor(async () => {
+      expect(await store.loadSlot(AUTOSAVE_SLOT_NAME)).toBeDefined();
     });
+    fireEvent.click(screen.getByRole("button", { name: "타이틀" }));
+    fireEvent.click(screen.getByRole("button", { name: "저장 관리" }));
     expect(screen.getByText("저장된 슬롯이 없습니다.")).toBeInTheDocument();
 
     // Explicit manual save creates named slot
@@ -109,6 +191,24 @@ describe("App UI integration (DET-01, SAVE-01, UX-01)", () => {
     await waitFor(() => {
       expect(screen.getByText(/slot-1/)).toBeInTheDocument();
     });
+
+    const namedSlotRow = screen.getByText("slot-1").closest("li");
+    expect(namedSlotRow).not.toBeNull();
+    if (namedSlotRow !== null) {
+      fireEvent.click(within(namedSlotRow).getByRole("button", { name: "삭제" }));
+      expect(within(namedSlotRow).getByText(/삭제할까요/)).toBeInTheDocument();
+      fireEvent.click(within(namedSlotRow).getByRole("button", { name: "취소" }));
+      expect(within(namedSlotRow).getByRole("button", { name: "불러오기" })).toBeInTheDocument();
+      fireEvent.click(within(namedSlotRow).getByRole("button", { name: "JSON 내보내기" }));
+      const exportField = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "JSON 내보내기" });
+      expect(exportField.value).toContain("schemaVersion");
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "현재 상태 저장" }));
+    const overwritePrompt = screen.getByRole("group", { name: "저장 슬롯 덮어쓰기 확인" });
+    expect(overwritePrompt).toHaveTextContent(/slot-1/);
+    fireEvent.click(within(overwritePrompt).getByRole("button", { name: "취소" }));
+    expect(screen.getByText("slot-1")).toBeInTheDocument();
 
     // Empty slot name rejected without overwriting slot-1
     fireEvent.change(screen.getByLabelText("저장 슬롯 이름"), { target: { value: "   " } });
@@ -120,25 +220,76 @@ describe("App UI integration (DET-01, SAVE-01, UX-01)", () => {
     fireEvent.change(importBox, { target: { value: "{bad" } });
     fireEvent.click(screen.getByRole("button", { name: "JSON 가져오기" }));
     expect(screen.getByRole("alert")).toHaveTextContent(/올바르지 않거나/);
+
+    const autosaved = await store.loadSlot(AUTOSAVE_SLOT_NAME);
+    if (autosaved !== undefined) {
+      const unsupportedEnvelope = { ...autosaved.envelope, schemaVersion: 999 };
+      fireEvent.change(importBox, { target: { value: JSON.stringify(unsupportedEnvelope) } });
+      fireEvent.click(screen.getByRole("button", { name: "JSON 가져오기" }));
+      expect(screen.getByRole("alert")).toHaveTextContent(/지원하지 않는 세이브 버전/);
+      expect(screen.getByText("slot-1")).toBeInTheDocument();
+    }
   });
 
-  it("surfaces storage write failure in error banner instead of crashing", async () => {
+  it("surfaces a named-save write failure and keeps the current session available", async () => {
+    const memory = new MemorySaveStore();
     const failingStore: SaveStore = {
-      listSlots: () => Promise.resolve([]),
-      loadSlot: () => Promise.resolve(undefined),
-      deleteSlot: () => Promise.resolve(),
-      saveSlot: () => Promise.reject(new Error("Quota exceeded"))
+      listSlots: () => memory.listSlots(),
+      loadSlot: (slotName) => memory.loadSlot(slotName),
+      deleteSlot: (slotName) => memory.deleteSlot(slotName),
+      saveSlot: (slotName, state, savedAtIso) =>
+        slotName === AUTOSAVE_SLOT_NAME
+          ? memory.saveSlot(slotName, state, savedAtIso)
+          : Promise.reject(new Error("Quota exceeded"))
     };
     render(<App saveStore={failingStore} />);
+    await startLifeFromTitle();
+    fireEvent.click(screen.getByRole("button", { name: "타이틀" }));
+    fireEvent.click(screen.getByRole("button", { name: "저장 관리" }));
     fireEvent.click(screen.getByRole("button", { name: "현재 상태 저장" }));
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent(/저장 중 오류/);
     });
+    fireEvent.click(screen.getByRole("button", { name: "현재 세션으로 돌아가기" }));
+    expect(screen.getByRole("heading", { name: "생애 기록" })).toBeInTheDocument();
   });
 
-  it("D2: filters milestone events cleanly in life log without mutating underlying state", () => {
+  it("does not activate or replace a life when the initial autosave fails", async () => {
+    const memory = new MemorySaveStore();
+    await memory.saveSlot(
+      AUTOSAVE_SLOT_NAME,
+      initialize("preserved-autosave", world),
+      "2026-11-28T00:00:00.000Z"
+    );
+    const previousAutosave = await memory.loadSlot(AUTOSAVE_SLOT_NAME);
+    const failingStore: SaveStore = {
+      listSlots: () => memory.listSlots(),
+      loadSlot: (slotName) => memory.loadSlot(slotName),
+      deleteSlot: (slotName) => memory.deleteSlot(slotName),
+      saveSlot: (slotName, state, savedAtIso) =>
+        slotName === AUTOSAVE_SLOT_NAME
+          ? Promise.reject(new Error("Quota exceeded"))
+          : memory.saveSlot(slotName, state, savedAtIso)
+    };
+    render(<App saveStore={failingStore} />);
+    const startButton = screen.getByRole("button", { name: "새 인생 시작" });
+    await waitFor(() => expect(startButton).toBeEnabled());
+    fireEvent.click(startButton);
+    fireEvent.click(await screen.findByRole("button", { name: "확정하고 시작" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/첫 자동 저장에 실패했습니다/);
+    });
+    expect(await memory.loadSlot(AUTOSAVE_SLOT_NAME)).toEqual(previousAutosave);
+    expect(screen.queryByRole("region", { name: "생애 기록" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "저장 관리" }));
+    expect(screen.getByRole("heading", { name: "저장 관리" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "자동 저장 이어하기" })).toBeInTheDocument();
+  });
+
+  it("D2: filters milestone events cleanly in life log without mutating underlying state", async () => {
     const store = new MemorySaveStore();
-    render(<App saveStore={store} />);
+    await renderFreshLife(store);
 
     fireEvent.click(screen.getByRole("button", { name: "12개월 진행" }));
     const selectEl = screen.getByLabelText("생활 방침");
@@ -511,7 +662,7 @@ describe("App UI integration (DET-01, SAVE-01, UX-01)", () => {
 
   it("G2 UI: collapses quiet routine streaks in compact view without mutating state and selects relationship targets", async () => {
     const store = new MemorySaveStore();
-    render(<App saveStore={store} />);
+    await renderFreshLife(store);
 
     // Advance and change policy repeatedly so both routine events and resolved encounters compact cleanly
     fireEvent.change(screen.getByLabelText("생활 방침"), { target: { value: "frugal" } });
@@ -567,6 +718,8 @@ describe("App UI integration (DET-01, SAVE-01, UX-01)", () => {
     const adultReady = state.phase.kind === "awaiting-choice" ? { ...state, phase: { kind: "advancing" as const } } : state;
     const adultJson = exportSaveJson(adultReady, "adult-g2", "2026-11-28T00:00:00.000Z");
 
+    fireEvent.click(screen.getByRole("button", { name: "타이틀" }));
+    fireEvent.click(screen.getByRole("button", { name: "저장 관리" }));
     fireEvent.change(screen.getByLabelText("JSON 가져오기"), { target: { value: adultJson } });
     fireEvent.click(screen.getByRole("button", { name: "JSON 가져오기" }));
     await waitFor(() => {
@@ -587,7 +740,7 @@ describe("App UI integration (DET-01, SAVE-01, UX-01)", () => {
 
   it("displays action costs, remaining hours, nurture mode selector, cooldowns, and surplus opportunity-cost feedback", async () => {
     const store = new MemorySaveStore();
-    render(<App saveStore={store} />);
+    await renderFreshLife(store);
     const world = loadDefaultWorld();
     let state = initialize("ui-h3-action-guidance", world);
     for (let i = 0; i < 260; i += 1) {
@@ -652,6 +805,8 @@ describe("App UI integration (DET-01, SAVE-01, UX-01)", () => {
     };
     const saveJson = exportSaveJson(seededState, "ui-h3-seed", "2026-11-28T00:00:00.000Z");
 
+    fireEvent.click(screen.getByRole("button", { name: "타이틀" }));
+    fireEvent.click(screen.getByRole("button", { name: "저장 관리" }));
     fireEvent.change(screen.getByLabelText("JSON 가져오기"), { target: { value: saveJson } });
     fireEvent.click(screen.getByRole("button", { name: "JSON 가져오기" }));
 

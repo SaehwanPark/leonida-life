@@ -9,3 +9,4 @@
 - [보호 전환 주거 라벨 현지화](2026-11-28-protection-housing-localization.md)
 - [생애 기록·선택을 유지하는 반응형 패널](2026-11-28-responsive-life-panels.md)
 - [Zod·Vitest 의존성 보안 권고 수정](2026-11-28-dependency-advisory-remediation.md)
+- [타이틀·이어하기·저장 관리 흐름](2026-11-28-title-save-management.md)

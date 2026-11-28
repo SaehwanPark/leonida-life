@@ -8,6 +8,7 @@ import { loadDefaultWorld } from "../content/worldLoader.js";
 import {
   asCents,
   asCharacterId,
+  asMonthIndex,
   asRegionId,
   deriveAgeMonths,
   deriveAgeYears
@@ -51,9 +52,18 @@ type AppProps = Readonly<{
 }>;
 
 type ViewTab = "log" | "character" | "household" | "finance" | "world";
+type AppView = "title" | "game" | "saves";
 
 function cx(...parts: readonly (string | false | undefined)[]): string {
   return parts.filter((part): part is string => typeof part === "string" && part.length > 0).join(" ");
+}
+
+function isObjectRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null;
+}
+
+function createRandomSeed(): string {
+  return `leonida-${String(Math.floor(Math.random() * 1_000_000))}`;
 }
 
 export function App({ saveStore }: AppProps) {
@@ -64,16 +74,26 @@ export function App({ saveStore }: AppProps) {
   }, [saveStore]);
 
   const { catalog } = controller.world;
-  const [seedInput, setSeedInput] = useState("leonida-001");
+  const [seedInput, setSeedInput] = useState("");
+  const [hasCustomSeedInput, setHasCustomSeedInput] = useState(false);
   const [gameState, setGameState] = useState<GameState>(() =>
     controller.startNewLife("leonida-001")
   );
+  const [view, setView] = useState<AppView>("title");
+  const [hasActiveSession, setHasActiveSession] = useState(false);
   const [activeTab, setActiveTab] = useState<ViewTab>("log");
   const [logFilter, setLogFilter] = useState<"all" | "compact" | "milestones">("all");
   const [selectedChoiceIdx, setSelectedChoiceIdx] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [showSaveRecovery, setShowSaveRecovery] = useState(false);
   const [slotNameInput, setSlotNameInput] = useState("slot-1");
   const [savedSlots, setSavedSlots] = useState<readonly SaveSlotRecord[]>([]);
+  const [saveListStatus, setSaveListStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [pendingNewLifeSeed, setPendingNewLifeSeed] = useState<string | null>(null);
+  const [isStartingNewLife, setIsStartingNewLife] = useState(false);
+  const [isLoadingSave, setIsLoadingSave] = useState(false);
+  const [pendingDeleteSlotName, setPendingDeleteSlotName] = useState<string | null>(null);
+  const [pendingOverwriteSlotName, setPendingOverwriteSlotName] = useState<string | null>(null);
   const [importText, setImportText] = useState("");
   const [exportedText, setExportedText] = useState("");
   const [showHelp, setShowHelp] = useState(false);
@@ -81,14 +101,26 @@ export function App({ saveStore }: AppProps) {
   const [selectedRelTargetId, setSelectedRelTargetId] = useState("auto");
   const [selectedNurtureMode, setSelectedNurtureMode] = useState<NurtureMode>("contact");
   const loadSeqRef = useRef(0);
+  const pendingAutosaveRef = useRef<Promise<SaveSlotRecord> | null>(null);
   const detailTabRef = useRef<HTMLButtonElement | null>(null);
+  const viewHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const newLifeStartButtonRef = useRef<HTMLButtonElement | null>(null);
+  const newLifeConfirmButtonRef = useRef<HTMLButtonElement | null>(null);
+  const previousViewRef = useRef(view);
+  const previousNewLifeConfirmationRef = useRef(false);
+
+  const autosaveSlot = savedSlots.find((s) => s.slotName === AUTOSAVE_SLOT_NAME);
+  const namedSlots = savedSlots.filter((s) => s.slotName !== AUTOSAVE_SLOT_NAME);
 
   const refreshSlots = useCallback(async () => {
     try {
       const slots = await controller.listSaves();
       setSavedSlots(slots);
+      setSaveListStatus("ready");
     } catch {
+      setSaveListStatus("error");
       setErrorMessage(formatText(catalog, "error.loadFailed"));
+      setShowSaveRecovery(true);
     }
   }, [catalog, controller]);
 
@@ -96,50 +128,144 @@ export function App({ saveStore }: AppProps) {
     void refreshSlots();
   }, [refreshSlots]);
 
+  useEffect(() => {
+    if (previousViewRef.current !== view) {
+      viewHeadingRef.current?.focus();
+      previousViewRef.current = view;
+    }
+  }, [view]);
+
+  useEffect(() => {
+    if (pendingNewLifeSeed !== null) {
+      newLifeConfirmButtonRef.current?.focus();
+    } else if (previousNewLifeConfirmationRef.current && view === "title") {
+      newLifeStartButtonRef.current?.focus();
+    }
+    previousNewLifeConfirmationRef.current = pendingNewLifeSeed !== null;
+  }, [pendingNewLifeSeed, view]);
+
   const dispatchCommand = useCallback(
     (command: Command) => {
       const result = controller.dispatch(gameState, command);
       if (result.kind === "rejected") {
         setErrorMessage(formatCommandError(catalog, result.reason));
+        setShowSaveRecovery(false);
         return;
       }
       const nextState = result.transition.state;
       setErrorMessage(null);
+      setShowSaveRecovery(false);
       setGameState(nextState);
       setSelectedChoiceIdx(0);
       // Autosave at stable decision boundaries & immediately after choices
-      void controller
-        .saveAutosave(nextState)
+      const pendingSave = controller.saveAutosave(nextState);
+      pendingAutosaveRef.current = pendingSave;
+      void pendingSave
         .then(() => refreshSlots())
         .catch(() => {
           setErrorMessage(formatText(catalog, "error.saveFailed"));
+          setShowSaveRecovery(true);
+        })
+        .finally(() => {
+          if (pendingAutosaveRef.current === pendingSave) {
+            pendingAutosaveRef.current = null;
+          }
         });
     },
     [catalog, controller, gameState, refreshSlots]
   );
 
-  const handleStartNewLife = useCallback(() => {
-    const trimmed = seedInput.trim();
+  const handleRequestNewLife = useCallback((candidateSeed?: string) => {
+    const requestedSeed = candidateSeed ?? (hasCustomSeedInput ? seedInput : createRandomSeed());
+    const trimmed = requestedSeed.trim();
+    if (saveListStatus !== "ready") {
+      setErrorMessage(
+        formatText(
+          catalog,
+          saveListStatus === "loading" ? "error.savesChecking" : "error.savesUnavailable"
+        )
+      );
+      setShowSaveRecovery(true);
+      return;
+    }
     if (trimmed.length === 0) {
       setErrorMessage(formatText(catalog, "error.invalidSeed"));
+      setShowSaveRecovery(false);
       return;
     }
     loadSeqRef.current += 1;
     setErrorMessage(null);
-    setGameState(controller.startNewLife(trimmed));
-    setSelectedChoiceIdx(0);
-    setActiveTab("log");
-  }, [catalog, controller, seedInput]);
+    setShowSaveRecovery(false);
+    setSeedInput(trimmed);
+    setPendingNewLifeSeed(trimmed);
+  }, [catalog, hasCustomSeedInput, saveListStatus, seedInput]);
 
   const handleRandomSeed = useCallback(() => {
-    const randomSeed = `leonida-${String(Math.floor(Math.random() * 1_000_000))}`;
-    loadSeqRef.current += 1;
+    const randomSeed = createRandomSeed();
+    setHasCustomSeedInput(false);
     setSeedInput(randomSeed);
+    handleRequestNewLife(randomSeed);
+  }, [handleRequestNewLife]);
+
+  const handleReplay = () => {
+    const randomSeed = createRandomSeed();
+    setHasCustomSeedInput(false);
+    setSeedInput(randomSeed);
+    handleReturnToTitle();
+    handleRequestNewLife(randomSeed);
+  };
+
+  const handleConfirmNewLife = async () => {
+    if (pendingNewLifeSeed === null || isStartingNewLife) {
+      return;
+    }
+    const requestSequence = ++loadSeqRef.current;
+    const nextState = controller.startNewLife(pendingNewLifeSeed);
+    setIsStartingNewLife(true);
     setErrorMessage(null);
-    setGameState(controller.startNewLife(randomSeed));
-    setSelectedChoiceIdx(0);
-    setActiveTab("log");
-  }, [controller]);
+    setShowSaveRecovery(false);
+    try {
+      // Persist the new initial state before it replaces the session or autosave target.
+      await controller.saveAutosave(nextState);
+      if (requestSequence !== loadSeqRef.current) {
+        return;
+      }
+      setGameState(nextState);
+      setHasActiveSession(true);
+      setSelectedChoiceIdx(0);
+      setActiveTab("log");
+      setPendingNewLifeSeed(null);
+      setView("game");
+      await refreshSlots();
+    } catch {
+      if (requestSequence === loadSeqRef.current) {
+        setErrorMessage(formatText(catalog, "error.newLifeSaveFailed"));
+        setShowSaveRecovery(true);
+      }
+    } finally {
+      if (requestSequence === loadSeqRef.current) {
+        setIsStartingNewLife(false);
+      }
+    }
+  };
+
+  const handleReturnToTitle = () => {
+    loadSeqRef.current += 1;
+    setErrorMessage(null);
+    setShowSaveRecovery(false);
+    setPendingNewLifeSeed(null);
+    setView("title");
+  };
+
+  const handleOpenSaveManagement = () => {
+    setPendingNewLifeSeed(null);
+    setView("saves");
+  };
+
+  const handleReturnToSession = () => {
+    setPendingNewLifeSeed(null);
+    setView("game");
+  };
 
   const activeEncounter =
     gameState.phase.kind === "awaiting-choice" ? gameState.phase.encounter : null;
@@ -305,23 +431,84 @@ export function App({ saveStore }: AppProps) {
     selectedNurtureMode
   ]);
 
+  const saveNamedSlot = async (slotName: string) => {
+    try {
+      await controller.saveToSlot(slotName, gameState);
+      setErrorMessage(null);
+      setShowSaveRecovery(false);
+      setPendingOverwriteSlotName(null);
+      await refreshSlots();
+    } catch {
+      setErrorMessage(formatText(catalog, "error.saveFailed"));
+      setShowSaveRecovery(true);
+    }
+  };
+
   const handleSaveSlot = async () => {
     const slotName = slotNameInput.trim();
     if (slotName.length === 0 || slotName === AUTOSAVE_SLOT_NAME) {
       setErrorMessage(formatText(catalog, "error.emptySlotName"));
+      setShowSaveRecovery(false);
       return;
     }
-    try {
-      await controller.saveToSlot(slotName, gameState);
+    if (!hasActiveSession) {
+      setErrorMessage(formatText(catalog, "error.noActiveSessionToSave"));
+      setShowSaveRecovery(false);
+      return;
+    }
+    if (namedSlots.some((slot) => slot.slotName === slotName)) {
       setErrorMessage(null);
-      await refreshSlots();
-    } catch {
-      setErrorMessage(formatText(catalog, "error.saveFailed"));
+      setPendingOverwriteSlotName(slotName);
+      return;
+    }
+    await saveNamedSlot(slotName);
+  };
+
+  const handleConfirmOverwrite = async () => {
+    if (pendingOverwriteSlotName !== null) {
+      await saveNamedSlot(pendingOverwriteSlotName);
     }
   };
 
-  const applyImportedSaveResult = (res: Awaited<ReturnType<SessionController["loadFromSlot"]>>) => {
+  const activateRestoredState = async (
+    state: GameState,
+    requestSequence: number,
+    persistAsAutosave: boolean
+  ) => {
+    try {
+      if (persistAsAutosave) {
+        // A selected save becomes the next continue target only after its write succeeds.
+        await controller.saveAutosave(state);
+      }
+      if (requestSequence !== loadSeqRef.current) {
+        return;
+      }
+      setErrorMessage(null);
+      setShowSaveRecovery(false);
+      setGameState(state);
+      setHasActiveSession(true);
+      setSelectedChoiceIdx(0);
+      setPendingNewLifeSeed(null);
+      setView("game");
+      if (persistAsAutosave) {
+        await refreshSlots();
+      }
+    } catch {
+      if (requestSequence === loadSeqRef.current) {
+        setErrorMessage(formatText(catalog, "error.activateSaveFailed"));
+        setShowSaveRecovery(true);
+      }
+    }
+  };
+
+  const applyImportedSaveResult = async (
+    res: Awaited<ReturnType<SessionController["loadFromSlot"]>>,
+    requestSequence: number,
+    persistAsAutosave: boolean
+  ) => {
     if (res === undefined) {
+      setErrorMessage(formatText(catalog, "error.saveNotFound"));
+      setShowSaveRecovery(true);
       return;
     }
     if (res.kind === "error") {
@@ -337,61 +524,101 @@ export function App({ saveStore }: AppProps) {
               : "error.invalidSaveFile"
         )
       );
+      setShowSaveRecovery(true);
       return;
     }
-    setErrorMessage(null);
-    setGameState(res.state);
-    setSelectedChoiceIdx(0);
+    await activateRestoredState(res.state, requestSequence, persistAsAutosave);
   };
 
   const handleLoadSlot = async (slotName: string) => {
     const reqSeq = ++loadSeqRef.current;
+    setIsLoadingSave(true);
     try {
       const res = await controller.loadFromSlot(slotName);
       if (reqSeq !== loadSeqRef.current) {
         return;
       }
-      applyImportedSaveResult(res);
+      await applyImportedSaveResult(res, reqSeq, true);
     } catch {
       setErrorMessage(formatText(catalog, "error.loadFailed"));
+      setShowSaveRecovery(true);
+    } finally {
+      setIsLoadingSave(false);
     }
   };
 
   const handleResumeAutosave = async () => {
     const reqSeq = ++loadSeqRef.current;
+    setIsLoadingSave(true);
     try {
+      const pendingSave = pendingAutosaveRef.current;
+      if (pendingSave !== null) {
+        try {
+          await pendingSave;
+        } catch {
+          setErrorMessage(formatText(catalog, "error.saveFailed"));
+          setShowSaveRecovery(true);
+          return;
+        }
+      }
       const res = await controller.loadAutosave();
       if (reqSeq !== loadSeqRef.current) {
         return;
       }
-      applyImportedSaveResult(res);
+      await applyImportedSaveResult(res, reqSeq, false);
     } catch {
       setErrorMessage(formatText(catalog, "error.loadFailed"));
+      setShowSaveRecovery(true);
+    } finally {
+      setIsLoadingSave(false);
     }
   };
 
   const handleDeleteSlot = async (slotName: string) => {
     try {
       await controller.deleteSlot(slotName);
+      setPendingDeleteSlotName(null);
       await refreshSlots();
     } catch {
       setErrorMessage(formatText(catalog, "error.saveFailed"));
+      setShowSaveRecovery(true);
     }
   };
 
-  const handleExport = () => {
+  const handleRequestDeleteSlot = (slotName: string) => {
+    setPendingDeleteSlotName(slotName);
+    setPendingOverwriteSlotName(null);
+  };
+
+  const handleExportCurrent = () => {
     const slotName = slotNameInput.trim() || "slot-1";
     setExportedText(controller.exportJson(gameState, slotName));
   };
 
-  const handleImport = () => {
-    loadSeqRef.current += 1;
-    const res = controller.importJson(importText);
-    applyImportedSaveResult(res);
+  const handleExportSavedSlot = (slot: SaveSlotRecord) => {
+    const record: unknown = slot;
+    const envelope = isObjectRecord(record) ? record["envelope"] : undefined;
+    if (!isObjectRecord(envelope)) {
+      setErrorMessage(formatText(catalog, "error.invalidSaveFile"));
+      setShowSaveRecovery(true);
+      return;
+    }
+    const json = JSON.stringify(envelope, null, 2);
+    setExportedText(json);
+    const slotName = isObjectRecord(record) ? record["slotName"] : undefined;
+    setSlotNameInput(typeof slotName === "string" && slotName !== AUTOSAVE_SLOT_NAME ? slotName : "slot-1");
   };
 
-  const autosaveSlot = savedSlots.find((s) => s.slotName === AUTOSAVE_SLOT_NAME);
-  const namedSlots = savedSlots.filter((s) => s.slotName !== AUTOSAVE_SLOT_NAME);
+  const handleImport = async () => {
+    const reqSeq = ++loadSeqRef.current;
+    const res = controller.importJson(importText);
+    setIsLoadingSave(true);
+    try {
+      await applyImportedSaveResult(res, reqSeq, true);
+    } finally {
+      setIsLoadingSave(false);
+    }
+  };
 
   const currentRegionDef =
     player !== undefined ? controller.world.regionsById.get(player.regionId) : undefined;
@@ -400,13 +627,384 @@ export function App({ saveStore }: AppProps) {
   const availableRoutes =
     player !== undefined ? (controller.world.routesFromRegion.get(player.regionId) ?? []) : [];
 
+  const slotSummary = (slot: SaveSlotRecord) => {
+    const record: unknown = slot;
+    const envelope = isObjectRecord(record) ? record["envelope"] : undefined;
+    const state = isObjectRecord(envelope) ? envelope["state"] : undefined;
+    const savedMonth = isObjectRecord(state) ? state["currentMonth"] : undefined;
+    const dateLabel =
+      typeof savedMonth === "number" && Number.isInteger(savedMonth) && savedMonth >= 0
+        ? formatCalendarMonth(asMonthIndex(savedMonth))
+        : formatText(catalog, "ui.unknownSavedDate");
+    const playerName = isObjectRecord(record) && typeof record["playerName"] === "string"
+      ? record["playerName"]
+      : formatText(catalog, "ui.unknownSavedName");
+    const age = isObjectRecord(record) && typeof record["ageYears"] === "number"
+      ? `${String(record["ageYears"])}세`
+      : "나이 확인 불가";
+    const ended = isObjectRecord(record) && record["ended"] === true;
+    return `${playerName} · ${age} · ${dateLabel}${ended ? " · 생애 종료" : ""}`;
+  };
+
+  const errorBanner =
+    errorMessage === null ? null : (
+      <div role="alert" className={cx(styles.errorBanner, styles.menuAlert)}>
+        <span>{errorMessage}</span>
+      </div>
+    );
+
+  if (view === "title") {
+    return (
+      <main className={styles.menuShell}>
+        <header className={styles.menuHeader}>
+          <h1 ref={viewHeadingRef} tabIndex={-1} className={styles.title}>
+            {formatText(catalog, "app.title")}
+          </h1>
+          <p className={styles.subtitle}>{formatText(catalog, "app.subtitle")}</p>
+        </header>
+
+        {errorBanner}
+
+        <div className={styles.menuActionGrid}>
+          <section className={cx(styles.card, styles.menuCard)} aria-label={formatText(catalog, "ui.newLife")}>
+            <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.newLife")}</h2>
+            <p className={styles.hint}>{formatText(catalog, "ui.titleStartDescription")}</p>
+            <form
+              className={styles.menuForm}
+              onSubmit={(event) => {
+                event.preventDefault();
+                handleRequestNewLife();
+              }}
+            >
+              <button
+                type="submit"
+                ref={newLifeStartButtonRef}
+                className={cx(styles.button, styles.buttonPrimary)}
+              disabled={
+                saveListStatus !== "ready" ||
+                isStartingNewLife ||
+                isLoadingSave ||
+                pendingNewLifeSeed !== null
+              }
+              >
+                {formatText(catalog, "ui.startNewLife")}
+              </button>
+              <details className={styles.seedDetails}>
+                <summary>{formatText(catalog, "ui.seedOptions")}</summary>
+                <div className={styles.formRow}>
+                  <label htmlFor="seed-input">{formatText(catalog, "ui.seedLabel")}</label>
+                  <input
+                    id="seed-input"
+                    className={styles.input}
+                    value={seedInput}
+                    placeholder={formatText(catalog, "ui.seedPlaceholder")}
+                    disabled={pendingNewLifeSeed !== null || isStartingNewLife || isLoadingSave}
+                    onChange={(event) => {
+                      setSeedInput(event.target.value);
+                      setHasCustomSeedInput(true);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className={styles.button}
+                    disabled={pendingNewLifeSeed !== null || isStartingNewLife || isLoadingSave}
+                    onClick={handleRandomSeed}
+                  >
+                    {formatText(catalog, "ui.randomSeed")}
+                  </button>
+                </div>
+              </details>
+            </form>
+
+            {pendingNewLifeSeed !== null && (
+              <div className={styles.confirmPanel} role="region" aria-label={formatText(catalog, "ui.confirmNewLifeTitle")}>
+                <h3 className={styles.sectionTitle}>{formatText(catalog, "ui.confirmNewLifeTitle")}</h3>
+                <p className={styles.hint}>
+                  {hasActiveSession || autosaveSlot !== undefined
+                    ? formatText(catalog, "ui.confirmReplaceAutosave")
+                    : formatText(catalog, "ui.confirmFirstLife")}
+                </p>
+                <p className={styles.hint}>{`${formatText(catalog, "ui.seedLabel")}: ${pendingNewLifeSeed}`}</p>
+                <div className={styles.buttonRow}>
+                  <button
+                    type="button"
+                    ref={newLifeConfirmButtonRef}
+                    className={cx(styles.button, styles.buttonPrimary)}
+                    disabled={isStartingNewLife || isLoadingSave}
+                    onClick={() => void handleConfirmNewLife()}
+                  >
+                    {formatText(catalog, isStartingNewLife ? "ui.savingInitialLife" : "ui.confirmNewLife")}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.button}
+                    disabled={isStartingNewLife || isLoadingSave}
+                    onClick={() => { setPendingNewLifeSeed(null); }}
+                  >
+                    {formatText(catalog, "ui.cancelNewLife")}
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className={cx(styles.card, styles.menuCard)} aria-label={formatText(catalog, "ui.continueLife")}>
+            <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.continueLife")}</h2>
+            {hasActiveSession && (
+              <div className={styles.menuSaveItem}>
+                <span>{formatText(catalog, "ui.currentSessionKept")}</span>
+                <button
+                  type="button"
+                  className={cx(styles.button, styles.buttonPrimary)}
+                  disabled={isStartingNewLife || isLoadingSave}
+                  onClick={handleReturnToSession}
+                >
+                  {formatText(catalog, "ui.returnCurrentSession")}
+                </button>
+              </div>
+            )}
+            {saveListStatus === "loading" && (
+              <p className={styles.hint}>{formatText(catalog, "ui.checkingSavedLives")}</p>
+            )}
+            {isLoadingSave && <p className={styles.hint} role="status">{formatText(catalog, "ui.loadingSelectedSave")}</p>}
+            {saveListStatus === "error" && (
+              <div className={styles.menuSaveItem}>
+                <p className={styles.hint}>{formatText(catalog, "ui.savedLivesUnavailable")}</p>
+                <button type="button" className={styles.button} disabled={isLoadingSave} onClick={() => void refreshSlots()}>
+                  {formatText(catalog, "ui.retrySavedLives")}
+                </button>
+              </div>
+            )}
+            {saveListStatus === "ready" && autosaveSlot !== undefined && (
+              <div className={styles.menuSaveItem}>
+                <span>{slotSummary(autosaveSlot)}</span>
+                <button
+                  type="button"
+                  className={cx(styles.button, styles.buttonPrimary)}
+                  disabled={isStartingNewLife || isLoadingSave}
+                  onClick={() => void handleResumeAutosave()}
+                >
+                  {formatText(catalog, "ui.resumeAutosave")}
+                </button>
+              </div>
+            )}
+            {saveListStatus === "ready" && autosaveSlot === undefined && !hasActiveSession && (
+              <p className={styles.hint}>{formatText(catalog, "ui.noAutosaveToContinue")}</p>
+            )}
+            <button
+              type="button"
+              className={styles.button}
+              disabled={isStartingNewLife || isLoadingSave}
+              onClick={handleOpenSaveManagement}
+            >
+              {formatText(catalog, "ui.openSaveManagement")}
+            </button>
+          </section>
+        </div>
+      </main>
+    );
+  }
+
+  if (view === "saves") {
+    return (
+      <main className={styles.menuShell}>
+        <header className={styles.menuHeader}>
+          <div className={styles.titleRow}>
+            <h1 ref={viewHeadingRef} tabIndex={-1} className={styles.title}>
+              {formatText(catalog, "ui.saveManagementTitle")}
+            </h1>
+            <div className={styles.formRow}>
+              {hasActiveSession && (
+                <button type="button" className={styles.button} disabled={isLoadingSave} onClick={handleReturnToSession}>
+                  {formatText(catalog, "ui.returnCurrentSession")}
+                </button>
+              )}
+              <button type="button" className={styles.button} disabled={isLoadingSave} onClick={() => { setView("title"); }}>
+                {formatText(catalog, "ui.backToTitle")}
+              </button>
+            </div>
+          </div>
+          <p className={styles.subtitle}>{formatText(catalog, "ui.saveManagementDescription")}</p>
+        </header>
+
+        {errorBanner}
+
+        {saveListStatus === "error" && (
+          <div className={cx(styles.card, styles.menuCard)}>
+            <p className={styles.hint}>{formatText(catalog, "ui.savedLivesUnavailable")}</p>
+            <button type="button" className={styles.button} disabled={isLoadingSave} onClick={() => void refreshSlots()}>
+              {formatText(catalog, "ui.retrySavedLives")}
+            </button>
+          </div>
+        )}
+
+        {hasActiveSession && (
+          <section className={cx(styles.card, styles.menuCard)} aria-label={formatText(catalog, "ui.currentSessionSave")}>
+            <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.currentSessionSave")}</h2>
+            <div className={styles.formRow}>
+              <label htmlFor="slot-input">{formatText(catalog, "ui.slotNameLabel")}</label>
+              <input
+                id="slot-input"
+                className={styles.input}
+                value={slotNameInput}
+                onChange={(event) => { setSlotNameInput(event.target.value); }}
+              />
+              <button
+                type="button"
+                className={styles.button}
+                disabled={saveListStatus !== "ready" || isLoadingSave}
+                onClick={() => void handleSaveSlot()}
+              >
+                {formatText(catalog, "ui.saveButton")}
+              </button>
+              <button type="button" className={styles.button} onClick={handleExportCurrent}>
+                {formatText(catalog, "ui.exportButton")}
+              </button>
+            </div>
+            {pendingOverwriteSlotName !== null && (
+              <div className={styles.confirmPanel} role="group" aria-label={formatText(catalog, "ui.confirmOverwriteTitle")}>
+                <p className={styles.hint}>{formatText(catalog, "ui.confirmOverwriteBody", { slotName: pendingOverwriteSlotName })}</p>
+                <div className={styles.buttonRow}>
+                  <button
+                    type="button"
+                    className={cx(styles.button, styles.buttonPrimary)}
+                    disabled={isLoadingSave}
+                    onClick={() => void handleConfirmOverwrite()}
+                  >
+                    {formatText(catalog, "ui.confirmOverwrite")}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.button}
+                    disabled={isLoadingSave}
+                    onClick={() => { setPendingOverwriteSlotName(null); }}
+                  >
+                    {formatText(catalog, "ui.cancelOverwrite")}
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        <section className={cx(styles.card, styles.menuCard)} aria-label={formatText(catalog, "ui.savedLivesTitle")}>
+          <div className={styles.titleRow}>
+            <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.savedLivesTitle")}</h2>
+            {saveListStatus === "loading" && <span className={styles.hint}>{formatText(catalog, "ui.loadingSavedLives")}</span>}
+            {isLoadingSave && <span className={styles.hint} role="status">{formatText(catalog, "ui.loadingSelectedSave")}</span>}
+          </div>
+
+          {autosaveSlot !== undefined && (
+            <div className={styles.slotManageItem}>
+              <div>
+                <strong>{formatText(catalog, "ui.autosaveTitle")}</strong>
+                <p className={styles.hint}>{slotSummary(autosaveSlot)}</p>
+              </div>
+              <div className={styles.formRow}>
+                <button type="button" className={styles.button} disabled={isLoadingSave} onClick={() => void handleResumeAutosave()}>
+                  {formatText(catalog, "ui.resumeAutosave")}
+                </button>
+                <button type="button" className={styles.button} disabled={isLoadingSave} onClick={() => { handleExportSavedSlot(autosaveSlot); }}>
+                  {formatText(catalog, "ui.exportButton")}
+                </button>
+                <button type="button" className={cx(styles.button, styles.buttonDanger)} disabled={isLoadingSave} onClick={() => { handleRequestDeleteSlot(AUTOSAVE_SLOT_NAME); }}>
+                  {formatText(catalog, "ui.deleteButton")}
+                </button>
+              </div>
+              {pendingDeleteSlotName === AUTOSAVE_SLOT_NAME && (
+                <div className={styles.confirmPanel} role="group" aria-label={formatText(catalog, "ui.confirmDeleteTitle")}>
+                  <p className={styles.hint}>{formatText(catalog, "ui.confirmDeleteBody", { slotName: formatText(catalog, "ui.autosaveTitle") })}</p>
+                  <div className={styles.buttonRow}>
+                    <button type="button" className={cx(styles.button, styles.buttonDanger)} disabled={isLoadingSave} onClick={() => void handleDeleteSlot(AUTOSAVE_SLOT_NAME)}>
+                      {formatText(catalog, "ui.confirmDelete")}
+                    </button>
+                    <button type="button" className={styles.button} disabled={isLoadingSave} onClick={() => { setPendingDeleteSlotName(null); }}>
+                      {formatText(catalog, "ui.cancelDelete")}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {namedSlots.length === 0 ? (
+            <p className={styles.hint}>{formatText(catalog, "ui.noSavedSlots")}</p>
+          ) : (
+            <ul className={styles.slotList}>
+              {namedSlots.map((slot) => (
+                <li key={slot.slotName} className={styles.slotManageItem}>
+                  <div>
+                    <strong>{slot.slotName}</strong>
+                    <p className={styles.hint}>{slotSummary(slot)}</p>
+                  </div>
+                  <div className={styles.formRow}>
+                    <button type="button" className={styles.button} disabled={isLoadingSave} onClick={() => void handleLoadSlot(slot.slotName)}>
+                      {formatText(catalog, "ui.loadButton")}
+                    </button>
+                    <button type="button" className={styles.button} disabled={isLoadingSave} onClick={() => { handleExportSavedSlot(slot); }}>
+                      {formatText(catalog, "ui.exportButton")}
+                    </button>
+                    <button type="button" className={cx(styles.button, styles.buttonDanger)} disabled={isLoadingSave} onClick={() => { handleRequestDeleteSlot(slot.slotName); }}>
+                      {formatText(catalog, "ui.deleteButton")}
+                    </button>
+                  </div>
+                  {pendingDeleteSlotName === slot.slotName && (
+                    <div className={styles.confirmPanel} role="group" aria-label={formatText(catalog, "ui.confirmDeleteTitle")}>
+                      <p className={styles.hint}>{formatText(catalog, "ui.confirmDeleteBody", { slotName: slot.slotName })}</p>
+                      <div className={styles.buttonRow}>
+                        <button type="button" className={cx(styles.button, styles.buttonDanger)} disabled={isLoadingSave} onClick={() => void handleDeleteSlot(slot.slotName)}>
+                          {formatText(catalog, "ui.confirmDelete")}
+                        </button>
+                        <button type="button" className={styles.button} disabled={isLoadingSave} onClick={() => { setPendingDeleteSlotName(null); }}>
+                          {formatText(catalog, "ui.cancelDelete")}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {exportedText.length > 0 && (
+          <section className={cx(styles.card, styles.menuCard)} aria-label={formatText(catalog, "ui.exportButton")}>
+            <label htmlFor="export-text">{formatText(catalog, "ui.exportButton")}</label>
+            <textarea id="export-text" className={styles.textarea} readOnly value={exportedText} />
+          </section>
+        )}
+
+        <section className={cx(styles.card, styles.menuCard)} aria-label={formatText(catalog, "ui.restoreFromBackup")}>
+          <label htmlFor="import-text">{formatText(catalog, "ui.importButton")}</label>
+          <textarea
+            id="import-text"
+            className={styles.textarea}
+            placeholder={formatText(catalog, "ui.importPlaceholder")}
+            value={importText}
+            onChange={(event) => { setImportText(event.target.value); }}
+          />
+          <div className={styles.buttonRow}>
+            <button type="button" className={styles.button} disabled={isLoadingSave} onClick={() => void handleImport()}>
+              {formatText(catalog, "ui.importButton")}
+            </button>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
   return (
     <main className={styles.shell}>
       <header className={styles.header}>
         <div className={styles.titleRow}>
-          <h1 className={styles.title}>{formatText(catalog, "app.title")}</h1>
+          <h1 ref={viewHeadingRef} tabIndex={-1} className={styles.title}>
+            {formatText(catalog, "app.title")}
+          </h1>
           <div className={styles.formRow}>
             <span>{formatCalendarMonth(gameState.currentMonth)}</span>
+            <button type="button" className={styles.button} onClick={handleReturnToTitle}>
+              {formatText(catalog, "ui.backToTitle")}
+            </button>
             <button
               type="button"
               className={styles.button}
@@ -496,7 +1094,12 @@ export function App({ saveStore }: AppProps) {
 
       {errorMessage !== null && (
         <div role="alert" className={cx(styles.errorBanner, styles.layoutAlert)}>
-          {errorMessage}
+          <span>{errorMessage}</span>
+          {showSaveRecovery && (
+            <button type="button" className={styles.button} onClick={() => { setView("saves"); }}>
+              {formatText(catalog, "ui.openSaveManagement")}
+            </button>
+          )}
         </div>
       )}
 
@@ -1392,7 +1995,7 @@ export function App({ saveStore }: AppProps) {
               <button
                 type="button"
                 className={cx(styles.button, styles.buttonPrimary)}
-                onClick={handleRandomSeed}
+                onClick={handleReplay}
               >
                 {formatText(catalog, "ui.replayButton")}
               </button>
@@ -1401,136 +2004,6 @@ export function App({ saveStore }: AppProps) {
         )}
       </section>
 
-      <section
-        className={cx(styles.card, styles.newLifePanel)}
-        aria-label={formatText(catalog, "ui.newLife")}
-      >
-        <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.newLife")}</h2>
-        <div className={styles.formRow}>
-          <label htmlFor="seed-input">{formatText(catalog, "ui.seedLabel")}</label>
-          <input
-            id="seed-input"
-            className={styles.input}
-            value={seedInput}
-            onChange={(e) => {
-              setSeedInput(e.target.value);
-            }}
-          />
-          <button type="button" className={styles.button} onClick={handleStartNewLife}>
-            {formatText(catalog, "ui.startGame")}
-          </button>
-          <button type="button" className={styles.button} onClick={handleRandomSeed}>
-            {formatText(catalog, "ui.randomSeed")}
-          </button>
-        </div>
-      </section>
-
-      <section
-        className={cx(styles.card, styles.savePanel)}
-        aria-label={formatText(catalog, "ui.saveSectionTitle")}
-      >
-        <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.saveSectionTitle")}</h2>
-        <div className={styles.formRow}>
-          <label htmlFor="slot-input">{formatText(catalog, "ui.slotNameLabel")}</label>
-          <input
-            id="slot-input"
-            className={styles.input}
-            value={slotNameInput}
-            onChange={(e) => {
-              setSlotNameInput(e.target.value);
-            }}
-          />
-          <button
-            type="button"
-            className={styles.button}
-            onClick={() => {
-              void handleSaveSlot();
-            }}
-          >
-            {formatText(catalog, "ui.saveButton")}
-          </button>
-          <button type="button" className={styles.button} onClick={handleExport}>
-            {formatText(catalog, "ui.exportButton")}
-          </button>
-        </div>
-
-        {autosaveSlot !== undefined && (
-          <div className={styles.slotItem}>
-            <span>
-              {`${formatText(catalog, "ui.autosaveTitle")} — ${autosaveSlot.playerName} (${String(
-                autosaveSlot.ageYears
-              )}세, 시드: ${autosaveSlot.seed})`}
-            </span>
-            <button
-              type="button"
-              className={styles.button}
-              onClick={() => {
-                void handleResumeAutosave();
-              }}
-            >
-              {formatText(catalog, "ui.resumeAutosave")}
-            </button>
-          </div>
-        )}
-
-        {namedSlots.length === 0 ? (
-          <p className={styles.hint}>{formatText(catalog, "ui.noSavedSlots")}</p>
-        ) : (
-          <ul className={styles.slotList}>
-            {namedSlots.map((slot) => (
-              <li key={slot.slotName} className={styles.slotItem}>
-                <span>
-                  {`${slot.slotName} — ${slot.playerName} (${String(slot.ageYears)}세, 시드: ${slot.seed})`}
-                </span>
-                <span className={styles.formRow}>
-                  <button
-                    type="button"
-                    className={styles.button}
-                    onClick={() => {
-                      void handleLoadSlot(slot.slotName);
-                    }}
-                  >
-                    {formatText(catalog, "ui.loadButton")}
-                  </button>
-                  <button
-                    type="button"
-                    className={cx(styles.button, styles.buttonDanger)}
-                    onClick={() => {
-                      void handleDeleteSlot(slot.slotName);
-                    }}
-                  >
-                    {formatText(catalog, "ui.deleteButton")}
-                  </button>
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {exportedText.length > 0 && (
-          <textarea
-            aria-label={formatText(catalog, "ui.exportButton")}
-            className={styles.textarea}
-            readOnly
-            value={exportedText}
-          />
-        )}
-
-        <textarea
-          aria-label={formatText(catalog, "ui.importButton")}
-          className={styles.textarea}
-          placeholder="내보낸 JSON 세이브를 여기에 붙여넣으세요"
-          value={importText}
-          onChange={(e) => {
-            setImportText(e.target.value);
-          }}
-        />
-        <div className={styles.buttonRow}>
-          <button type="button" className={styles.button} onClick={handleImport}>
-            {formatText(catalog, "ui.importButton")}
-          </button>
-        </div>
-      </section>
     </main>
   );
 }

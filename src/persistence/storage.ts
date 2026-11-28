@@ -29,14 +29,33 @@ function buildRecord(
   };
 }
 
+function sortSavedSlots(slots: readonly unknown[]): SaveSlotRecord[] {
+  return slots.filter(isSaveSlotRecord).sort((a, b) => {
+    return savedAtForSort(b).localeCompare(savedAtForSort(a));
+  });
+}
+
+function isSaveSlotRecord(value: unknown): value is SaveSlotRecord {
+  return isObjectRecord(value) && typeof value["slotName"] === "string";
+}
+
+function savedAtForSort(value: unknown): string {
+  if (!isObjectRecord(value)) {
+    return "";
+  }
+  const savedAt = value["savedAtIso"];
+  return typeof savedAt === "string" ? savedAt : "";
+}
+
+function isObjectRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null;
+}
+
 export class MemorySaveStore implements SaveStore {
   private readonly slots = new Map<string, SaveSlotRecord>();
 
   listSlots(): Promise<readonly SaveSlotRecord[]> {
-    const items = [...this.slots.values()].sort((a, b) =>
-      b.savedAtIso.localeCompare(a.savedAtIso)
-    );
-    return Promise.resolve(items);
+    return Promise.resolve(sortSavedSlots([...this.slots.values()]));
   }
 
   saveSlot(
@@ -89,9 +108,7 @@ export class IndexedDbSaveStore implements SaveStore {
       const store = tx.objectStore(STORE_NAME);
       const req = store.getAll();
       req.onsuccess = () => {
-        const items = (req.result as SaveSlotRecord[]).sort((a, b) =>
-          b.savedAtIso.localeCompare(a.savedAtIso)
-        );
+        const items = Array.isArray(req.result) ? sortSavedSlots(req.result) : [];
         db.close();
         resolve(items);
       };

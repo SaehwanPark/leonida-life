@@ -531,11 +531,19 @@ export function App({ saveStore }: AppProps) {
                     const targetChar = gameState.characters[rel.toId];
                     const targetName = targetChar?.name ?? rel.toId;
                     const kindLabel = formatText(catalog, `relationship.${rel.kind}`);
-                    const deceasedNote = targetChar?.survival.kind === "deceased" ? "·사망" : "";
+                    const isRemoteUnobserved =
+                      targetChar !== undefined &&
+                      (targetChar.resolution === "dormant" ||
+                        (targetChar.regionId !== player.regionId &&
+                          targetChar.householdId !== player.householdId));
+                    const deceasedNote =
+                      !isRemoteUnobserved && targetChar?.survival.kind === "deceased"
+                        ? "·사망"
+                        : "";
                     const statusNote =
                       targetChar === undefined
                         ? formatText(catalog, "ui.unknownFact")
-                        : targetChar.resolution === "dormant"
+                        : isRemoteUnobserved
                           ? formatText(catalog, "ui.unknownRemoteFact")
                           : `유대 ${String(Math.round(rel.closeness * 100))}% · 신뢰 ${String(
                               Math.round(rel.trust * 100)

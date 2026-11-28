@@ -13,7 +13,12 @@ import {
   selectEligibleOccupations,
   stepCharacterHealth
 } from "./economy.js";
-import { annualToMonthlyProbability, sampleBernoulli, type Pcg32State } from "./prng.js";
+import {
+  annualToMonthlyProbability,
+  deriveScopedRng,
+  sampleBernoulli,
+  type Pcg32State
+} from "./prng.js";
 
 const NPC_RETIREMENT_AGE_YEARS = 65;
 
@@ -162,7 +167,8 @@ export function stepNpcSingleMonth(
   sharedShockCostDeltaCents: number = 0,
   settleIndependentFinances: boolean = true,
   regionDemandIndex: number = 1.0,
-  allowEmploymentSearch: boolean = settleIndependentFinances
+  allowEmploymentSearch: boolean = settleIndependentFinances,
+  scopedSeed?: string
 ): NpcMonthlyStepResult {
   if (npc.survival.kind === "deceased") {
     return {
@@ -184,13 +190,19 @@ export function stepNpcSingleMonth(
   const nextEducation = deriveEducationStageForAge(npc.educationStage, ageMonths);
   let retiredThisMonth = false;
 
+  const healthRng =
+    scopedSeed !== undefined && updatedNpc.health.condition === "healthy"
+      ? deriveScopedRng(scopedSeed, `npc:${npc.id}:health`, monthIdx)
+      : nextRng;
   const healthStep = stepCharacterHealth(
     updatedNpc.health,
     ageYears,
     (updatedNpc.arrearsCents as number) > 0,
-    nextRng
+    healthRng
   );
-  nextRng = healthStep.nextRng;
+  if (scopedSeed === undefined) {
+    nextRng = healthStep.nextRng;
+  }
   updatedNpc = {
     ...updatedNpc,
     health: healthStep.health
@@ -215,8 +227,14 @@ export function stepNpcSingleMonth(
     allowEmploymentSearch
   ) {
     const hireProb = clampUnit(0.06 * Math.max(0.5, regionDemandIndex) * updatedNpc.health.functionalCapacity);
-    const jobRoll = sampleBernoulli(nextRng, hireProb);
-    nextRng = jobRoll.next;
+    const empRng =
+      scopedSeed !== undefined
+        ? deriveScopedRng(scopedSeed, `npc:${npc.id}:employment`, monthIdx)
+        : nextRng;
+    const jobRoll = sampleBernoulli(empRng, hireProb);
+    if (scopedSeed === undefined) {
+      nextRng = jobRoll.next;
+    }
     if (jobRoll.value) {
       const regionOccs = world.pack.occupations.filter((o) => {
         if (o.employerOrgId === undefined) {
@@ -316,8 +334,14 @@ export function stepNpcSingleMonth(
   if (band !== undefined) {
     const baseMonthlyProb = annualToMonthlyProbability(band.annualProbability);
     const monthlyProb = clampUnit(baseMonthlyProb * healthMortalityMultiplier(updatedNpc.health));
-    const roll = sampleBernoulli(nextRng, monthlyProb);
-    nextRng = roll.next;
+    const mortalityRng =
+      scopedSeed !== undefined
+        ? deriveScopedRng(scopedSeed, `npc:${npc.id}:mortality`, monthIdx)
+        : nextRng;
+    const roll = sampleBernoulli(mortalityRng, monthlyProb);
+    if (scopedSeed === undefined) {
+      nextRng = roll.next;
+    }
     if (roll.value) {
       nextOrgs = releaseNpcOrgSlot(updatedNpc, nextOrgs);
       return {
@@ -370,7 +394,8 @@ export function reactivateNpc(
   world: LoadedWorld,
   rng: Pcg32State,
   appliedShocks: readonly SharedShockRecord[] = [],
-  organizations: Readonly<Record<string, Organization>> = {}
+  organizations: Readonly<Record<string, Organization>> = {},
+  scopedSeed?: string
 ): Readonly<{
   character: Character;
   nextRng: Pcg32State;
@@ -417,6 +442,7 @@ export function reactivateNpc(
     if (shockDelta !== 0) {
       shocksAppliedCount += 1;
     }
+    // Retroactive catch-up must not hire into present-day organizations out of historical order.
     const stepRes = stepNpcSingleMonth(
       currentNpc,
       m as MonthIndex,
@@ -424,7 +450,10 @@ export function reactivateNpc(
       currentRng,
       currentOrgs,
       shockDelta,
-      true
+      true,
+      1.0,
+      false,
+      scopedSeed
     );
     currentNpc = stepRes.character;
     currentRng = stepRes.nextRng;

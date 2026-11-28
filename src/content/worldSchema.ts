@@ -240,7 +240,8 @@ export const EncounterOutcomeDefinitionSchema = z.object({
     .object({
       encounterId: z.string().min(1),
       delayMonths: z.number().int().min(1).max(120),
-      expiresAfterMonths: z.number().int().min(1).max(120).optional()
+      expiresAfterMonths: z.number().int().min(1).max(120).optional(),
+      participantPolicy: z.enum(["strict", "rebind"]).optional()
     })
     .optional(),
   relationshipEffect: z
@@ -285,6 +286,7 @@ export const EncounterDefinitionSchema = z
     maxAgeMonthsInclusive: z.number().int().min(0),
     monthlyProbability: z.number().gt(0).lte(1),
     weight: z.number().positive().optional(),
+    scheduledOnly: z.boolean().optional(),
     cooldownMonths: z.number().int().min(1).max(240).optional(),
     repeat: z.enum(["once-per-character", "repeatable"]),
     requiredSkill: z

@@ -128,6 +128,9 @@ export function validateGameState(
     if ((enc.presentedMonth as number) > (state.currentMonth as number)) {
       push("future-encounter-month", "Active encounter presentedMonth exceeds currentMonth");
     }
+    if (enc.sourceEncounterId !== undefined && !world.encountersById.has(enc.sourceEncounterId)) {
+      push("unknown-active-source", `Active encounter source ${enc.sourceEncounterId} does not exist`);
+    }
   }
 
   if (
@@ -521,6 +524,18 @@ export function validateGameState(
     }
     if ((sched.expiresMonth as number) < (sched.triggerMonth as number)) {
       push("invalid-scheduled-window", `Scheduled encounter ${sched.encounterId} expires before trigger`);
+    }
+    if (sched.participantId !== undefined && !(sched.participantId in state.characters)) {
+      push(
+        "missing-scheduled-participant",
+        `Scheduled encounter ${sched.encounterId} references missing participant ${sched.participantId}`
+      );
+    }
+    if (sched.sourceEncounterId !== undefined && !world.encountersById.has(sched.sourceEncounterId)) {
+      push(
+        "unknown-scheduled-source",
+        `Scheduled encounter source ${sched.sourceEncounterId} does not exist`
+      );
     }
   }
 

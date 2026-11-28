@@ -347,6 +347,36 @@ export function transitionMinorToCareHousehold(params: Readonly<{
     guardianIds: [careGuardianId]
   };
 
+  const remainingFromHh = nextHouseholds[fromHousehold.id];
+  const fromHasLivingMember =
+    remainingFromHh !== undefined &&
+    remainingFromHh.memberIds.some((mid) => nextCharacters[mid]?.survival.kind === "alive");
+  if (!fromHasLivingMember && (fromHousehold.cashCents as number) > 0) {
+    const currentCareHh = nextHouseholds[careHhId] ?? careHousehold;
+    nextHouseholds = {
+      ...nextHouseholds,
+      [careHhId]: {
+        ...currentCareHh,
+        cashCents: asCents(
+          (currentCareHh.cashCents as number) +
+            ((remainingFromHh?.cashCents ?? fromHousehold.cashCents) as number)
+        )
+      }
+    };
+  }
+  if (remainingFromHh !== undefined && !fromHasLivingMember) {
+    nextHouseholds = {
+      ...nextHouseholds,
+      [remainingFromHh.id]: {
+        ...remainingFromHh,
+        cashCents: asCents(0),
+        arrearsCents: asCents(0),
+        monthlyIncomeCents: asCents(0),
+        monthlyEssentialCostCents: asCents(0)
+      }
+    };
+  }
+
   const nextRelationships: Relationship[] = [
     ...params.relationships,
     {

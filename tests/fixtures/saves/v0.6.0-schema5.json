@@ -1,0 +1,616 @@
+{
+  "schemaVersion": 5,
+  "engineVersion": "0.4.0",
+  "worldPackVersion": "0.6.0-m6",
+  "rngAlgorithm": "pcg32-v1",
+  "seed": "audit-fixture",
+  "slotName": "historical-v5",
+  "savedAtIso": "2026-11-27T00:00:00.000Z",
+  "state": {
+    "engineVersion": "0.4.0",
+    "worldPackVersion": "0.6.0-m6",
+    "seed": "audit-fixture",
+    "currentMonth": 24098,
+    "phase": {
+      "kind": "advancing"
+    },
+    "policy": {
+      "savingsFocus": "balanced",
+      "activityFocus": "balanced",
+      "careerFocus": "steady"
+    },
+    "playerId": "char-player",
+    "characters": {
+      "char-guardian-1": {
+        "lastUpdatedMonth": 24098,
+        "housingTier": "shared-room",
+        "savingsAssetsCents": 0,
+        "debts": [],
+        "credentials": [],
+        "training": null,
+        "business": null,
+        "benefits": {
+          "foodAssistanceActive": false,
+          "healthSubsidyActive": false,
+          "independentLivingSupportActive": false
+        },
+        "legalRecordCount": 0,
+        "incarceratedMonthsRemaining": 0,
+        "id": "char-guardian-1",
+        "name": "소피아 헤이즈",
+        "birthMonth": 23786,
+        "origin": "procedural",
+        "resolution": "active",
+        "survival": {
+          "kind": "alive"
+        },
+        "regionId": "port-gellhorn",
+        "householdId": "hh-origin",
+        "birthContext": {
+          "kind": "family",
+          "stratumId": "pg-two-adult-seasonal-zero-cash",
+          "fpgYear": 2008,
+          "familySize": 4,
+          "fpgThresholdCents": 2120000,
+          "annualHouseholdIncomeCents": 1102400
+        },
+        "carePlacement": {
+          "kind": "family"
+        },
+        "educationStage": "graduated",
+        "employment": {
+          "kind": "unemployed"
+        },
+        "cashCents": 0,
+        "arrearsCents": 0,
+        "attributes": {
+          "problemSolving": 0.45,
+          "practical": 0.5,
+          "social": 0.48,
+          "selfRegulation": 0.5,
+          "physical": 0.5,
+          "creativity": 0.42
+        },
+        "skills": {},
+        "guardianIds": []
+      },
+      "char-guardian-2": {
+        "lastUpdatedMonth": 24098,
+        "housingTier": "shared-room",
+        "savingsAssetsCents": 0,
+        "debts": [],
+        "credentials": [],
+        "training": null,
+        "business": null,
+        "benefits": {
+          "foodAssistanceActive": false,
+          "healthSubsidyActive": false,
+          "independentLivingSupportActive": false
+        },
+        "legalRecordCount": 0,
+        "incarceratedMonthsRemaining": 0,
+        "id": "char-guardian-2",
+        "name": "다니엘 헤이즈",
+        "birthMonth": 23762,
+        "origin": "procedural",
+        "resolution": "active",
+        "survival": {
+          "kind": "alive"
+        },
+        "regionId": "port-gellhorn",
+        "householdId": "hh-origin",
+        "birthContext": {
+          "kind": "family",
+          "stratumId": "pg-two-adult-seasonal-zero-cash",
+          "fpgYear": 2008,
+          "familySize": 4,
+          "fpgThresholdCents": 2120000,
+          "annualHouseholdIncomeCents": 1102400
+        },
+        "carePlacement": {
+          "kind": "family"
+        },
+        "educationStage": "graduated",
+        "employment": {
+          "kind": "unemployed"
+        },
+        "cashCents": 0,
+        "arrearsCents": 0,
+        "attributes": {
+          "problemSolving": 0.45,
+          "practical": 0.5,
+          "social": 0.48,
+          "selfRegulation": 0.5,
+          "physical": 0.5,
+          "creativity": 0.42
+        },
+        "skills": {},
+        "guardianIds": []
+      },
+      "char-sibling-1": {
+        "lastUpdatedMonth": 24098,
+        "housingTier": "shared-room",
+        "savingsAssetsCents": 0,
+        "debts": [],
+        "credentials": [],
+        "training": null,
+        "business": null,
+        "benefits": {
+          "foodAssistanceActive": false,
+          "healthSubsidyActive": false,
+          "independentLivingSupportActive": false
+        },
+        "legalRecordCount": 0,
+        "incarceratedMonthsRemaining": 0,
+        "id": "char-sibling-1",
+        "name": "루카스 헤이즈",
+        "birthMonth": 24050,
+        "origin": "procedural",
+        "resolution": "active",
+        "survival": {
+          "kind": "alive"
+        },
+        "regionId": "port-gellhorn",
+        "householdId": "hh-origin",
+        "birthContext": {
+          "kind": "family",
+          "stratumId": "pg-two-adult-seasonal-zero-cash",
+          "fpgYear": 2008,
+          "familySize": 4,
+          "fpgThresholdCents": 2120000,
+          "annualHouseholdIncomeCents": 1102400
+        },
+        "carePlacement": {
+          "kind": "family"
+        },
+        "educationStage": "elementary",
+        "employment": {
+          "kind": "unemployed"
+        },
+        "cashCents": 0,
+        "arrearsCents": 0,
+        "attributes": {
+          "problemSolving": 0.3,
+          "practical": 0.3,
+          "social": 0.32,
+          "selfRegulation": 0.28,
+          "physical": 0.32,
+          "creativity": 0.3
+        },
+        "skills": {},
+        "guardianIds": [
+          "char-guardian-1",
+          "char-guardian-2"
+        ]
+      },
+      "char-sibling-2": {
+        "lastUpdatedMonth": 24098,
+        "housingTier": "shared-room",
+        "savingsAssetsCents": 0,
+        "debts": [],
+        "credentials": [],
+        "training": null,
+        "business": null,
+        "benefits": {
+          "foodAssistanceActive": false,
+          "healthSubsidyActive": false,
+          "independentLivingSupportActive": false
+        },
+        "legalRecordCount": 0,
+        "incarceratedMonthsRemaining": 0,
+        "id": "char-sibling-2",
+        "name": "마야 헤이즈",
+        "birthMonth": 24038,
+        "origin": "procedural",
+        "resolution": "active",
+        "survival": {
+          "kind": "alive"
+        },
+        "regionId": "port-gellhorn",
+        "householdId": "hh-origin",
+        "birthContext": {
+          "kind": "family",
+          "stratumId": "pg-two-adult-seasonal-zero-cash",
+          "fpgYear": 2008,
+          "familySize": 4,
+          "fpgThresholdCents": 2120000,
+          "annualHouseholdIncomeCents": 1102400
+        },
+        "carePlacement": {
+          "kind": "family"
+        },
+        "educationStage": "elementary",
+        "employment": {
+          "kind": "unemployed"
+        },
+        "cashCents": 0,
+        "arrearsCents": 0,
+        "attributes": {
+          "problemSolving": 0.3,
+          "practical": 0.3,
+          "social": 0.32,
+          "selfRegulation": 0.28,
+          "physical": 0.32,
+          "creativity": 0.3
+        },
+        "skills": {},
+        "guardianIds": [
+          "char-guardian-1",
+          "char-guardian-2"
+        ]
+      },
+      "char-player": {
+        "lastUpdatedMonth": 24098,
+        "housingTier": "shared-room",
+        "savingsAssetsCents": 0,
+        "debts": [],
+        "credentials": [],
+        "training": null,
+        "business": null,
+        "benefits": {
+          "foodAssistanceActive": false,
+          "healthSubsidyActive": false,
+          "independentLivingSupportActive": false
+        },
+        "legalRecordCount": 0,
+        "incarceratedMonthsRemaining": 0,
+        "id": "char-player",
+        "name": "조던 헤이즈",
+        "birthMonth": 24098,
+        "origin": "procedural",
+        "resolution": "active",
+        "survival": {
+          "kind": "alive"
+        },
+        "regionId": "port-gellhorn",
+        "householdId": "hh-origin",
+        "birthContext": {
+          "kind": "family",
+          "stratumId": "pg-two-adult-seasonal-zero-cash",
+          "fpgYear": 2008,
+          "familySize": 4,
+          "fpgThresholdCents": 2120000,
+          "annualHouseholdIncomeCents": 1102400
+        },
+        "carePlacement": {
+          "kind": "family"
+        },
+        "educationStage": "none",
+        "employment": {
+          "kind": "unemployed"
+        },
+        "cashCents": 0,
+        "arrearsCents": 0,
+        "attributes": {
+          "problemSolving": 0.25,
+          "practical": 0.25,
+          "social": 0.25,
+          "selfRegulation": 0.25,
+          "physical": 0.25,
+          "creativity": 0.25
+        },
+        "skills": {},
+        "guardianIds": [
+          "char-guardian-1",
+          "char-guardian-2"
+        ]
+      },
+      "char-authored-cal-hampton-indirect": {
+        "lastUpdatedMonth": 24098,
+        "housingTier": "shared-room",
+        "savingsAssetsCents": 0,
+        "debts": [],
+        "credentials": [],
+        "training": null,
+        "business": null,
+        "benefits": {
+          "foodAssistanceActive": false,
+          "healthSubsidyActive": false,
+          "independentLivingSupportActive": false
+        },
+        "legalRecordCount": 0,
+        "incarceratedMonthsRemaining": 0,
+        "id": "char-authored-cal-hampton-indirect",
+        "name": "마르코 델가도",
+        "birthMonth": 23813,
+        "origin": "authored",
+        "resolution": "dormant",
+        "survival": {
+          "kind": "alive"
+        },
+        "regionId": "leonida-keys",
+        "householdId": "hh-origin",
+        "birthContext": {
+          "kind": "family",
+          "stratumId": "pg-two-adult-seasonal-zero-cash",
+          "fpgYear": 2008,
+          "familySize": 4,
+          "fpgThresholdCents": 2120000,
+          "annualHouseholdIncomeCents": 1102400
+        },
+        "carePlacement": {
+          "kind": "family"
+        },
+        "educationStage": "graduated",
+        "employment": {
+          "kind": "unemployed"
+        },
+        "cashCents": 0,
+        "arrearsCents": 0,
+        "attributes": {
+          "problemSolving": 0.52,
+          "practical": 0.58,
+          "social": 0.55,
+          "selfRegulation": 0.54,
+          "physical": 0.5,
+          "creativity": 0.45
+        },
+        "skills": {},
+        "guardianIds": []
+      },
+      "char-authored-vc-supervisor": {
+        "lastUpdatedMonth": 24098,
+        "housingTier": "shared-room",
+        "savingsAssetsCents": 0,
+        "debts": [],
+        "credentials": [],
+        "training": null,
+        "business": null,
+        "benefits": {
+          "foodAssistanceActive": false,
+          "healthSubsidyActive": false,
+          "independentLivingSupportActive": false
+        },
+        "legalRecordCount": 0,
+        "incarceratedMonthsRemaining": 0,
+        "id": "char-authored-vc-supervisor",
+        "name": "나디아 첸",
+        "birthMonth": 23782,
+        "origin": "authored",
+        "resolution": "dormant",
+        "survival": {
+          "kind": "alive"
+        },
+        "regionId": "vice-city",
+        "householdId": "hh-origin",
+        "birthContext": {
+          "kind": "family",
+          "stratumId": "pg-two-adult-seasonal-zero-cash",
+          "fpgYear": 2008,
+          "familySize": 4,
+          "fpgThresholdCents": 2120000,
+          "annualHouseholdIncomeCents": 1102400
+        },
+        "carePlacement": {
+          "kind": "family"
+        },
+        "educationStage": "graduated",
+        "employment": {
+          "kind": "unemployed"
+        },
+        "cashCents": 0,
+        "arrearsCents": 0,
+        "attributes": {
+          "problemSolving": 0.52,
+          "practical": 0.58,
+          "social": 0.55,
+          "selfRegulation": 0.54,
+          "physical": 0.5,
+          "creativity": 0.45
+        },
+        "skills": {},
+        "guardianIds": []
+      }
+    },
+    "households": {
+      "hh-origin": {
+        "id": "hh-origin",
+        "regionId": "port-gellhorn",
+        "housingTypeKey": "housing.shared.room",
+        "memberIds": [
+          "char-player",
+          "char-guardian-1",
+          "char-guardian-2",
+          "char-sibling-1",
+          "char-sibling-2"
+        ],
+        "guardianIds": [
+          "char-guardian-1",
+          "char-guardian-2"
+        ],
+        "cashCents": 18000,
+        "arrearsCents": 0,
+        "monthlyIncomeCents": 108000,
+        "monthlyEssentialCostCents": 115000
+      }
+    },
+    "worldRegions": {
+      "port-gellhorn": {
+        "regionId": "port-gellhorn",
+        "backgroundPopulation": 92000,
+        "economyDemandIndex": 1
+      },
+      "vice-city": {
+        "regionId": "vice-city",
+        "backgroundPopulation": 485000,
+        "economyDemandIndex": 1
+      },
+      "leonida-keys": {
+        "regionId": "leonida-keys",
+        "backgroundPopulation": 34000,
+        "economyDemandIndex": 1
+      },
+      "ambrosia": {
+        "regionId": "ambrosia",
+        "backgroundPopulation": 42000,
+        "economyDemandIndex": 1
+      },
+      "grassrivers": {
+        "regionId": "grassrivers",
+        "backgroundPopulation": 12000,
+        "economyDemandIndex": 1
+      },
+      "mount-kalaga": {
+        "regionId": "mount-kalaga",
+        "backgroundPopulation": 19000,
+        "economyDemandIndex": 1
+      }
+    },
+    "organizations": {
+      "org-harbor-mart": {
+        "id": "org-harbor-mart",
+        "nameKey": "employer.pg.harbor-mart",
+        "regionId": "port-gellhorn",
+        "origin": "authored",
+        "resolution": "active",
+        "status": "operating",
+        "capacity": 18,
+        "knownMemberIds": [],
+        "anonymousMemberCount": 12,
+        "classification": "designed"
+      },
+      "org-bayside-garage": {
+        "id": "org-bayside-garage",
+        "nameKey": "employer.pg.bayside-garage",
+        "regionId": "port-gellhorn",
+        "origin": "authored",
+        "resolution": "active",
+        "status": "operating",
+        "capacity": 10,
+        "knownMemberIds": [],
+        "anonymousMemberCount": 6,
+        "classification": "designed"
+      },
+      "org-gulf-depot": {
+        "id": "org-gulf-depot",
+        "nameKey": "employer.pg.gulf-depot",
+        "regionId": "port-gellhorn",
+        "origin": "authored",
+        "resolution": "active",
+        "status": "operating",
+        "capacity": 45,
+        "knownMemberIds": [],
+        "anonymousMemberCount": 32,
+        "classification": "designed"
+      },
+      "org-ocean-view-hotel": {
+        "id": "org-ocean-view-hotel",
+        "nameKey": "employer.vc.ocean-hotel",
+        "regionId": "vice-city",
+        "origin": "authored",
+        "resolution": "active",
+        "status": "operating",
+        "capacity": 60,
+        "knownMemberIds": [],
+        "anonymousMemberCount": 42,
+        "classification": "designed"
+      },
+      "org-allied-crystal": {
+        "id": "org-allied-crystal",
+        "nameKey": "employer.amb.allied-crystal",
+        "regionId": "ambrosia",
+        "origin": "canonical",
+        "resolution": "active",
+        "status": "operating",
+        "capacity": 120,
+        "knownMemberIds": [],
+        "anonymousMemberCount": 85,
+        "classification": "canon"
+      },
+      "org-keys-marina": {
+        "id": "org-keys-marina",
+        "nameKey": "employer.keys.marina",
+        "regionId": "leonida-keys",
+        "origin": "authored",
+        "resolution": "active",
+        "status": "operating",
+        "capacity": 14,
+        "knownMemberIds": [],
+        "anonymousMemberCount": 9,
+        "classification": "designed"
+      }
+    },
+    "appliedShocks": [],
+    "relationships": [
+      {
+        "id": "rel-player-char-guardian-1",
+        "fromId": "char-player",
+        "toId": "char-guardian-1",
+        "kind": "parent",
+        "closeness": 0.72,
+        "trust": 0.75,
+        "lastInteractionMonth": 24098
+      },
+      {
+        "id": "rel-player-char-guardian-2",
+        "fromId": "char-player",
+        "toId": "char-guardian-2",
+        "kind": "parent",
+        "closeness": 0.72,
+        "trust": 0.75,
+        "lastInteractionMonth": 24098
+      },
+      {
+        "id": "rel-player-char-sibling-1",
+        "fromId": "char-player",
+        "toId": "char-sibling-1",
+        "kind": "sibling",
+        "closeness": 0.65,
+        "trust": 0.62,
+        "lastInteractionMonth": 24098
+      },
+      {
+        "id": "rel-player-char-sibling-2",
+        "fromId": "char-player",
+        "toId": "char-sibling-2",
+        "kind": "sibling",
+        "closeness": 0.65,
+        "trust": 0.62,
+        "lastInteractionMonth": 24098
+      }
+    ],
+    "adulthoodSummaryEmitted": false,
+    "triggeredEncounterIds": [],
+    "nextEncounterSeq": 1,
+    "notableChoices": [],
+    "lifeLog": [
+      {
+        "kind": "born",
+        "month": 24098,
+        "characterId": "char-player",
+        "householdId": "hh-origin",
+        "regionId": "port-gellhorn",
+        "birthContext": {
+          "kind": "family",
+          "stratumId": "pg-two-adult-seasonal-zero-cash",
+          "fpgYear": 2008,
+          "familySize": 4,
+          "fpgThresholdCents": 2120000,
+          "annualHouseholdIncomeCents": 1102400
+        }
+      }
+    ],
+    "rng": {
+      "population": {
+        "state": "761f8e7a4ba6bdf7",
+        "inc": "c0f3be936b0086a3"
+      },
+      "economy": {
+        "state": "5f5e4cd7c9bb6bb8",
+        "inc": "61e034b2186b2465"
+      },
+      "health": {
+        "state": "fbe751b16e56437a",
+        "inc": "be835cff248a52c9"
+      },
+      "encounter": {
+        "state": "dd6e5272d4a1831",
+        "inc": "701bef4626ae7347"
+      },
+      "npc": {
+        "state": "8c4a73e9901159cf",
+        "inc": "e5da7f7eff619f23"
+      }
+    }
+  }
+}

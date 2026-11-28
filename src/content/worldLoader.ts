@@ -208,6 +208,7 @@ export const REQUIRED_UI_KEYS = [
   "error.invalidSeed",
   "error.invalidSaveFile",
   "error.unsupportedSaveVersion",
+  "error.engineVersionMismatch",
   "error.worldPackMismatch",
   "error.saveFailed",
   "error.loadFailed",

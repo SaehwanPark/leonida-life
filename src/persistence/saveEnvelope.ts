@@ -30,7 +30,15 @@ import {
 } from "../simulation/prng.js";
 import { ensureNpcIndependentHousehold } from "../simulation/transitions.js";
 
-export const SAVE_SCHEMA_VERSION = 5 as const;
+export const SAVE_SCHEMA_VERSION = 6 as const;
+
+const LEGACY_ENGINE_VERSION_BY_SCHEMA = new Map<number, string>([
+  [1, "0.0.1"],
+  [2, "0.1.0"],
+  [3, "0.2.0"],
+  [4, "0.3.0"]
+]);
+const LEGACY_SCHEMA5_ENGINE_VERSION = "0.4.0";
 
 const SerializedPcg32Schema = z.object({
   state: z.string().regex(/^[0-9a-f]+$/i),
@@ -546,9 +554,41 @@ const GamePhaseSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("ended"), summary: LifeSummarySchema })
 ]);
 
+const SaveEnvelopeHeaderSchema = z.object({
+  schemaVersion: z.number().int(),
+  engineVersion: z.string().min(1),
+  worldPackVersion: z.string().min(1)
+});
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasRecognizedLateSchema5Shape(rawEnvelope: unknown): boolean {
+  if (!isRecord(rawEnvelope) || !isRecord(rawEnvelope.state)) {
+    return false;
+  }
+  const state = rawEnvelope.state;
+  if (
+    !Array.isArray(state.scheduledEncounters) ||
+    !isRecord(state.encounterCooldownUntilMonth) ||
+    !("lastJobSearchMonth" in state) ||
+    !isRecord(state.characters) ||
+    !isRecord(state.organizations) ||
+    !isRecord(state.worldRegions)
+  ) {
+    return false;
+  }
+  const characters = Object.values(state.characters);
+  return characters.length > 0 && characters.every((character) =>
+    isRecord(character) && isRecord(character.health)
+  );
+}
+
 export const SaveEnvelopeSchema = z.object({
   schemaVersion: z.number().int(),
   engineVersion: z.string().min(1),
+  migratedFromEngineVersion: z.string().min(1).optional(),
   worldPackVersion: z.string().min(1),
   rngAlgorithm: z.string().min(1),
   seed: z.string().min(1),
@@ -622,7 +662,11 @@ export type ImportSaveResult =
     }>
   | Readonly<{
       kind: "error";
-      reason: "invalid-format" | "unsupported-version" | "world-pack-mismatch";
+      reason:
+        | "invalid-format"
+        | "unsupported-version"
+        | "engine-version-mismatch"
+        | "world-pack-mismatch";
     }>;
 
 function toBirthContext(raw: z.infer<typeof BirthContextSchema>): BirthContext {
@@ -1021,6 +1065,9 @@ export function createSaveEnvelope(
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
     engineVersion: state.engineVersion,
+    ...(state.migratedFromEngineVersion !== undefined
+      ? { migratedFromEngineVersion: state.migratedFromEngineVersion }
+      : {}),
     worldPackVersion: state.worldPackVersion,
     rngAlgorithm: RNG_ALGORITHM_VERSION,
     seed: state.seed,
@@ -1083,6 +1130,10 @@ function migrateLegacyEnvelopeState(
   if (schemaVersion >= SAVE_SCHEMA_VERSION) {
     return state;
   }
+
+  const migratedFromEngineVersion =
+    state.migratedFromEngineVersion ??
+    (state.engineVersion !== ENGINE_VERSION ? state.engineVersion : undefined);
 
   let nextWorldRegions = { ...state.worldRegions };
   if (schemaVersion < 5) {
@@ -1149,6 +1200,8 @@ function migrateLegacyEnvelopeState(
 
   return {
     ...state,
+    engineVersion: ENGINE_VERSION,
+    ...(migratedFromEngineVersion !== undefined ? { migratedFromEngineVersion } : {}),
     characters: nextCharacters,
     households: nextHouseholds,
     worldRegions: nextWorldRegions,
@@ -1160,16 +1213,37 @@ export function restoreGameStateFromEnvelope(
   rawEnvelope: unknown,
   world: LoadedWorld
 ): ImportSaveResult {
+  const header = SaveEnvelopeHeaderSchema.safeParse(rawEnvelope);
+  if (!header.success) {
+    return { kind: "error", reason: "invalid-format" };
+  }
+  if (header.data.schemaVersion < 1 || header.data.schemaVersion > SAVE_SCHEMA_VERSION) {
+    return { kind: "error", reason: "unsupported-version" };
+  }
+  if (header.data.worldPackVersion !== world.pack.version) {
+    return { kind: "error", reason: "world-pack-mismatch" };
+  }
+  const expectedLegacyEngineVersion = LEGACY_ENGINE_VERSION_BY_SCHEMA.get(header.data.schemaVersion);
+  const recognizedLateSchema5 =
+    header.data.schemaVersion === 5 &&
+    header.data.engineVersion === LEGACY_SCHEMA5_ENGINE_VERSION &&
+    hasRecognizedLateSchema5Shape(rawEnvelope);
+  if (
+    (header.data.schemaVersion < 5 &&
+      header.data.engineVersion !== expectedLegacyEngineVersion) ||
+    (header.data.schemaVersion >= 5 &&
+      header.data.engineVersion !== ENGINE_VERSION &&
+      !recognizedLateSchema5)
+  ) {
+    return { kind: "error", reason: "engine-version-mismatch" };
+  }
+
   const parsed = SaveEnvelopeSchema.safeParse(rawEnvelope);
   if (!parsed.success) {
     return { kind: "error", reason: "invalid-format" };
   }
   const env = parsed.data;
-  if (
-    env.schemaVersion < 1 ||
-    env.schemaVersion > SAVE_SCHEMA_VERSION ||
-    env.rngAlgorithm !== RNG_ALGORITHM_VERSION
-  ) {
+  if (env.rngAlgorithm !== RNG_ALGORITHM_VERSION) {
     return { kind: "error", reason: "unsupported-version" };
   }
   if (env.worldPackVersion !== world.pack.version || env.state.worldPackVersion !== world.pack.version) {
@@ -1415,6 +1489,9 @@ export function restoreGameStateFromEnvelope(
     const baseState: GameState = {
       engineVersion: rawState.engineVersion,
       worldPackVersion: rawState.worldPackVersion,
+      ...(env.migratedFromEngineVersion !== undefined
+        ? { migratedFromEngineVersion: env.migratedFromEngineVersion }
+        : {}),
       seed: rawState.seed,
       currentMonth: asMonthIndex(rawState.currentMonth),
       phase,
@@ -1464,7 +1541,7 @@ export function restoreGameStateFromEnvelope(
       ...(env.schemaVersion < SAVE_SCHEMA_VERSION
         ? { migratedFromSchemaVersion: env.schemaVersion }
         : {}),
-      crossEngineVersion: migratedState.engineVersion !== ENGINE_VERSION
+      crossEngineVersion: migratedState.migratedFromEngineVersion !== undefined
     };
   } catch {
     return { kind: "error", reason: "invalid-format" };

@@ -1,7 +1,9 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { loadDefaultWorld, type LoadedWorld } from "../src/content/worldLoader.js";
 import { deriveAgeMonths, type Cents, type ChoiceId } from "../src/domain/types.js";
+import { SAVE_SCHEMA_VERSION } from "../src/persistence/saveEnvelope.js";
 import { sumOutstandingDebtCents } from "../src/simulation/economy.js";
 import { initialize, step, type GameState, type PlayerPolicy } from "../src/simulation/engine.js";
 import { annualToMonthlyProbability } from "../src/simulation/prng.js";
@@ -106,9 +108,12 @@ export type PairedExperimentComparison = Readonly<{
 }>;
 
 export type CalibrationReport = Readonly<{
+  productVersion: string;
   engineVersion: string;
   worldPackVersion: string;
   calibrationVersion: string;
+  saveSchemaVersion: number;
+  sourceCommit: string;
   seedPrefix: string;
   sampleCount: number;
   notRealWorldCausalEstimate: true;
@@ -125,6 +130,32 @@ export type CalibrationReport = Readonly<{
     checks: readonly ValidationCheck[];
   }>;
 }>;
+
+function readProductVersion(): string {
+  const packageJson: unknown = JSON.parse(
+    readFileSync(new URL("../package.json", import.meta.url), "utf8")
+  );
+  if (
+    typeof packageJson !== "object" ||
+    packageJson === null ||
+    !("version" in packageJson) ||
+    typeof packageJson.version !== "string"
+  ) {
+    throw new Error("package.json is missing a string version");
+  }
+  return packageJson.version;
+}
+
+function readSourceCommit(): string {
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"]
+    }).trim() || "unknown";
+  } catch {
+    return "unknown";
+  }
+}
 
 const MILESTONE_AGES = [18, 30, 50, 65] as const;
 const SURVIVAL_CHECK_AGES = [18, 30, 50, 65, 85] as const;
@@ -792,9 +823,12 @@ export function generateCalibrationReport(
   const firstState = initialize(`${seedPrefix}-meta`, world);
 
   return {
+    productVersion: readProductVersion(),
     engineVersion: firstState.engineVersion,
     worldPackVersion: firstState.worldPackVersion,
     calibrationVersion: world.calibration.calibrationVersion,
+    saveSchemaVersion: SAVE_SCHEMA_VERSION,
+    sourceCommit: readSourceCommit(),
     seedPrefix,
     sampleCount,
     notRealWorldCausalEstimate: true,

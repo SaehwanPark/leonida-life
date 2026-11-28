@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { loadDefaultWorld } from "../../src/content/worldLoader.js";
+import { SAVE_SCHEMA_VERSION } from "../../src/persistence/saveEnvelope.js";
+import { ENGINE_VERSION } from "../../src/simulation/engine.js";
 import { generateCalibrationReport } from "../../tools/calibrate.js";
 
 const world = loadDefaultWorld();
@@ -8,6 +10,12 @@ describe("Empirical calibration & cohort verification (M5 / A4)", () => {
   it("separates implementation survival checks, eligibility checks, paired single-factor policy checks, and age milestone quantiles", () => {
     const report = generateCalibrationReport(world, 60, "vitest-cal");
     expect(report.notRealWorldCausalEstimate).toBe(true);
+    expect(report.productVersion).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(report.engineVersion).toBe(ENGINE_VERSION);
+    expect(report.worldPackVersion).toBe(world.pack.version);
+    expect(report.calibrationVersion).toBe(world.calibration.calibrationVersion);
+    expect(report.saveSchemaVersion).toBe(SAVE_SCHEMA_VERSION);
+    expect(report.sourceCommit).toMatch(/^(?:[0-9a-f]{40}|unknown)$/);
     for (const check of report.validation.checks) {
       expect(check.passed, `Failed check: ${check.name} (${check.detail})`).toBe(true);
     }

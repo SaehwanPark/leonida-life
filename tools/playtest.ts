@@ -3,7 +3,13 @@ import type { LifeActionKind, LifeFocus } from "../src/domain/events.js";
 import { asRegionId } from "../src/domain/types.js";
 import { formatDomainEvent, isMilestoneEvent } from "../src/presentation/formatters.js";
 import { calculateNetWorthCents } from "../src/simulation/economy.js";
-import { initialize, step, type GameState, type PlayerPolicy } from "../src/simulation/engine.js";
+import {
+  ENGINE_VERSION,
+  initialize,
+  step,
+  type GameState,
+  type PlayerPolicy
+} from "../src/simulation/engine.js";
 import { validateGameState } from "../src/simulation/invariants.js";
 
 export type PlaytestProfileSpec = Readonly<{
@@ -483,17 +489,24 @@ export function runRepresentativePlaytestProfile(
   };
 }
 
+export const PLAYTEST_SHARED_SEEDS = ["playtest-goal-alpha", "playtest-goal-beta"] as const;
+
+const COMPARED_LIFE_FOCUSES: readonly LifeFocus[] = [
+  "family-care",
+  "career-craft",
+  "community-roots",
+  "personal-freedom"
+];
+
+/**
+ * Representative play-style comparison across shared seeds: varies savingsFocus,
+ * activityFocus, careerFocus, and choiceMode alongside lifeFocus (package comparison,
+ * not an isolated single-factor effect of lifeFocus).
+ */
 export function runGoalComparisonTraces(world: LoadedWorld): readonly PlaytestTraceReport[] {
-  const sharedSeeds = ["playtest-goal-alpha", "playtest-goal-beta"] as const;
-  const focuses: readonly LifeFocus[] = [
-    "family-care",
-    "career-craft",
-    "community-roots",
-    "personal-freedom"
-  ];
   const reports: PlaytestTraceReport[] = [];
-  for (const seed of sharedSeeds) {
-    for (const lifeFocus of focuses) {
+  for (const seed of PLAYTEST_SHARED_SEEDS) {
+    for (const lifeFocus of COMPARED_LIFE_FOCUSES) {
       reports.push(
         runRepresentativePlaytestProfile(
           {
@@ -521,6 +534,37 @@ export function runGoalComparisonTraces(world: LoadedWorld): readonly PlaytestTr
   return reports;
 }
 
+/**
+ * Single-factor paired comparison on the same shared seeds: holds savingsFocus,
+ * activityFocus, careerFocus, and choiceMode fixed while varying only lifeFocus.
+ */
+export function runSingleFactorLifeFocusComparison(
+  world: LoadedWorld
+): readonly PlaytestTraceReport[] {
+  const reports: PlaytestTraceReport[] = [];
+  for (const seed of PLAYTEST_SHARED_SEEDS) {
+    for (const lifeFocus of COMPARED_LIFE_FOCUSES) {
+      reports.push(
+        runRepresentativePlaytestProfile(
+          {
+            name: `${seed}-single-${lifeFocus}`,
+            seed,
+            policy: {
+              savingsFocus: "balanced",
+              activityFocus: "balanced",
+              careerFocus: "auto-job-search",
+              lifeFocus
+            },
+            choiceMode: "safe-legal"
+          },
+          world
+        )
+      );
+    }
+  }
+  return reports;
+}
+
 export function runPlaytestSuite(world: LoadedWorld): readonly PlaytestTraceReport[] {
   return REPRESENTATIVE_PROFILES.map((spec) => runRepresentativePlaytestProfile(spec, world));
 }
@@ -534,5 +578,27 @@ if (isEntrypoint) {
   const world = loadDefaultWorld();
   const profiles = runPlaytestSuite(world);
   const goalComparisons = runGoalComparisonTraces(world);
-  console.log(JSON.stringify({ profiles, goalComparisons }, null, 2));
+  const singleFactorLifeFocus = runSingleFactorLifeFocusComparison(world);
+  console.log(
+    JSON.stringify(
+      {
+        meta: {
+          engineVersion: ENGINE_VERSION,
+          worldPackVersion: world.pack.version,
+          sharedSeeds: [...PLAYTEST_SHARED_SEEDS],
+          comparisonKinds: {
+            goalComparisons:
+              "representative-playstyle-bundle (varies savingsFocus, activityFocus, careerFocus, choiceMode with lifeFocus)",
+            singleFactorLifeFocus:
+              "single-factor-paired (fixes savingsFocus=balanced, activityFocus=balanced, careerFocus=auto-job-search, choiceMode=safe-legal)"
+          }
+        },
+        profiles,
+        goalComparisons,
+        singleFactorLifeFocus
+      },
+      null,
+      2
+    )
+  );
 }

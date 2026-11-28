@@ -2,6 +2,11 @@
 
 완료된 제품 변경을 최신 버전부터 기록한다. 버전 증가 및 기록 기준은 [버전 관리 정책](docs/VERSIONING.md)을 따른다.
 
+## 0.9.19 - 2026-11-28
+- 베타 평가 범위 정리·단일 요인 방향 비교·인간 플레이 게이트 정비 (#56):
+  - `tools/playtest.ts`에 `balanced/balanced/auto-job-search/safe-legal` 방침을 고정한 채 `lifeFocus`만 변경하는 `runSingleFactorLifeFocusComparison`과 `meta` 비교 설명을 추가하고, 기존 `runGoalComparisonTraces`가 대표 플레이 스타일 묶음 비교임을 명시해 두 해석을 분리(`tests/simulation/playtest.test.ts`에 단일 요인 계약 테스트 추가; 엔진 `0.5.14` 유지, 제품 `0.9.19`).
+  - [플레이테스트 가이드 및 베타 점검](docs/PLAYTEST_GUIDE.md) 및 [README.md](README.md)에 H1~H4 이후 재실행한 8개 대표 프로필·스타일/단일 요인 비교·`calibrate --count 200 --check` 결과를 기록하고, 인간 플레이테스트 미수행 상태와 5영역 마찰 점검 체크리스트·공개 MVP(`1.0.0`) 관리자 판단 게이트를 정리.
+
 ## 0.9.18 - 2026-11-28
 - 원거리 인물 지식과 관계 행동·생애 결산 일관성 정비 (#55):
   - `Relationship`에 관측 상태(`knownSurvival`, `lastObservedMonth`)와 공통 관측 계약(`isLocallyObservableTarget`, `getRelationshipObservationState`, `isRelationshipTargetKnownAlive`, `recordRelationshipObservation`)을 도입해, 타 지역·휴면 상태의 미관측 사망이 UI 대상 목록이나 `nurture-relationship`·분기 `family-care`·예약 인카운터에서 사전에 누출되지 않도록 통일(엔진 `0.5.14`, 제품 `0.9.18`).

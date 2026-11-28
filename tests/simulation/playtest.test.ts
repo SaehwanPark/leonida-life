@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { loadDefaultWorld } from "../../src/content/worldLoader.js";
-import { runGoalComparisonTraces, runPlaytestSuite } from "../../tools/playtest.js";
+import {
+  runGoalComparisonTraces,
+  runPlaytestSuite,
+  runSingleFactorLifeFocusComparison
+} from "../../tools/playtest.js";
 
 const world = loadDefaultWorld();
 
@@ -45,6 +49,37 @@ describe("Audit D2 & G2: Multi-seed representative playtest, goal divergence & U
     expect(alphaFamily?.lifeActionCounts["nurture-relationship"] ?? 0).toBeGreaterThan(0);
     expect(alphaCommunity?.lifeActionCounts["community-engagement"] ?? 0).toBeGreaterThan(0);
     expect(alphaCraft?.credentialsCount ?? 0).toBeGreaterThanOrEqual(0);
+    expect(alphaFreedom?.creativityPct ?? 0).toBeGreaterThan(alphaCraft?.creativityPct ?? 0);
+  }, 20_000);
+
+  it("isolates single-factor lifeFocus effects under fixed savings/activity/career/choice policies", () => {
+    const singleFactor = runSingleFactorLifeFocusComparison(world);
+    expect(singleFactor).toHaveLength(8);
+
+    for (const report of singleFactor) {
+      expect(report.invariantViolations).toBe(0);
+      expect(report.untranslatedIssues).toBe(0);
+    }
+
+    const alphaFamily = singleFactor.find(
+      (r) => r.profile === "playtest-goal-alpha-single-family-care"
+    );
+    const alphaCommunity = singleFactor.find(
+      (r) => r.profile === "playtest-goal-alpha-single-community-roots"
+    );
+    const alphaCraft = singleFactor.find(
+      (r) => r.profile === "playtest-goal-alpha-single-career-craft"
+    );
+    const alphaFreedom = singleFactor.find(
+      (r) => r.profile === "playtest-goal-alpha-single-personal-freedom"
+    );
+
+    expect(alphaFamily?.lifeActionCounts["nurture-relationship"] ?? 0).toBeGreaterThan(0);
+    expect(alphaCommunity?.lifeActionCounts["community-engagement"] ?? 0).toBeGreaterThan(0);
+    expect(alphaFreedom?.lifeActionCounts["enjoy-surplus-experience"] ?? 0).toBeGreaterThan(0);
+    expect(alphaCommunity?.relationshipCount ?? 0).toBeGreaterThan(
+      alphaCraft?.relationshipCount ?? 0
+    );
     expect(alphaFreedom?.creativityPct ?? 0).toBeGreaterThan(alphaCraft?.creativityPct ?? 0);
   }, 20_000);
 });

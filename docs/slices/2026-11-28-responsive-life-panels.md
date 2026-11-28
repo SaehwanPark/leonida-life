@@ -29,4 +29,4 @@
 - 검증 통과: `npm run lint`, `npm run typecheck`, `npm test` (19개 파일, 123개 테스트), `npm run build`, `npm run validate:world` (467개 한국어 키), `npm run test:e2e` (2개 통과). 최근 E2E 확장 후 `npx playwright test tests/e2e/full-life.spec.ts --grep 'responsive panels'`도 통과했다. 빌드는 기존 번들 크기 500 kB 초과 경고를 출력한다.
 - 시각 확인: Computer Use에서 1280×720의 좌측 인물 요약·중앙 선택/기록·우측 정보 탐색, 가구 상세 표시, Escape 후 상세 탐색 버튼 초점을 관찰했다. 모바일 치수는 Playwright E2E로 확인했다. 실제 보조기기/화면 확대 조작 테스트는 실행하지 않았다.
 - 버전: 제품 `0.9.21` → `0.10.0`; 엔진 `0.5.15`, World Pack `0.6.0-m6`, save schema `6` 유지.
-- 완료 상태: 구현·검증 완료, 브랜치 `codex/issue-63-responsive-panels`; PR/원격 병합은 아직 진행 전이다.
+- 완료 상태: [PR #69](https://github.com/SaehwanPark/leonida-life/pull/69)가 `de0f5d2`로 `main`에 fast-forward 병합되었고 #63은 닫혔다. 전용 로컬·원격 브랜치를 삭제했다.

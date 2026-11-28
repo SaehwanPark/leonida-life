@@ -2,6 +2,10 @@
 
 완료된 제품 변경을 최신 버전부터 기록한다. 버전 증가 및 기록 기준은 [버전 관리 정책](docs/VERSIONING.md)을 따른다.
 
+## 0.9.9 - 2026-11-28
+- 고용 자격 단일화 및 성인 경력 선택 추가: `checkEmploymentEligibility`·`selectEligibleOccupations`·직접 구직(`seek-adult-employment`)·인카운터(`grantEmployment`)의 고교 졸업(`graduated`/`cred.ged`), 자격증, 기술, 전과, 지역·정원 검증을 일원화하고 UI에서 지원 직종 선택(`지원 직종`)을 지원(엔진 `0.5.7`, 제품 `0.9.9`).
+- 시간 예산·멘토·완납 채무불이행 규칙 보완: 비고용 자영업자의 시간 초과 시 사업 가동률(`businessCapacityFactor`) 저하를 반영하고, `requiredMentor` 인카운터에 생존·활성·동일 지역 멘토 요건을 적용하며, 완납된 `defaulted` 부채가 부채 잔액 합계에서는 0으로 계산되되 불이행 이력을 유지하도록 정비.
+
 ## 0.9.8 - 2026-11-27
 
 ### 수정

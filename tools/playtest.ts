@@ -71,7 +71,7 @@ export const REPRESENTATIVE_PROFILES: readonly PlaytestProfileSpec[] = [
   {
     name: "grassrivers-rural-path",
     seed: "playtest-gr-path",
-    policy: { savingsFocus: "frugal", activityFocus: "social", careerFocus: "auto-job-search" },
+    policy: { savingsFocus: "frugal", activityFocus: "study", careerFocus: "auto-job-search" },
     migrateAtAgeMonths: 228,
     targetRegionId: "grassrivers",
     choiceMode: "safe-legal"
@@ -146,6 +146,45 @@ function pickChoiceId(
   return available[available.length - 1] ?? first;
 }
 
+function findNextMigrationRoute(
+  world: LoadedWorld,
+  fromRegionId: string,
+  targetRegionId: string
+) {
+  const direct = (world.routesFromRegion.get(fromRegionId) ?? []).find(
+    (r) => r.toRegionId === targetRegionId
+  );
+  if (direct !== undefined) {
+    return direct;
+  }
+  const visited = new Set<string>([fromRegionId]);
+  const queue: Array<
+    Readonly<{ regionId: string; firstRoute: NonNullable<ReturnType<LoadedWorld["routesFromRegion"]["get"]>>[number] }>
+  > = [];
+  for (const r of world.routesFromRegion.get(fromRegionId) ?? []) {
+    if (!visited.has(r.toRegionId)) {
+      visited.add(r.toRegionId);
+      queue.push({ regionId: r.toRegionId, firstRoute: r });
+    }
+  }
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (current === undefined) {
+      break;
+    }
+    if (current.regionId === targetRegionId) {
+      return current.firstRoute;
+    }
+    for (const next of world.routesFromRegion.get(current.regionId) ?? []) {
+      if (!visited.has(next.toRegionId)) {
+        visited.add(next.toRegionId);
+        queue.push({ regionId: next.toRegionId, firstRoute: current.firstRoute });
+      }
+    }
+  }
+  return undefined;
+}
+
 export function runRepresentativePlaytestProfile(
   spec: PlaytestProfileSpec,
   world: LoadedWorld
@@ -186,35 +225,18 @@ export function runRepresentativePlaytestProfile(
       state.phase.kind === "advancing" &&
       curPlayer.regionId !== spec.targetRegionId
     ) {
-      const route = (world.routesFromRegion.get(curPlayer.regionId) ?? []).find(
-        (r) => r.toRegionId === spec.targetRegionId
-      );
-      if (route !== undefined && (curPlayer.cashCents as number) >= route.moveCostCents) {
-        const mv = step(state, { kind: "move-region", toRegionId: asRegionId(route.toRegionId) }, world);
-        if (mv.kind === "accepted") {
-          state = mv.transition.state;
-          migrated = true;
-          invariantViolations += validateGameState(state, world).length;
-          continue;
-        }
-      }
-      // Step via hub vice-city/port-gellhorn if two-hop migration is needed (e.g., port-gellhorn -> vice-city -> kalaga)
-      const hopRoute = (world.routesFromRegion.get(curPlayer.regionId) ?? []).find(
-        (r) => r.toRegionId === "vice-city" || r.toRegionId === "port-gellhorn"
-      );
-      if (
-        hopRoute !== undefined &&
-        spec.targetRegionId !== "vice-city" &&
-        spec.targetRegionId !== "port-gellhorn" &&
-        (curPlayer.cashCents as number) >= hopRoute.moveCostCents
-      ) {
-        const mvHop = step(
+      const nextRoute = findNextMigrationRoute(world, curPlayer.regionId, spec.targetRegionId);
+      if (nextRoute !== undefined && (curPlayer.cashCents as number) >= nextRoute.moveCostCents) {
+        const mv = step(
           state,
-          { kind: "move-region", toRegionId: asRegionId(hopRoute.toRegionId) },
+          { kind: "move-region", toRegionId: asRegionId(nextRoute.toRegionId) },
           world
         );
-        if (mvHop.kind === "accepted") {
-          state = mvHop.transition.state;
+        if (mv.kind === "accepted") {
+          state = mv.transition.state;
+          if (nextRoute.toRegionId === spec.targetRegionId) {
+            migrated = true;
+          }
           invariantViolations += validateGameState(state, world).length;
           continue;
         }

@@ -22,7 +22,9 @@ import {
   calculateOutOfPocketMedicalCostCents,
   calculateSingleAdultBaselineCostCents,
   getHousingMonthlyRentCents,
-  selectEligibleOccupations
+  selectEligibleOccupations,
+  stepDebtContract,
+  sumOutstandingDebtCents
 } from "../../src/simulation/economy.js";
 import { initialize, step, type GameState } from "../../src/simulation/engine.js";
 import { validateGameState } from "../../src/simulation/invariants.js";
@@ -32,10 +34,12 @@ import {
   addChildToHousehold,
   assignCharacterEmployment,
   buildIndependentAdultHousehold,
+  checkEmploymentEligibility,
   createNpcCharacter,
   ensureNpcIndependentHousehold,
   mergeIntoJointHousehold,
   moveCharacterToHousehold,
+  releaseCharacterOrganizationMembership,
   terminateCharacterEmployment,
   upsertRelationship
 } from "../../src/simulation/transitions.js";
@@ -2150,6 +2154,591 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
       );
       expect(state.characters[childId]?.householdId).toBe(jointHhId);
       expect(validateGameState(state, noEncounterWorld)).toEqual([]);
+    }
+  });
+});
+
+describe("Audit E4: unified employment eligibility, career choice, business time budget, mentor gating, and paid-off default debt", () => {
+  it("enforces identical occupation eligibility across transitions, direct occupation selection, and encounter grantEmployment", () => {
+    const adult = makeHealthyAdult("e4-unified-emp", 220);
+    const basePlayer = adult.characters[adult.playerId];
+    if (basePlayer === undefined) {
+      return;
+    }
+
+    const vcRegion = world.regionsById.get("vice-city");
+    const baseHh = adult.households[basePlayer.householdId];
+    if (vcRegion === undefined || baseHh === undefined) {
+      return;
+    }
+
+    const termRes = terminateCharacterEmployment(
+      basePlayer,
+      adult.organizations,
+      adult.currentMonth,
+      { kind: "unemployed" }
+    );
+    const vcHousehold = ensureNpcIndependentHousehold(
+      adult.households,
+      basePlayer.id,
+      asRegionId("vice-city"),
+      asCents(vcRegion.adultMonthlyEssentialCostCents)
+    );
+    const unqualifiedDropoutState: GameState = {
+      ...adult,
+      organizations: termRes.organizations,
+      households: {
+        ...vcHousehold.households,
+        [vcHousehold.householdId]: {
+          ...(vcHousehold.households[vcHousehold.householdId] ?? baseHh),
+          id: vcHousehold.householdId,
+          regionId: asRegionId("vice-city"),
+          memberIds: [basePlayer.id],
+          guardianIds: [],
+          monthlyIncomeCents: asCents(0),
+          monthlyEssentialCostCents: asCents(vcRegion.adultMonthlyEssentialCostCents)
+        }
+      },
+      characters: {
+        ...adult.characters,
+        [basePlayer.id]: {
+          ...termRes.character,
+          regionId: asRegionId("vice-city"),
+          householdId: vcHousehold.householdId,
+          housingTier: "shared-room",
+          educationStage: "left-early",
+          credentials: [],
+          skills: { ...termRes.character.skills, retail: 0.2 },
+          legalRecordCount: 0,
+          cashCents: asCents(80000)
+        }
+      }
+    };
+
+    const dropoutPlayer = unqualifiedDropoutState.characters[unqualifiedDropoutState.playerId];
+    if (dropoutPlayer === undefined) {
+      return;
+    }
+
+    expect(
+      checkEmploymentEligibility(
+        dropoutPlayer,
+        {
+          occupationId: "vc-hospitality-staff",
+          employerNameKey: "employer.vc.ocean-hotel",
+          employerOrgId: "org-ocean-view-hotel",
+          monthlyWageCents: 265000
+        },
+        unqualifiedDropoutState.currentMonth,
+        world,
+        unqualifiedDropoutState.organizations
+      )
+    ).toEqual({ ok: false, reason: "missing-education" });
+
+    // Direct seek-adult-employment with ineligible occupationId is rejected cleanly without advancing RNG
+    const directReject = step(
+      unqualifiedDropoutState,
+      {
+        kind: "perform-action",
+        action: "seek-adult-employment",
+        occupationId: "vc-hospitality-staff"
+      },
+      world
+    );
+    expect(directReject).toEqual({ kind: "rejected", reason: "ineligible-occupation" });
+
+    // Encounter grantEmployment also blocks apply-ocean-hotel for a left-early adult
+    const nextMonth = addMonths(unqualifiedDropoutState.currentMonth, 1);
+    const scheduledState: GameState = {
+      ...unqualifiedDropoutState,
+      scheduledEncounters: [
+        {
+          encounterId: asEncounterId("vc.adult.hospitality-opening"),
+          triggerMonth: nextMonth,
+          expiresMonth: addMonths(nextMonth, 2)
+        }
+      ]
+    };
+    const encStep = step(scheduledState, { kind: "advance", maxMonths: 1 }, world);
+    expect(encStep.kind).toBe("accepted");
+    if (encStep.kind !== "accepted") {
+      return;
+    }
+    expect(encStep.transition.state.phase.kind).toBe("awaiting-choice");
+    if (encStep.transition.state.phase.kind === "awaiting-choice") {
+      expect(encStep.transition.state.phase.encounter.encounterId).toBe(
+        asEncounterId("vc.adult.hospitality-opening")
+      );
+      expect(encStep.transition.state.phase.encounter.availableChoiceIds).not.toContain(
+        asChoiceId("apply-ocean-hotel")
+      );
+      expect(
+        step(
+          encStep.transition.state,
+          {
+            kind: "choose",
+            encounterId: asEncounterId("vc.adult.hospitality-opening"),
+            choiceId: asChoiceId("apply-ocean-hotel")
+          },
+          world
+        )
+      ).toEqual({ kind: "rejected", reason: "invalid-choice" });
+    }
+
+    // Outcome-projected education/skill unlocks the choice cleanly within the same encounter step
+    const projectedEnc = {
+      id: "test.projected.hospitality",
+      scope: "personal" as const,
+      minAgeMonths: 216,
+      maxAgeMonthsInclusive: 900,
+      monthlyProbability: 1,
+      repeat: "once-per-character" as const,
+      narrativeKey: "encounter.vc.adult.hospitality-opening.body",
+      classification: "designed" as const,
+      choices: [
+        {
+          id: "complete-ged-and-hire",
+          labelKey: "encounter.vc.adult.hospitality-opening.choice.apply-ocean-hotel",
+          outcomes: [
+            {
+              id: "hired",
+              weight: 1,
+              outcomeKey: "encounter.vc.adult.hospitality-opening.outcome.hotel-hired",
+              cashDeltaCents: 0,
+              setEducationStage: "graduated" as const,
+              skillDelta: { skillId: "retail", amount: 0.1 },
+              grantEmployment: {
+                occupationId: "vc-hospitality-staff",
+                employerNameKey: "employer.vc.ocean-hotel",
+                employerOrgId: "org-ocean-view-hotel",
+                monthlyWageCents: 265000
+              }
+            }
+          ]
+        }
+      ]
+    };
+    const projectedEncountersById = new Map(world.encountersById);
+    projectedEncountersById.set(projectedEnc.id, projectedEnc);
+    const projectedWorld = {
+      ...world,
+      pack: {
+        ...world.pack,
+        encounters: [...world.pack.encounters, projectedEnc]
+      },
+      encountersById: projectedEncountersById
+    };
+
+    const projectedAdv = step(
+      {
+        ...unqualifiedDropoutState,
+        scheduledEncounters: [
+          {
+            encounterId: asEncounterId("test.projected.hospitality"),
+            triggerMonth: nextMonth,
+            expiresMonth: addMonths(nextMonth, 2)
+          }
+        ]
+      },
+      { kind: "advance", maxMonths: 1 },
+      projectedWorld
+    );
+    expect(projectedAdv.kind).toBe("accepted");
+    if (projectedAdv.kind !== "accepted") {
+      return;
+    }
+    expect(projectedAdv.transition.state.phase.kind).toBe("awaiting-choice");
+    const chooseProjected = step(
+      projectedAdv.transition.state,
+      {
+        kind: "choose",
+        encounterId: asEncounterId("test.projected.hospitality"),
+        choiceId: asChoiceId("complete-ged-and-hire")
+      },
+      projectedWorld
+    );
+    expect(chooseProjected.kind).toBe("accepted");
+    if (chooseProjected.kind !== "accepted") {
+      return;
+    }
+    expect(
+      chooseProjected.transition.state.characters[chooseProjected.transition.state.playerId]?.employment
+    ).toMatchObject({
+      kind: "employed",
+      occupationId: "vc-hospitality-staff"
+    });
+  });
+
+  it("allows explicit eligible occupation selection in seek-adult-employment and ranks selectEligibleOccupations order-independently", () => {
+    const adult = makeHealthyAdult("e4-explicit-occ", 220);
+    const p = adult.characters[adult.playerId];
+    if (p === undefined) {
+      return;
+    }
+
+    const pgTerm = terminateCharacterEmployment(p, adult.organizations, adult.currentMonth, {
+      kind: "unemployed"
+    });
+    const pgState: GameState = {
+      ...adult,
+      organizations: pgTerm.organizations,
+      characters: {
+        ...adult.characters,
+        [p.id]: {
+          ...pgTerm.character,
+          regionId: asRegionId("port-gellhorn"),
+          educationStage: "graduated",
+          skills: { ...pgTerm.character.skills, retail: 0.1, mechanics: 0.1 }
+        }
+      }
+    };
+    const pgPlayer = pgState.characters[pgState.playerId];
+    if (pgPlayer === undefined) {
+      return;
+    }
+
+    const forward = selectEligibleOccupations(world.pack.occupations, pgPlayer, 1.0).map(
+      (occ) => occ.id
+    );
+    const reversed = selectEligibleOccupations(
+      [...world.pack.occupations].reverse(),
+      pgPlayer,
+      1.0
+    ).map((occ) => occ.id);
+    expect(forward).toEqual(reversed);
+
+    const highRetailPlayer = { ...pgPlayer, skills: { retail: 0.9, mechanics: 0 } };
+    const lowRetailPlayer = { ...pgPlayer, skills: { retail: 0.04, mechanics: 0 } };
+    const highRetailIds = selectEligibleOccupations(world.pack.occupations, highRetailPlayer).map(
+      (occ) => occ.id
+    );
+    const lowRetailIds = selectEligibleOccupations(world.pack.occupations, lowRetailPlayer).map(
+      (occ) => occ.id
+    );
+    expect(highRetailIds.indexOf("port-retail-clerk")).toBeLessThan(
+      highRetailIds.indexOf("amb-mill-operator")
+    );
+    expect(lowRetailIds.indexOf("amb-mill-operator")).toBeLessThan(
+      lowRetailIds.indexOf("port-retail-clerk")
+    );
+
+    const targetedRes = step(
+      pgState,
+      {
+        kind: "perform-action",
+        action: "seek-adult-employment",
+        occupationId: "port-retail-clerk"
+      },
+      world
+    );
+    expect(targetedRes.kind).toBe("accepted");
+    if (targetedRes.kind === "accepted") {
+      expect(
+        targetedRes.transition.state.characters[targetedRes.transition.state.playerId]?.employment
+      ).toMatchObject({
+        kind: "employed",
+        occupationId: "port-retail-clerk"
+      });
+    }
+  });
+
+  it("scales non-employed overbooked business owners via businessCapacityFactor across multi-month simulation", () => {
+    const adult = makeHealthyAdult("e4-biz-overbooked", 230);
+    const p = adult.characters[adult.playerId];
+    const hh = p !== undefined ? adult.households[p.householdId] : undefined;
+    if (p === undefined || hh === undefined) {
+      return;
+    }
+
+    const termRes = terminateCharacterEmployment(p, adult.organizations, adult.currentMonth, {
+      kind: "unemployed"
+    });
+    let state: GameState = {
+      ...adult,
+      organizations: termRes.organizations,
+      characters: {
+        ...adult.characters,
+        [p.id]: {
+          ...termRes.character,
+          cashCents: asCents(150000),
+          health: {
+            ...DEFAULT_HEALTH_STATE,
+            condition: "chronic-strain",
+            functionalCapacity: 0.85,
+            recoveryMonthsRemaining: 4
+          },
+          training: {
+            programId: "prog.auto-tech",
+            remainingMonths: 4,
+            monthlyTuitionCents: asCents(12000),
+            missedPaymentMonths: 0
+          },
+          business: {
+            id: "biz-e4-overbooked",
+            nameKey: "business.small.workshop",
+            cashCents: asCents(200000),
+            monthlyBaseRevenueCents: asCents(350000),
+            monthlyOperatingCostCents: asCents(150000),
+            active: true
+          }
+        }
+      }
+    };
+
+    for (let idx = 0; idx < 2; idx += 1) {
+      const currentPlayer = state.characters[state.playerId];
+      if (currentPlayer === undefined) {
+        return;
+      }
+      const childRes = addChildToHousehold({
+        characters: state.characters,
+        households: state.households,
+        relationships: state.relationships,
+        player: currentPlayer,
+        childName: `자녀-${String(idx)}`,
+        month: state.currentMonth
+      });
+      state = {
+        ...state,
+        characters: childRes.characters,
+        households: childRes.households,
+        relationships: childRes.relationships
+      };
+    }
+
+    const setupPlayer = state.characters[state.playerId];
+    const setupHh = setupPlayer !== undefined ? state.households[setupPlayer.householdId] : undefined;
+    if (setupPlayer === undefined || setupHh === undefined) {
+      return;
+    }
+    const budget = calculateMonthlyTimeBudget(setupPlayer, setupHh, state.characters, state.currentMonth);
+    expect(budget.workHours).toBe(0);
+    expect(budget.businessHours).toBe(90);
+    expect(budget.trainingHours).toBe(60);
+    expect(budget.childcareHours).toBe(90);
+    expect(budget.recoveryHours).toBe(30);
+    expect(budget.overbookedHours).toBe(30);
+    expect(budget.businessCapacityFactor).toBeCloseTo(1 - 30 / 160, 4);
+    expect(budget.businessCapacityFactor).toBeLessThan(1);
+
+    const noEncounterWorld = {
+      ...world,
+      pack: { ...world.pack, sharedShocks: [], encounters: [] }
+    };
+    for (let m = 0; m < 3; m += 1) {
+      const res = step(state, { kind: "advance", maxMonths: 1 }, noEncounterWorld);
+      expect(res.kind).toBe("accepted");
+      if (res.kind !== "accepted") {
+        return;
+      }
+      state = res.transition.state;
+      expect(validateGameState(state, noEncounterWorld)).toEqual([]);
+      const curBiz = state.characters[state.playerId]?.business;
+      expect(curBiz).not.toBeNull();
+      expect(Number.isFinite(curBiz?.cashCents)).toBe(true);
+    }
+  });
+
+  it("gates requiredMentor encounters on living active local mentors and preserves paid-off defaulted debt across save/restore", () => {
+    const adult = makeHealthyAdult("e4-mentor-debt", 220);
+    const p = adult.characters[adult.playerId];
+    if (p === undefined) {
+      return;
+    }
+
+    const mentorEnc = {
+      id: "test.e4.mentor.followup",
+      scope: "personal" as const,
+      minAgeMonths: 216,
+      maxAgeMonthsInclusive: 900,
+      monthlyProbability: 1,
+      repeat: "once-per-character" as const,
+      requiredMentor: true,
+      narrativeKey: "encounter.vc.adult.hospitality-opening.body",
+      classification: "designed" as const,
+      choices: [
+        {
+          id: "ack-mentor",
+          labelKey: "encounter.vc.adult.hospitality-opening.choice.decline",
+          outcomes: [
+            {
+              id: "ack",
+              weight: 1,
+              outcomeKey: "encounter.vc.adult.hospitality-opening.outcome.declined",
+              cashDeltaCents: 0
+            }
+          ]
+        }
+      ]
+    };
+    const customWorld = {
+      ...world,
+      pack: {
+        ...world.pack,
+        sharedShocks: [],
+        encounters: [mentorEnc]
+      },
+      encountersById: new Map([[mentorEnc.id, mentorEnc]])
+    };
+
+    const mentorId = asCharacterId("char-e4-mentor");
+    const otherRegion = world.pack.regions.find((r) => r.id !== p.regionId)?.id ?? "ambrosia";
+    const localRegionCost = world.regionsById.get(p.regionId)?.adultMonthlyEssentialCostCents ?? 150000;
+    const mentorHh = ensureNpcIndependentHousehold(
+      adult.households,
+      mentorId,
+      p.regionId,
+      asCents(localRegionCost)
+    );
+    const mentorChar = createNpcCharacter({
+      id: mentorId,
+      name: "로컬 멘토",
+      birthMonth: addMonths(p.birthMonth, -240),
+      origin: "procedural",
+      resolution: "active",
+      lastUpdatedMonth: adult.currentMonth,
+      regionId: p.regionId,
+      householdId: mentorHh.householdId,
+      attributes: p.attributes
+    });
+    const relsWithMentor = upsertRelationship(
+      adult.relationships.filter((r) => r.kind !== "mentor"),
+      {
+        fromId: p.id,
+        toId: mentorId,
+        kind: "mentor",
+        closenessDelta: 0.6,
+        trustDelta: 0.5,
+        month: adult.currentMonth
+      }
+    );
+    const triggerMonth = addMonths(adult.currentMonth, 1);
+    const withLocalMentor: GameState = {
+      ...adult,
+      characters: {
+        ...adult.characters,
+        [p.id]: { ...p, skills: { ...p.skills, literacy: 0.35 } },
+        [mentorId]: mentorChar
+      },
+      households: mentorHh.households,
+      relationships: relsWithMentor,
+      scheduledEncounters: [
+        {
+          encounterId: asEncounterId(mentorEnc.id),
+          triggerMonth,
+          expiresMonth: addMonths(triggerMonth, 2)
+        }
+      ]
+    };
+
+    const localTrigger = step(withLocalMentor, { kind: "advance", maxMonths: 1 }, customWorld);
+    expect(localTrigger.kind).toBe("accepted");
+    if (localTrigger.kind === "accepted") {
+      expect(localTrigger.transition.state.phase.kind).toBe("awaiting-choice");
+      if (localTrigger.transition.state.phase.kind === "awaiting-choice") {
+        expect(localTrigger.transition.state.phase.encounter.encounterId).toBe(
+          asEncounterId(mentorEnc.id)
+        );
+      }
+    }
+
+    // Mentor moved to another region cannot trigger requiredMentor encounter
+    const remoteMentorHh = mentorHh.households[mentorHh.householdId];
+    const withRemoteMentor: GameState = {
+      ...withLocalMentor,
+      households:
+        remoteMentorHh !== undefined
+          ? {
+              ...withLocalMentor.households,
+              [mentorHh.householdId]: { ...remoteMentorHh, regionId: asRegionId(otherRegion) }
+            }
+          : withLocalMentor.households,
+      characters: {
+        ...withLocalMentor.characters,
+        [mentorId]: { ...mentorChar, regionId: asRegionId(otherRegion) }
+      }
+    };
+    const remoteAdvance = step(withRemoteMentor, { kind: "advance", maxMonths: 1 }, customWorld);
+    expect(remoteAdvance.kind).toBe("accepted");
+    if (remoteAdvance.kind === "accepted") {
+      expect(remoteAdvance.transition.state.phase.kind).toBe("advancing");
+    }
+
+    // Deceased mentor cannot trigger requiredMentor encounter, while player keeps learned skills
+    const withDeadMentor: GameState = {
+      ...withLocalMentor,
+      organizations: releaseCharacterOrganizationMembership(mentorChar, withLocalMentor.organizations),
+      households:
+        remoteMentorHh !== undefined
+          ? {
+              ...withLocalMentor.households,
+              [mentorHh.householdId]: { ...remoteMentorHh, guardianIds: [] }
+            }
+          : withLocalMentor.households,
+      characters: {
+        ...withLocalMentor.characters,
+        [mentorId]: {
+          ...mentorChar,
+          resolution: "archived",
+          survival: {
+            kind: "deceased",
+            deathMonth: adult.currentMonth,
+            causeKey: "death.cause.aging"
+          }
+        }
+      }
+    };
+    const deadAdvance = step(withDeadMentor, { kind: "advance", maxMonths: 1 }, customWorld);
+    expect(deadAdvance.kind).toBe("accepted");
+    if (deadAdvance.kind === "accepted") {
+      expect(deadAdvance.transition.state.phase.kind).toBe("advancing");
+      expect(deadAdvance.transition.state.characters[p.id]?.skills["literacy"]).toBeGreaterThanOrEqual(
+        0.35
+      );
+    }
+
+    // Paid-off defaulted debt reports zero remaining balance while preserving default record against re-borrowing
+    const paidOffDefaultRes = stepDebtContract(
+      {
+        id: "debt-e4-defaulted",
+        lenderKey: "lender.test",
+        principalCents: asCents(20000),
+        remainingCents: asCents(1500),
+        monthlyInterestBps: 50,
+        minimumMonthlyPaymentCents: asCents(2000),
+        missedMonths: 4,
+        status: "defaulted"
+      },
+      asCents(5000)
+    );
+    expect(paidOffDefaultRes.paidCents).toBe(asCents(1500));
+    expect(paidOffDefaultRes.updatedDebt.remainingCents).toBe(asCents(0));
+    expect(paidOffDefaultRes.updatedDebt.status).toBe("defaulted");
+    expect(sumOutstandingDebtCents([paidOffDefaultRes.updatedDebt])).toBe(asCents(0));
+
+    const settledDefaultState: GameState = {
+      ...adult,
+      characters: {
+        ...adult.characters,
+        [p.id]: {
+          ...p,
+          debts: [paidOffDefaultRes.updatedDebt]
+        }
+      }
+    };
+    expect(
+      step(settledDefaultState, { kind: "perform-action", action: "take-loan" }, world)
+    ).toEqual({ kind: "rejected", reason: "loan-limit-reached" });
+
+    const saved = exportSaveJson(settledDefaultState, "e4-paid-default", "2026-11-28T00:00:00.000Z");
+    const restored = importSaveJson(saved, world);
+    expect(restored.kind).toBe("ok");
+    if (restored.kind === "ok") {
+      expect(restored.state.characters[p.id]?.debts[0]?.status).toBe("defaulted");
+      expect(restored.state.characters[p.id]?.debts[0]?.remainingCents).toBe(asCents(0));
+      expect(
+        step(restored.state, { kind: "perform-action", action: "take-loan" }, world)
+      ).toEqual({ kind: "rejected", reason: "loan-limit-reached" });
     }
   });
 });

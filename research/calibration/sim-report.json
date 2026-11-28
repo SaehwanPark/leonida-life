@@ -1,10 +1,10 @@
 {
-  "productVersion": "0.9.13",
+  "productVersion": "0.9.14",
   "engineVersion": "0.5.10",
   "worldPackVersion": "0.6.0-m6",
   "calibrationVersion": "0.6.5-f1",
   "saveSchemaVersion": 6,
-  "sourceCommit": "18138207b9c7eb01b1851420f3fd79a3c3fb5abd",
+  "sourceCommit": "654e0407457f4a7ea09634b77290f8c5eab8026e",
   "seedPrefix": "cal-holdout",
   "sampleCount": 200,
   "notRealWorldCausalEstimate": true,
@@ -71,7 +71,7 @@
         "zScore": 0.6
       }
     ],
-    "elapsedMs": 20.2
+    "elapsedMs": 19.6
   },
   "policies": [
     {
@@ -387,7 +387,7 @@
         "maxArrearsSeed": "cal-holdout-0141",
         "maxArrearsDollars": 1761950
       },
-      "elapsedMs": 1758.7,
+      "elapsedMs": 1757.1,
       "msPerLife": 8.79
     },
     {
@@ -705,7 +705,7 @@
         "maxArrearsSeed": "cal-holdout-0025",
         "maxArrearsDollars": 441128
       },
-      "elapsedMs": 1646.9,
+      "elapsedMs": 1645.4,
       "msPerLife": 8.23
     },
     {
@@ -1023,8 +1023,8 @@
         "maxArrearsSeed": "cal-holdout-0141",
         "maxArrearsDollars": 534765
       },
-      "elapsedMs": 1636.8,
-      "msPerLife": 8.18
+      "elapsedMs": 1633.2,
+      "msPerLife": 8.17
     },
     {
       "policy": "workshop-focused",
@@ -1341,8 +1341,8 @@
         "maxArrearsSeed": "cal-holdout-0025",
         "maxArrearsDollars": 529388
       },
-      "elapsedMs": 1618.3,
-      "msPerLife": 8.09
+      "elapsedMs": 1606.2,
+      "msPerLife": 8.03
     }
   ],
   "pairedSingleFactorExperiments": [

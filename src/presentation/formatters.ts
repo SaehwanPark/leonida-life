@@ -471,14 +471,100 @@ export function isMilestoneEvent(ev: DomainEvent): boolean {
   }
 }
 
+export type LogDisplayItem = Readonly<{
+  id: string;
+  text: string;
+  isMilestone: boolean;
+}>;
+
+/**
+ * Compacts `lifeLog` for readability without mutating `GameState`: skips duplicate
+ * `encounter-presented` prompts already paired with `choice-resolved` and folds
+ * runs of 2+ consecutive routine non-milestone events into a single period summary.
+ */
+export function buildCompactLifeLog(
+  events: readonly DomainEvent[],
+  birthMonth: MonthIndex,
+  world: LoadedWorld
+): readonly LogDisplayItem[] {
+  const resolvedInstanceIds = new Set<string>();
+  for (const ev of events) {
+    if (ev.kind === "choice-resolved") {
+      resolvedInstanceIds.add(ev.instanceId);
+    }
+  }
+
+  const items: LogDisplayItem[] = [];
+  let quietStartEv: DomainEvent | null = null;
+  let quietEndEv: DomainEvent | null = null;
+  let quietStartIdx = -1;
+  let quietCount = 0;
+
+  const flushQuietRun = (): void => {
+    if (quietStartEv === null || quietEndEv === null || quietCount === 0) {
+      return;
+    }
+    if (quietCount === 1) {
+      items.push({
+        id: `quiet-${String(quietStartEv.month)}-${String(quietStartIdx)}`,
+        text: formatDomainEvent(quietStartEv, birthMonth, world),
+        isMilestone: false
+      });
+    } else {
+      items.push({
+        id: `streak-${String(quietStartEv.month)}-${String(quietEndEv.month)}-${String(quietStartIdx)}`,
+        text: formatText(world.catalog, "ui.logStreakSummary", {
+          start: formatCalendarMonth(quietStartEv.month),
+          end: formatCalendarMonth(quietEndEv.month),
+          count: quietCount
+        }),
+        isMilestone: false
+      });
+    }
+    quietStartEv = null;
+    quietEndEv = null;
+    quietStartIdx = -1;
+    quietCount = 0;
+  };
+
+  for (let i = 0; i < events.length; i += 1) {
+    const ev = events[i];
+    if (ev === undefined) {
+      continue;
+    }
+    if (ev.kind === "encounter-presented" && resolvedInstanceIds.has(ev.instanceId)) {
+      continue;
+    }
+    if (!isMilestoneEvent(ev) && ev.kind !== "encounter-presented") {
+      if (quietStartEv === null) {
+        quietStartEv = ev;
+        quietStartIdx = i;
+      }
+      quietEndEv = ev;
+      quietCount += 1;
+      continue;
+    }
+    flushQuietRun();
+    items.push({
+      id: `${ev.kind}-${String(ev.month)}-${String(i)}`,
+      text: formatDomainEvent(ev, birthMonth, world),
+      isMilestone: isMilestoneEvent(ev)
+    });
+  }
+  flushQuietRun();
+  return items;
+}
+
 export function formatEncounterChoicePreview(
   catalog: KoreanCatalog,
   choice: Readonly<{
     minCashCents?: number | undefined;
     minSkill?: Readonly<{ skillId: string; level: number }> | undefined;
     outcomes: readonly Readonly<{
+      arrearsDeltaCents?: number | undefined;
       legalPenalty?: Readonly<{ incarceratedMonths: number }> | undefined;
       healthEffect?: Readonly<{ condition?: string | undefined }> | undefined;
+      relationshipEffect?: Readonly<Record<string, unknown>> | undefined;
       startTrainingProgramId?: string | undefined;
     }>[];
   }>
@@ -493,6 +579,12 @@ export function formatEncounterChoicePreview(
   }
   if (choice.outcomes.some((o) => o.startTrainingProgramId !== undefined)) {
     hints.push("훈련 연계");
+  }
+  if (choice.outcomes.some((o) => o.relationshipEffect !== undefined)) {
+    hints.push("인물·관계 변화");
+  }
+  if (choice.outcomes.some((o) => (o.arrearsDeltaCents ?? 0) < 0)) {
+    hints.push("미납 경감");
   }
   if (choice.outcomes.some((o) => (o.legalPenalty?.incarceratedMonths ?? 0) > 0)) {
     hints.push("법적 위험 있음");

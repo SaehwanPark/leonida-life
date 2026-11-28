@@ -29,7 +29,7 @@ export const AgeMortalityBandSchema = z
     classification: EvidenceClassificationSchema
   })
   .refine((band) => band.minAgeYears <= band.maxAgeYearsInclusive, {
-    message: "minAgeYears must be <= maxAgeYearsInclusive"
+    error: "minAgeYears must be <= maxAgeYearsInclusive"
   });
 
 export const RegionDefinitionSchema = z.object({
@@ -73,7 +73,7 @@ export const OrganizationDefinitionSchema = z
     classification: EvidenceClassificationSchema
   })
   .refine((o) => o.initialAnonymousCount <= o.capacity, {
-    message: "initialAnonymousCount must be <= capacity"
+    error: "initialAnonymousCount must be <= capacity"
   });
 
 export const AuthoredNpcDefinitionSchema = z.object({
@@ -141,7 +141,7 @@ export const BirthStratumSchema = z
   ])
   .refine(
     (s) => s.originKind !== "family" || s.siblingCountMin <= s.siblingCountMax,
-    { message: "siblingCountMin must be <= siblingCountMax" }
+    { error: "siblingCountMin must be <= siblingCountMax" }
   );
 
 export const OccupationDefinitionSchema = z.object({
@@ -307,7 +307,7 @@ export const EncounterDefinitionSchema = z
     classification: EvidenceClassificationSchema
   })
   .refine((enc) => enc.minAgeMonths <= enc.maxAgeMonthsInclusive, {
-    message: "minAgeMonths must be <= maxAgeMonthsInclusive"
+    error: "minAgeMonths must be <= maxAgeMonthsInclusive"
   });
 
 export const WorldPackSchema = z.object({

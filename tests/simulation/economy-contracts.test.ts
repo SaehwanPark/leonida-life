@@ -7,7 +7,8 @@ import {
   asChoiceId,
   asEncounterId,
   asEncounterInstanceId,
-  asHouseholdId
+  asHouseholdId,
+  asRegionId
 } from "../../src/domain/types.js";
 import { exportSaveJson, importSaveJson } from "../../src/persistence/saveEnvelope.js";
 import {
@@ -19,6 +20,7 @@ import {
   calculateMonthlyTimeBudget,
   calculateNetWorthCents,
   calculateOutOfPocketMedicalCostCents,
+  calculateSingleAdultBaselineCostCents,
   getHousingMonthlyRentCents,
   selectEligibleOccupations
 } from "../../src/simulation/economy.js";
@@ -28,8 +30,11 @@ import { stepNonPlayerOrganizationLifecycle } from "../../src/simulation/populat
 import { createRngStreams } from "../../src/simulation/prng.js";
 import {
   addChildToHousehold,
+  assignCharacterEmployment,
   buildIndependentAdultHousehold,
   createNpcCharacter,
+  ensureNpcIndependentHousehold,
+  mergeIntoJointHousehold,
   moveCharacterToHousehold,
   terminateCharacterEmployment,
   upsertRelationship
@@ -1401,5 +1406,479 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
       }
     }
     expect(state.currentMonth).toBe(addMonths(initial.currentMonth, 12));
+  });
+
+  it("E2: family housing upgrades, downgrades, and eviction keep spouse and child together with consistent costs", () => {
+    const noEncounterWorld = {
+      ...world,
+      pack: { ...world.pack, sharedShocks: [], encounters: [] }
+    };
+    const initial = makeHealthyAdult("e2-family-housing", 240);
+    const basePlayer = initial.characters[initial.playerId];
+    if (basePlayer === undefined) {
+      return;
+    }
+    const region = noEncounterWorld.regionsById.get(basePlayer.regionId);
+    if (region === undefined) {
+      return;
+    }
+
+    const unemployedBase = terminateCharacterEmployment(
+      basePlayer,
+      initial.organizations,
+      initial.currentMonth,
+      { kind: "unemployed" }
+    );
+    let state: GameState = {
+      ...initial,
+      phase: { kind: "advancing" },
+      organizations: unemployedBase.organizations,
+      characters: {
+        ...initial.characters,
+        [basePlayer.id]: {
+          ...unemployedBase.character,
+          cashCents: asCents(5000000),
+          savingsAssetsCents: asCents(0),
+          arrearsCents: asCents(0),
+          debts: [],
+          training: null,
+          business: null,
+          health: DEFAULT_HEALTH_STATE,
+          benefits: {
+            foodAssistanceActive: false,
+            healthSubsidyActive: false,
+            independentLivingSupportActive: false
+          }
+        }
+      },
+      policy: {
+        savingsFocus: "balanced",
+        activityFocus: "balanced",
+        careerFocus: "steady"
+      }
+    };
+
+    // Leave origin/care into independent studio-rental first
+    if (state.characters[state.playerId]?.housingTier === "shared-room") {
+      const firstUpg = step(state, { kind: "perform-action", action: "upgrade-housing" }, noEncounterWorld);
+      expect(firstUpg.kind).toBe("accepted");
+      if (firstUpg.kind !== "accepted") {
+        return;
+      }
+      state = firstUpg.transition.state;
+    }
+
+    const independentPlayer = state.characters[state.playerId];
+    if (independentPlayer === undefined) {
+      return;
+    }
+
+    // Verify solo homeowner baseline has zero phantom sharedHouseholdCostDelta
+    const soloOneBed = step(state, { kind: "perform-action", action: "upgrade-housing" }, noEncounterWorld);
+    expect(soloOneBed.kind).toBe("accepted");
+    if (soloOneBed.kind !== "accepted") {
+      return;
+    }
+    const soloOwned = step(
+      soloOneBed.transition.state,
+      { kind: "perform-action", action: "upgrade-housing" },
+      noEncounterWorld
+    );
+    expect(soloOwned.kind).toBe("accepted");
+    if (soloOwned.kind !== "accepted") {
+      return;
+    }
+    const soloOwnedPlayer = soloOwned.transition.state.characters[state.playerId];
+    const soloOwnedHh =
+      soloOwnedPlayer !== undefined ? soloOwned.transition.state.households[soloOwnedPlayer.householdId] : undefined;
+    expect(soloOwnedHh?.monthlyEssentialCostCents).toBe(
+      calculateSingleAdultBaselineCostCents("owned-home", region.adultMonthlyEssentialCostCents)
+    );
+
+    // Return to studio-rental before forming joint family household
+    const down1 = step(soloOwned.transition.state, { kind: "perform-action", action: "downgrade-housing" }, noEncounterWorld);
+    expect(down1.kind).toBe("accepted");
+    if (down1.kind !== "accepted") {
+      return;
+    }
+    const down2 = step(down1.transition.state, { kind: "perform-action", action: "downgrade-housing" }, noEncounterWorld);
+    expect(down2.kind).toBe("accepted");
+    if (down2.kind !== "accepted") {
+      return;
+    }
+    state = down2.transition.state;
+
+    const pStudio = state.characters[state.playerId];
+    if (pStudio === undefined) {
+      return;
+    }
+    const spouseId = asCharacterId("char-e2-housing-spouse");
+    const spouseHh = ensureNpcIndependentHousehold(
+      state.households,
+      spouseId,
+      pStudio.regionId,
+      asCents(region.adultMonthlyEssentialCostCents)
+    );
+    const spouseNpc = createNpcCharacter({
+      id: spouseId,
+      name: "주거 테스트 배우자",
+      birthMonth: pStudio.birthMonth,
+      origin: "procedural",
+      resolution: "active",
+      lastUpdatedMonth: state.currentMonth,
+      regionId: pStudio.regionId,
+      householdId: spouseHh.householdId,
+      attributes: pStudio.attributes
+    });
+    let relationships = upsertRelationship(state.relationships, {
+      fromId: pStudio.id,
+      toId: spouseId,
+      kind: "spouse",
+      closenessDelta: 0.6,
+      trustDelta: 0.6,
+      month: state.currentMonth
+    });
+    relationships = upsertRelationship(relationships, {
+      fromId: spouseId,
+      toId: pStudio.id,
+      kind: "spouse",
+      closenessDelta: 0.6,
+      trustDelta: 0.6,
+      month: state.currentMonth
+    });
+    const merged = mergeIntoJointHousehold({
+      characters: { ...state.characters, [spouseId]: spouseNpc },
+      households: spouseHh.households,
+      player: pStudio,
+      partner: spouseNpc,
+      adultBaseCostCents: region.adultMonthlyEssentialCostCents,
+      month: state.currentMonth
+    });
+    const withChild = addChildToHousehold({
+      characters: merged.characters,
+      households: merged.households,
+      relationships,
+      player: merged.characters[pStudio.id] ?? pStudio,
+      coParent: merged.characters[spouseId],
+      childName: "주거 테스트 자녀",
+      month: state.currentMonth
+    });
+    state = {
+      ...state,
+      characters: withChild.characters,
+      households: withChild.households,
+      relationships: withChild.relationships
+    };
+    const jointHhId = merged.jointHouseholdId;
+    const childId = withChild.child.id;
+    expect(validateGameState(state, noEncounterWorld)).toEqual([]);
+
+    // Upgrade joint household studio-rental -> one-bedroom -> owned-home without splitting family
+    for (const expectedTier of ["one-bedroom", "owned-home"] as const) {
+      const upg = step(state, { kind: "perform-action", action: "upgrade-housing" }, noEncounterWorld);
+      expect(upg.kind).toBe("accepted");
+      if (upg.kind !== "accepted") {
+        return;
+      }
+      state = upg.transition.state;
+      expect(state.characters[state.playerId]?.householdId).toBe(jointHhId);
+      expect(state.characters[spouseId]?.householdId).toBe(jointHhId);
+      expect(state.characters[childId]?.householdId).toBe(jointHhId);
+      expect(state.characters[state.playerId]?.housingTier).toBe(expectedTier);
+      expect(state.characters[spouseId]?.housingTier).toBe(expectedTier);
+      expect(state.characters[childId]?.housingTier).toBe(expectedTier);
+      expect(state.households[jointHhId]?.housingTypeKey).toBe(`housingTier.${expectedTier}`);
+      expect(validateGameState(state, noEncounterWorld)).toEqual([]);
+    }
+
+    // Advance 6 months and restore save while in owned-home joint household; verify shared cost stays active
+    for (let m = 0; m < 6; m += 1) {
+      const beforeP = state.characters[state.playerId];
+      const adv = step(state, { kind: "advance", maxMonths: 1 }, noEncounterWorld);
+      expect(adv.kind).toBe("accepted");
+      if (adv.kind !== "accepted") {
+        return;
+      }
+      state = adv.transition.state;
+      const afterP = state.characters[state.playerId];
+      if (beforeP === undefined || afterP === undefined) {
+        return;
+      }
+      const ownedBaseline = calculateSingleAdultBaselineCostCents(
+        "owned-home",
+        region.adultMonthlyEssentialCostCents
+      ) as number;
+      const expectedJointDelta = Math.round(region.adultMonthlyEssentialCostCents * 0.25) + 35000;
+      expect((beforeP.cashCents as number) - (afterP.cashCents as number)).toBe(
+        ownedBaseline + expectedJointDelta
+      );
+      expect(validateGameState(state, noEncounterWorld)).toEqual([]);
+    }
+
+    const saved = exportSaveJson(state, "e2-family-owned", "2026-11-27T00:00:00.000Z");
+    const restored = importSaveJson(saved, noEncounterWorld);
+    expect(restored.kind).toBe("ok");
+    if (restored.kind !== "ok") {
+      return;
+    }
+    state = restored.state;
+
+    // Downgrade owned-home -> one-bedroom preserves joint household and updates everyone
+    const down = step(state, { kind: "perform-action", action: "downgrade-housing" }, noEncounterWorld);
+    expect(down.kind).toBe("accepted");
+    if (down.kind !== "accepted") {
+      return;
+    }
+    state = down.transition.state;
+    expect(state.characters[state.playerId]?.housingTier).toBe("one-bedroom");
+    expect(state.characters[spouseId]?.housingTier).toBe("one-bedroom");
+    expect(state.characters[childId]?.housingTier).toBe("one-bedroom");
+    expect(state.households[jointHhId]?.housingTypeKey).toBe("housingTier.one-bedroom");
+    expect(validateGameState(state, noEncounterWorld)).toEqual([]);
+
+    // Sustained arrears trigger eviction in joint household and update all members & household
+    const pBeforeEvict = state.characters[state.playerId];
+    if (pBeforeEvict === undefined) {
+      return;
+    }
+    const indebted: GameState = {
+      ...state,
+      characters: {
+        ...state.characters,
+        [state.playerId]: {
+          ...pBeforeEvict,
+          cashCents: asCents(0),
+          savingsAssetsCents: asCents(0),
+          arrearsCents: asCents(region.adultMonthlyEssentialCostCents * 4)
+        }
+      }
+    };
+    const evictRes = step(indebted, { kind: "advance", maxMonths: 1 }, noEncounterWorld);
+    expect(evictRes.kind).toBe("accepted");
+    if (evictRes.kind !== "accepted") {
+      return;
+    }
+    const afterEvict = evictRes.transition.state;
+    expect(
+      evictRes.transition.events.some(
+        (e) => e.kind === "housing-changed" && e.tier === "studio-rental" && e.reason === "eviction"
+      )
+    ).toBe(true);
+    expect(afterEvict.characters[afterEvict.playerId]?.housingTier).toBe("studio-rental");
+    expect(afterEvict.characters[spouseId]?.housingTier).toBe("studio-rental");
+    expect(afterEvict.characters[childId]?.housingTier).toBe("studio-rental");
+    expect(afterEvict.households[jointHhId]?.housingTypeKey).toBe("housingTier.studio-rental");
+    expect(validateGameState(afterEvict, noEncounterWorld)).toEqual([]);
+  });
+
+  it("E2: family region migration moves spouse and child together, releases org employment, and settles dissolved household balances", () => {
+    const noEncounterWorld = {
+      ...world,
+      pack: { ...world.pack, sharedShocks: [], encounters: [] }
+    };
+    const initial = makeHealthyAdult("e2-family-migration", 240);
+    const basePlayer = initial.characters[initial.playerId];
+    if (basePlayer === undefined) {
+      return;
+    }
+    const fromRegion = noEncounterWorld.regionsById.get(basePlayer.regionId);
+    const route = (noEncounterWorld.routesFromRegion.get(basePlayer.regionId) ?? [])[0];
+    if (fromRegion === undefined || route === undefined) {
+      return;
+    }
+    const toRegionId = asRegionId(route.toRegionId);
+    const destRegion = noEncounterWorld.regionsById.get(toRegionId);
+    if (destRegion === undefined) {
+      return;
+    }
+
+    let state: GameState = {
+      ...initial,
+      phase: { kind: "advancing" },
+      characters: {
+        ...initial.characters,
+        [basePlayer.id]: {
+          ...basePlayer,
+          cashCents: asCents(1000000),
+          savingsAssetsCents: asCents(0),
+          arrearsCents: asCents(0),
+          debts: [],
+          health: DEFAULT_HEALTH_STATE
+        }
+      }
+    };
+    if (state.characters[state.playerId]?.housingTier === "shared-room") {
+      const upg = step(state, { kind: "perform-action", action: "upgrade-housing" }, noEncounterWorld);
+      expect(upg.kind).toBe("accepted");
+      if (upg.kind !== "accepted") {
+        return;
+      }
+      state = upg.transition.state;
+    }
+
+    const pReady = state.characters[state.playerId];
+    if (pReady === undefined) {
+      return;
+    }
+    const spouseId = asCharacterId("char-e2-migrate-spouse");
+    const spouseHh = ensureNpcIndependentHousehold(
+      state.households,
+      spouseId,
+      pReady.regionId,
+      asCents(fromRegion.adultMonthlyEssentialCostCents)
+    );
+    const baseSpouse = createNpcCharacter({
+      id: spouseId,
+      name: "이주 테스트 배우자",
+      birthMonth: pReady.birthMonth,
+      origin: "procedural",
+      resolution: "active",
+      lastUpdatedMonth: state.currentMonth,
+      regionId: pReady.regionId,
+      householdId: spouseHh.householdId,
+      attributes: pReady.attributes
+    });
+    const localOrg = Object.values(state.organizations).find(
+      (org) =>
+        org.regionId === pReady.regionId &&
+        org.status === "operating" &&
+        org.knownMemberIds.length + org.anonymousMemberCount < org.capacity
+    );
+    const localOcc = noEncounterWorld.pack.occupations.find(
+      (o) =>
+        (o.regionIds === undefined || o.regionIds.includes(pReady.regionId)) &&
+        o.barredByLegalRecord !== true &&
+        o.requiredCredential === undefined &&
+        o.requiredSkill === undefined
+    );
+    expect(localOrg).toBeDefined();
+    expect(localOcc).toBeDefined();
+    if (localOrg === undefined || localOcc === undefined) {
+      return;
+    }
+    const hired = assignCharacterEmployment(
+      baseSpouse,
+      {
+        occupationId: localOcc.id,
+        employerNameKey: localOrg.nameKey,
+        employerOrgId: localOrg.id,
+        monthlyWageCents: localOcc.monthlyWageCents
+      },
+      state.currentMonth,
+      noEncounterWorld,
+      state.organizations
+    );
+    expect(hired.ok).toBe(true);
+    if (!hired.ok) {
+      return;
+    }
+
+    let relationships = upsertRelationship(state.relationships, {
+      fromId: pReady.id,
+      toId: spouseId,
+      kind: "spouse",
+      closenessDelta: 0.6,
+      trustDelta: 0.6,
+      month: state.currentMonth
+    });
+    relationships = upsertRelationship(relationships, {
+      fromId: spouseId,
+      toId: pReady.id,
+      kind: "spouse",
+      closenessDelta: 0.6,
+      trustDelta: 0.6,
+      month: state.currentMonth
+    });
+    const merged = mergeIntoJointHousehold({
+      characters: { ...state.characters, [spouseId]: hired.character },
+      households: spouseHh.households,
+      player: pReady,
+      partner: hired.character,
+      adultBaseCostCents: fromRegion.adultMonthlyEssentialCostCents,
+      month: state.currentMonth
+    });
+    const withChild = addChildToHousehold({
+      characters: merged.characters,
+      households: merged.households,
+      relationships,
+      player: merged.characters[pReady.id] ?? pReady,
+      coParent: merged.characters[spouseId],
+      childName: "이주 테스트 자녀",
+      month: state.currentMonth
+    });
+    const oldJointHh = withChild.households[merged.jointHouseholdId];
+    if (oldJointHh === undefined) {
+      return;
+    }
+    const residualCash = 15000;
+    const residualArrears = 5000;
+    state = {
+      ...state,
+      characters: withChild.characters,
+      households: {
+        ...withChild.households,
+        [oldJointHh.id]: {
+          ...oldJointHh,
+          cashCents: asCents(residualCash),
+          arrearsCents: asCents(residualArrears)
+        }
+      },
+      organizations: hired.organizations,
+      relationships: withChild.relationships
+    };
+    expect(state.organizations[localOrg.id]?.knownMemberIds).toContain(spouseId);
+    expect(validateGameState(state, noEncounterWorld)).toEqual([]);
+
+    const cashBeforeMove = state.characters[state.playerId]?.cashCents as number;
+    const arrearsBeforeMove = state.characters[state.playerId]?.arrearsCents as number;
+    const moveRes = step(state, { kind: "move-region", toRegionId }, noEncounterWorld);
+    expect(moveRes.kind).toBe("accepted");
+    if (moveRes.kind !== "accepted") {
+      return;
+    }
+    state = moveRes.transition.state;
+    const movedPlayer = state.characters[state.playerId];
+    const movedSpouse = state.characters[spouseId];
+    const movedChild = state.characters[withChild.child.id];
+    expect(movedPlayer?.regionId).toBe(toRegionId);
+    expect(movedSpouse?.regionId).toBe(toRegionId);
+    expect(movedChild?.regionId).toBe(toRegionId);
+    expect(movedSpouse?.resolution).toBe("active");
+    expect(movedChild?.resolution).toBe("active");
+    expect(movedSpouse?.householdId).toBe(movedPlayer?.householdId);
+    expect(movedChild?.householdId).toBe(movedPlayer?.householdId);
+    expect(movedSpouse?.housingTier).toBe("studio-rental");
+    expect(movedChild?.housingTier).toBe("studio-rental");
+    expect(movedSpouse?.employment.kind).toBe("unemployed");
+    expect(state.organizations[localOrg.id]?.knownMemberIds).not.toContain(spouseId);
+    expect(state.households[oldJointHh.id]).toBeUndefined();
+    expect(movedPlayer?.cashCents).toBe(
+      asCents(cashBeforeMove + residualCash - route.moveCostCents)
+    );
+    expect(movedPlayer?.arrearsCents).toBe(asCents(arrearsBeforeMove + residualArrears));
+    expect(validateGameState(state, noEncounterWorld)).toEqual([]);
+
+    // Save/restore immediately after migration and advance 12 months in destination region
+    const saved = exportSaveJson(state, "e2-family-migrated", "2026-11-27T00:00:00.000Z");
+    const restored = importSaveJson(saved, noEncounterWorld);
+    expect(restored.kind).toBe("ok");
+    if (restored.kind !== "ok") {
+      return;
+    }
+    state = restored.state;
+    const destHhId = movedPlayer?.householdId;
+    for (let m = 0; m < 12; m += 1) {
+      const adv = step(state, { kind: "advance", maxMonths: 1 }, noEncounterWorld);
+      expect(adv.kind).toBe("accepted");
+      if (adv.kind !== "accepted") {
+        return;
+      }
+      state = adv.transition.state;
+      expect(state.characters[spouseId]?.householdId).toBe(destHhId);
+      expect(state.characters[withChild.child.id]?.householdId).toBe(destHhId);
+      expect(state.characters[spouseId]?.regionId).toBe(toRegionId);
+      expect(state.characters[withChild.child.id]?.regionId).toBe(toRegionId);
+      expect(validateGameState(state, noEncounterWorld)).toEqual([]);
+    }
   });
 });

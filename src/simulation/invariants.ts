@@ -259,11 +259,39 @@ export function validateGameState(
           `Character ${char.id} region ${char.regionId} mismatches household ${hh.id} region ${hh.regionId}`
         );
       }
+      if (
+        char.id === state.playerId &&
+        hh.housingTypeKey.startsWith("housingTier.") &&
+        char.survival.kind === "alive"
+      ) {
+        const expectedTier = hh.housingTypeKey.slice("housingTier.".length);
+        if (char.housingTier !== expectedTier) {
+          push(
+            "household-housing-tier-mismatch",
+            `Player ${char.id} housingTier ${char.housingTier} mismatches household ${hh.id} ${hh.housingTypeKey}`
+          );
+        }
+      }
     }
 
     for (const gid of char.guardianIds) {
       if (gid === char.id || !(gid in state.characters)) {
         push("invalid-guardian-ref", `Character ${char.id} has invalid guardianId ${gid}`);
+      }
+    }
+
+    if (char.survival.kind === "alive" && deriveAgeYears(char.birthMonth, state.currentMonth) < 18) {
+      const livingGuardians = char.guardianIds.filter(
+        (gid) => state.characters[gid]?.survival.kind === "alive"
+      );
+      if (
+        livingGuardians.length > 0 &&
+        !livingGuardians.some((gid) => state.characters[gid]?.householdId === char.householdId)
+      ) {
+        push(
+          "minor-separated-from-living-guardian",
+          `Minor ${char.id} in household ${char.householdId} has no living guardian in the same household`
+        );
       }
     }
 

@@ -27,7 +27,11 @@ import {
   type RegionId,
   type Resolution
 } from "../domain/types.js";
-import { DEFAULT_HEALTH_STATE, calculateCountableMonthlyIncomeCents } from "./economy.js";
+import {
+  DEFAULT_HEALTH_STATE,
+  calculateCountableMonthlyIncomeCents,
+  calculateSingleAdultBaselineCostCents
+} from "./economy.js";
 import type { Organization } from "../domain/world.js";
 import {
   hireEmployeeIntoOrganization,
@@ -650,7 +654,10 @@ export function mergeIntoJointHousehold(params: Readonly<{
     ? allocateUniqueId(`hh-joint-${String(month)}`, params.households, asHouseholdId)
     : player.householdId;
 
-  const jointCost = asCents(Math.round(adultBaseCostCents * 1.35));
+  const jointCost = asCents(
+    (calculateSingleAdultBaselineCostCents(player.housingTier, adultBaseCostCents) as number) +
+      Math.round(adultBaseCostCents * 0.25)
+  );
   const combinedIncome = asCents(
     (calculateCountableMonthlyIncomeCents(player) as number) +
       (calculateCountableMonthlyIncomeCents(partner) as number)
@@ -685,7 +692,12 @@ export function mergeIntoJointHousehold(params: Readonly<{
   const nextCharacters: Record<string, Character> = {
     ...params.characters,
     [player.id]: { ...player, householdId: jointHhId },
-    [partner.id]: { ...partner, householdId: jointHhId, regionId: player.regionId }
+    [partner.id]: {
+      ...partner,
+      householdId: jointHhId,
+      regionId: player.regionId,
+      housingTier: player.housingTier
+    }
   };
 
   return {

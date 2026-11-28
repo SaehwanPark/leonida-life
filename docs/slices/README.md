@@ -11,3 +11,4 @@
 - [Zod·Vitest 의존성 보안 권고 수정](2026-11-28-dependency-advisory-remediation.md)
 - [타이틀·이어하기·저장 관리 흐름](2026-11-28-title-save-management.md)
 - [출생 조건 미리보기와 확정 전 리롤](2026-11-28-birth-preview-reroll.md)
+- [사망 후 생애 결산과 재열람 경로](2026-11-28-death-summary-paths.md)

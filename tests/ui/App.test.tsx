@@ -41,7 +41,16 @@ async function renderFreshLife(saveStore: SaveStore): Promise<void> {
   await startLifeFromTitle("ui-render-fresh-life");
 }
 
-describe("App UI integration (DET-01, SAVE-01/02, UX-01/02)", () => {
+function createEarlyEndedState(seed: string): GameState {
+  const initial = initialize(seed, world);
+  const death = step(initial, { kind: "advance", maxMonths: 1 }, world);
+  if (death.kind !== "accepted" || death.transition.state.phase.kind !== "ended") {
+    throw new Error(`Expected ${seed} to reach an early death after one month`);
+  }
+  return death.transition.state;
+}
+
+describe("App UI integration (DET-01, SAVE-01/02, UX-01/02/04)", () => {
   it("DET-01: matches UI command trace and rendered state against headless CLI step-by-step", async () => {
     const store = new MemorySaveStore();
     render(<App saveStore={store} />);
@@ -435,6 +444,117 @@ describe("App UI integration (DET-01, SAVE-01/02, UX-01/02)", () => {
     fireEvent.click(screen.getByRole("button", { name: "저장 관리" }));
     expect(screen.getByRole("heading", { name: "저장 관리" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "자동 저장 이어하기" })).toBeInTheDocument();
+  });
+
+  it("UX-04 / LIFE-04 / END-01 / SAVE-02: reviews an early ending through title and candidate preview", async () => {
+    const store = new MemorySaveStore();
+    const endedState = createEarlyEndedState("ux-audit-131");
+    await store.saveSlot(AUTOSAVE_SLOT_NAME, endedState, "2026-11-28T00:00:00.000Z");
+    await store.saveSlot("death-record", endedState, "2026-11-28T00:00:00.000Z");
+    const savedNamedEnding = await store.loadSlot("death-record");
+
+    const endedStateSnapshot = structuredClone(endedState);
+    const rejectedAdvance = step(endedState, { kind: "advance", maxMonths: 1 }, world);
+    expect(rejectedAdvance.kind).toBe("rejected");
+    if (rejectedAdvance.kind === "rejected") {
+      expect(rejectedAdvance.reason).toBe("ended");
+    }
+    expect(endedState).toEqual(endedStateSnapshot);
+
+    render(<App saveStore={store} />);
+    const savedEndingButton = await screen.findByRole("button", { name: "결산 확인" });
+    fireEvent.click(savedEndingButton);
+    const summary = await screen.findByRole("region", { name: "생애 결산" });
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "생애 결산" })).toHaveFocus()
+    );
+    expect(summary).toHaveTextContent("마야 산토스 — 0세 1개월");
+    expect(summary).toHaveTextContent("성인기에 이르기 전 생애가 끝났습니다.");
+    expect(summary).not.toHaveTextContent("학력 상태:");
+    expect(summary).not.toHaveTextContent("고용 상태:");
+    expect(screen.getByRole("complementary", { name: "현재 인물 요약" })).not.toHaveTextContent("고용 상태");
+    expect(summary).toHaveTextContent("루카스 산토스");
+    expect(summary).toHaveTextContent("가구 공동 현금:");
+    expect(summary).toHaveTextContent("개인·가구 미납금 합계:");
+    expect(summary).not.toHaveTextContent("개인 미납금:");
+    expect(screen.queryByRole("button", { name: "1개월 진행" })).not.toBeInTheDocument();
+
+    const recordDetails = summary.querySelector("details");
+    const showRecord = within(summary).getByText("생애 기록 보기");
+    fireEvent.click(showRecord);
+    expect(recordDetails).toHaveAttribute("open");
+    expect(recordDetails).toHaveTextContent("[2008년 3월]");
+    expect(recordDetails).toHaveTextContent("태어났다.");
+    expect(recordDetails).toHaveTextContent("생을 마감했다.");
+    const savedSummaryText = summary.textContent;
+    const savedRecordText = recordDetails?.textContent;
+    fireEvent.click(showRecord);
+    expect(recordDetails).not.toHaveAttribute("open");
+
+    fireEvent.click(screen.getByRole("button", { name: "타이틀로" }));
+    fireEvent.click(screen.getByRole("button", { name: "저장 관리" }));
+    const namedEndingItem = screen.getByText("death-record").closest("li");
+    if (namedEndingItem === null) {
+      throw new Error("Expected the named ending save to appear in save management");
+    }
+    fireEvent.click(within(namedEndingItem).getByRole("button", { name: "불러오기" }));
+    const namedEndingSummary = await screen.findByRole("region", { name: "생애 결산" });
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "생애 결산" })).toHaveFocus()
+    );
+    expect(namedEndingSummary.textContent).toBe(savedSummaryText);
+    expect(namedEndingSummary.querySelector("details")?.textContent).toBe(savedRecordText);
+
+    fireEvent.click(screen.getByRole("button", { name: "타이틀로" }));
+    const currentEndingButton = await screen.findByRole("button", {
+      name: "결산과 생애 기록 다시 보기"
+    });
+    fireEvent.click(currentEndingButton);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "생애 결산" })).toHaveFocus()
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "타이틀" }));
+    fireEvent.click(screen.getByRole("button", { name: "새 인생 시작" }));
+    await screen.findByRole("heading", { name: "출생 조건 미리보기" });
+    expect(screen.getByText(/현재 결산과 기록은 새 생애를 확정하기 전까지/)).toBeInTheDocument();
+    const candidateSeed = screen.getByText(/^시드:/).textContent;
+    fireEvent.click(screen.getByRole("button", { name: "현재 결산 다시 보기" }));
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "생애 결산" })).toHaveFocus()
+    );
+    fireEvent.click(screen.getByRole("button", { name: "출생 후보로 돌아가기" }));
+    expect(screen.getByRole("heading", { name: "출생 조건 미리보기" })).toBeInTheDocument();
+    expect(screen.getByText(/^시드:/).textContent).toBe(candidateSeed);
+
+    fireEvent.click(screen.getByRole("button", { name: "이 삶 시작" }));
+    await screen.findByRole("heading", { name: "생애 기록" });
+    const replacementAutosave = await store.loadSlot(AUTOSAVE_SLOT_NAME);
+    expect(replacementAutosave?.ended).toBe(false);
+    expect(replacementAutosave?.seed).not.toBe("ux-audit-131");
+    expect(await store.loadSlot("death-record")).toEqual(savedNamedEnding);
+  });
+
+  it("UX-04 / SAVE-02: reviews an ended autosave from birth preview without losing the candidate", async () => {
+    const store = new MemorySaveStore();
+    const endedState = createEarlyEndedState("ux-audit-131");
+    await store.saveSlot(AUTOSAVE_SLOT_NAME, endedState, "2026-11-28T00:00:00.000Z");
+
+    render(<App saveStore={store} />);
+    fireEvent.click(await screen.findByRole("button", { name: "새 인생 시작" }));
+    await screen.findByRole("heading", { name: "출생 조건 미리보기" });
+    expect(screen.getByText(/종료 자동 저장은 새 생애를 확정하면 교체됩니다/)).toBeInTheDocument();
+    const candidateSeed = screen.getByText(/^시드:/).textContent;
+
+    fireEvent.click(screen.getByRole("button", { name: "자동 저장 결산 보기" }));
+    const summary = await screen.findByRole("region", { name: "생애 결산" });
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "생애 결산" })).toHaveFocus()
+    );
+    expect(summary).toHaveTextContent("마야 산토스 — 0세 1개월");
+    fireEvent.click(screen.getByRole("button", { name: "출생 후보로 돌아가기" }));
+    await screen.findByRole("heading", { name: "출생 조건 미리보기" });
+    expect(screen.getByText(/^시드:/).textContent).toBe(candidateSeed);
   });
 
   it("D2: filters milestone events cleanly in life log without mutating underlying state", async () => {

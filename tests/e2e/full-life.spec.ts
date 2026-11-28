@@ -9,7 +9,7 @@ async function pressEnterOn(locator: Locator, page: Page): Promise<void> {
   await page.keyboard.press("Enter");
 }
 
-test.describe("Leonida Life E2E (UX-01/02/03, LANG-01, EVT-02, SAVE-01/02)", () => {
+test.describe("Leonida Life E2E (UX-01/02/03/04, LANG-01, EVT-02, SAVE-01/02)", () => {
   test("keyboard-only title, save management, full playthrough, reload, and replay", async ({
     page
   }) => {
@@ -68,7 +68,7 @@ test.describe("Leonida Life E2E (UX-01/02/03, LANG-01, EVT-02, SAVE-01/02)", () 
     await expect(firstChoiceBtn).toBeVisible();
 
     // EVT-02 / SAVE-02: save a named slot from management, reload to the title, restore it, and compare the outcome.
-    await pressEnterOn(page.getByRole("button", { name: "타이틀" }), page);
+    await pressEnterOn(page.getByRole("button", { name: "타이틀", exact: true }), page);
     await pressEnterOn(page.getByRole("button", { name: "저장 관리" }), page);
     await pressEnterOn(page.getByRole("button", { name: "현재 상태 저장" }), page);
     const slotItem = page.locator("li", { hasText: "slot-1" });
@@ -107,7 +107,7 @@ test.describe("Leonida Life E2E (UX-01/02/03, LANG-01, EVT-02, SAVE-01/02)", () 
     expect(restoredLastLogEntry).toBe(directLastLogEntry);
 
     // SAVE-01: Invalid JSON import via keyboard shows Korean error without removing existing slot
-    await pressEnterOn(page.getByRole("button", { name: "타이틀" }), page);
+    await pressEnterOn(page.getByRole("button", { name: "타이틀", exact: true }), page);
     await pressEnterOn(page.getByRole("button", { name: "저장 관리" }), page);
     const importArea = page.getByLabel("JSON 가져오기");
     await importArea.focus();
@@ -134,24 +134,99 @@ test.describe("Leonida Life E2E (UX-01/02/03, LANG-01, EVT-02, SAVE-01/02)", () 
       }
     }
 
-    await expect(page.getByRole("heading", { name: "생애 결산" })).toBeVisible();
+    const endingHeading = page.getByRole("heading", { name: "생애 결산" });
+    await expect(endingHeading).toBeFocused();
+    const endingRegion = page.getByRole("region", { name: "생애 결산" });
+    await expect(endingRegion).toContainText("기록에서 확인할 수 있는 인연");
+    await expect(endingRegion).toContainText("가구 공동 현금");
+    await expect(endingRegion).toContainText("개인·가구 미납금 합계");
+    await expect(endingRegion).not.toContainText("개인 미납금:");
+    await expect(page.getByRole("button", { name: "다음 선택까지 진행" })).toHaveCount(0);
+    const summaryRecordToggle = page.getByText("생애 기록 보기", { exact: true });
+    await pressEnterOn(summaryRecordToggle, page);
+    const endingRecordDetails = page.locator("details[open]");
+    await expect(endingRecordDetails).toContainText("생을 마감했다.");
+    const endingRecordTextBeforeReload = await endingRecordDetails.innerText();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("details[open]")).toHaveCount(0);
     const finalBody = await page.locator("main").innerText();
     expect(finalBody).not.toMatch(/ui\.|encounter\.|error\.|\{[a-zA-Z0-9_]+\}/);
     expect(finalBody).not.toMatch(/\(으\)로|을\(를\)|이\(가\)|은\(는\)/);
 
-    // SAVE-02: the ended autosave remains resumable from the title screen.
-    await pressEnterOn(page.getByRole("button", { name: "타이틀" }), page);
-    await pressEnterOn(page.getByRole("button", { name: "자동 저장 이어하기" }), page);
-    await expect(page.getByRole("heading", { name: "생애 결산" })).toBeVisible();
+    // UX-04 / SAVE-02: title and a reloaded ended autosave reopen the same record.
+    const endingTextBeforeReload = await endingRegion.innerText();
+    await pressEnterOn(page.getByRole("button", { name: "타이틀", exact: true }), page);
+    const savedEndingButton = page.getByRole("button", { name: "결산 확인" });
+    await expect(savedEndingButton).toBeVisible();
+    await expect(page.getByRole("button", { name: "결산과 생애 기록 다시 보기" })).toBeVisible();
+    await page.reload();
+    await pressEnterOn(page.getByRole("button", { name: "결산 확인" }), page);
+    await expect(endingHeading).toBeFocused();
+    await expect(page.locator("details[open]")).toHaveCount(0);
+    expect(await endingRegion.innerText()).toBe(endingTextBeforeReload);
+    await pressEnterOn(page.getByText("생애 기록 보기", { exact: true }), page);
+    const restoredEndingRecordDetails = page.locator("details[open]");
+    await expect(restoredEndingRecordDetails).toContainText("생을 마감했다.");
+    expect(await restoredEndingRecordDetails.innerText()).toBe(endingRecordTextBeforeReload);
+    await page.keyboard.press("Enter");
+
+    await pressEnterOn(page.getByRole("button", { name: "타이틀로" }), page);
+    await pressEnterOn(page.getByRole("button", { name: "결산과 생애 기록 다시 보기" }), page);
+    await expect(endingHeading).toBeFocused();
 
     // Replay starts a fresh 0-year life via keyboard without deleting slot-1
     await pressEnterOn(page.getByRole("button", { name: "새 생애 시작하기" }), page);
+    await expect(page.getByRole("heading", { name: "출생 조건 미리보기" })).toBeFocused();
+    await expect(page.getByText(/현재 결산과 기록은 새 생애를 확정하기 전까지/)).toBeVisible();
+    await pressEnterOn(page.getByRole("button", { name: "현재 결산 다시 보기" }), page);
+    await expect(endingHeading).toBeFocused();
+    await pressEnterOn(page.getByRole("button", { name: "출생 후보로 돌아가기" }), page);
     await pressEnterOn(page.getByRole("button", { name: "이 삶 시작" }), page);
     await expect(page.getByText("0세 0개월")).toBeVisible();
-    await pressEnterOn(page.getByRole("button", { name: "타이틀" }), page);
+    await pressEnterOn(page.getByRole("button", { name: "타이틀", exact: true }), page);
     await pressEnterOn(page.getByRole("button", { name: "저장 관리" }), page);
     await expect(page.locator("li", { hasText: "slot-1" })).toBeVisible();
     await pressEnterOn(page.getByRole("button", { name: "현재 세션으로 돌아가기" }), page);
+  });
+
+  test("keyboard-only early death summarizes lived months and reopens from title and birth preview", async ({
+    page
+  }) => {
+    await page.goto("/");
+    const startLifeButton = page.getByRole("button", { name: "새 인생 시작" });
+    await pressEnterOn(page.locator("summary").filter({ hasText: "고급 설정 · 시드" }), page);
+    await page.getByLabel("시드").fill("ux-audit-131");
+    await pressEnterOn(startLifeButton, page);
+    await expect(page.getByRole("heading", { name: "출생 조건 미리보기" })).toBeFocused();
+    await pressEnterOn(page.getByRole("button", { name: "이 삶 시작" }), page);
+    await pressEnterOn(page.getByRole("button", { name: "1개월 진행" }), page);
+
+    const endingHeading = page.getByRole("heading", { name: "생애 결산" });
+    await expect(endingHeading).toBeFocused();
+    const summary = page.getByRole("region", { name: "생애 결산" });
+    await expect(summary).toContainText("0세 1개월");
+    await expect(summary).toContainText("성인기에 이르기 전 생애가 끝났습니다.");
+    await expect(summary).toContainText("루카스 산토스");
+    await expect(summary).not.toContainText("학력 상태:");
+    await expect(summary).not.toContainText("고용 상태:");
+    await expect(page.getByRole("complementary", { name: "현재 인물 요약" })).not.toContainText("고용 상태");
+
+    const recordToggle = page.getByText("생애 기록 보기", { exact: true });
+    await pressEnterOn(recordToggle, page);
+    await expect(page.locator("details[open]")).toContainText("태어났다.");
+    await expect(page.locator("details[open]")).toContainText("생을 마감했다.");
+    await page.keyboard.press("Enter");
+    await pressEnterOn(page.getByRole("button", { name: "타이틀로" }), page);
+    await pressEnterOn(page.getByRole("button", { name: "결산과 생애 기록 다시 보기" }), page);
+    await expect(endingHeading).toBeFocused();
+
+    await pressEnterOn(page.getByRole("button", { name: "새 생애 시작하기" }), page);
+    await expect(page.getByRole("button", { name: "현재 결산 다시 보기" })).toBeVisible();
+    await pressEnterOn(page.getByRole("button", { name: "현재 결산 다시 보기" }), page);
+    await expect(endingHeading).toBeFocused();
+    await pressEnterOn(page.getByRole("button", { name: "출생 후보로 돌아가기" }), page);
+    await pressEnterOn(page.getByRole("button", { name: "뒤로" }), page);
+    await expect(startLifeButton).toBeFocused();
   });
 
   test("keyboard-only care birth preview can be rerolled and returned without starting", async ({

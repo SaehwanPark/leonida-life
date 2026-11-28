@@ -105,7 +105,7 @@ import {
   type RngStreams
 } from "./prng.js";
 
-export const ENGINE_VERSION = "0.5.0" as const;
+export const ENGINE_VERSION = "0.5.1" as const;
 
 export type PlayerPolicy = Readonly<{
   savingsFocus: SavingsFocus;
@@ -983,9 +983,17 @@ function advanceActiveNpcsAndGuardians(params: Readonly<{
     }
 
     // Employed adult siblings leave origin childhood household for independent households
+    const isPlayerSibling =
+      isInPlayerHousehold &&
+      nextRelationships.some(
+        (relationship) =>
+          relationship.kind === "sibling" &&
+          ((relationship.fromId === params.player.id && relationship.toId === stepOut.character.id) ||
+            (relationship.fromId === stepOut.character.id && relationship.toId === params.player.id))
+      );
     if (
       !stepOut.diedThisMonth &&
-      isInPlayerHousehold &&
+      isPlayerSibling &&
       !householdBefore.guardianIds.includes(stepOut.character.id) &&
       deriveAgeMonths(stepOut.character.birthMonth, nextMonth) >= ADULTHOOD_MONTHS &&
       stepOut.character.employment.kind === "employed"

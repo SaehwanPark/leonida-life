@@ -18,6 +18,7 @@ import {
 } from "../../src/persistence/saveEnvelope.js";
 import {
   DEFAULT_HEALTH_STATE,
+  calculateCountableMonthlyIncomeCents,
   calculateOutOfPocketMedicalCostCents,
   stepCharacterHealth
 } from "../../src/simulation/economy.js";
@@ -586,6 +587,42 @@ describe("Mixed-resolution population, organization, and world shocks (M4)", () 
       cur.relationships.find((r) => r.fromId === cur.playerId && r.toId === metRel.toId)?.kind
     ).toBe("spouse");
 
+    const joinedHouseholdId = joinedPlayer?.householdId;
+    const jointHousehold = cur.households[joinedHouseholdId ?? ""];
+    if (joinedPartner === undefined || joinedHouseholdId === undefined || jointHousehold === undefined) {
+      return;
+    }
+    const spouseEmployment =
+      joinedPartner.employment.kind === "employed"
+        ? joinedPartner.employment
+        : {
+            kind: "employed" as const,
+            occupationId: "port-retail-clerk",
+            employerNameKey: "employer.pg.harbor-mart",
+            monthlyWageCents: asCents(185000),
+            startedMonth: cur.currentMonth
+          };
+    const employedPartner = { ...joinedPartner, employment: spouseEmployment };
+    const spouseIncomeDelta =
+      (calculateCountableMonthlyIncomeCents(employedPartner) as number) -
+      (calculateCountableMonthlyIncomeCents(joinedPartner) as number);
+    cur = {
+      ...cur,
+      characters: {
+        ...cur.characters,
+        [metRel.toId]: employedPartner
+      },
+      households: {
+        ...cur.households,
+        [jointHousehold.id]: {
+          ...jointHousehold,
+          monthlyIncomeCents: asCents(
+            Math.max(0, (jointHousehold.monthlyIncomeCents as number) + spouseIncomeDelta)
+          )
+        }
+      }
+    };
+
     const hhCostBeforeChild = cur.households[joinedPlayer?.householdId ?? ""]?.monthlyEssentialCostCents ?? asCents(0);
 
     const childRes = step(
@@ -634,6 +671,50 @@ describe("Mixed-resolution population, organization, and world shocks (M4)", () 
     if (restored.kind === "ok") {
       expect(restored.state.relationships).toEqual(cur.relationships);
       expect(validateGameState(restored.state, world)).toEqual([]);
+
+      const targetMonth = addMonths(restored.state.currentMonth, 12);
+      let longitudinalState = restored.state;
+      for (
+        let stepIdx = 0;
+        stepIdx < 48 && longitudinalState.currentMonth < targetMonth;
+        stepIdx += 1
+      ) {
+        if (longitudinalState.phase.kind === "awaiting-choice") {
+          const choiceId = longitudinalState.phase.encounter.availableChoiceIds[0];
+          if (choiceId === undefined) {
+            break;
+          }
+          const result = step(
+            longitudinalState,
+            {
+              kind: "choose",
+              encounterId: longitudinalState.phase.encounter.encounterId,
+              choiceId
+            },
+            world
+          );
+          if (result.kind === "accepted") {
+            longitudinalState = result.transition.state;
+          }
+        } else if (longitudinalState.phase.kind === "advancing") {
+          const result = step(longitudinalState, { kind: "advance", maxMonths: 1 }, world);
+          if (result.kind === "accepted") {
+            longitudinalState = result.transition.state;
+          }
+        }
+
+        expect(longitudinalState.characters[metRel.toId]?.householdId).toBe(joinedHouseholdId);
+        expect(
+          longitudinalState.relationships.find(
+            (relationship) =>
+              relationship.fromId === longitudinalState.playerId &&
+              relationship.toId === metRel.toId &&
+              relationship.kind === "spouse"
+          )
+        ).toBeDefined();
+      }
+      expect(longitudinalState.currentMonth).toBe(targetMonth);
+      expect(validateGameState(longitudinalState, world)).toEqual([]);
     }
   });
 
@@ -697,9 +778,9 @@ describe("Mixed-resolution population, organization, and world shocks (M4)", () 
     expect(employedNpcs.length).toBeGreaterThan(0);
 
     const sibAfter = sim.characters[siblingId];
-    if (sibAfter !== undefined && sibAfter.survival.kind === "alive" && sibAfter.employment.kind === "employed") {
-      expect(sibAfter.householdId).not.toBe("hh-origin");
-    }
+    expect(sibAfter?.survival.kind).toBe("alive");
+    expect(sibAfter?.employment.kind).toBe("employed");
+    expect(sibAfter?.householdId).not.toBe(sim.characters[sim.playerId]?.householdId);
     expect(validateGameState(sim, world)).toEqual([]);
   });
 

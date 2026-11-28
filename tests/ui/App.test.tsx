@@ -6,7 +6,7 @@ import { loadDefaultWorld } from "../../src/content/worldLoader.js";
 import type { ChoiceId } from "../../src/domain/types.js";
 import { asCents, asRegionId } from "../../src/domain/types.js";
 import { MemorySaveStore, type SaveStore } from "../../src/persistence/storage.js";
-import { exportSaveJson, importSaveJson } from "../../src/persistence/saveEnvelope.js";
+import { createSaveEnvelope, exportSaveJson, importSaveJson } from "../../src/persistence/saveEnvelope.js";
 import { initialize, step, type GameState } from "../../src/simulation/engine.js";
 import { validateGameState } from "../../src/simulation/invariants.js";
 import {
@@ -411,6 +411,94 @@ describe("App UI integration (DET-01, SAVE-01, UX-01)", () => {
       }
     });
   });
+
+  it.each([
+    {
+      seed: "ux-audit-10",
+      careType: "foster",
+      currentHousingKey: "housing.foster.home",
+      legacyHousingKey: "housing.foster",
+      housingLabel: "위탁 가정 주택",
+      carePlacementLabel: "가정 외 보호(위탁보호)",
+      guardianLabel: "위탁 보호자"
+    },
+    {
+      seed: "ux-audit-110",
+      careType: "kinship",
+      currentHousingKey: "housing.kinship.home",
+      legacyHousingKey: "housing.kinship",
+      housingLabel: "친족 보호 가구",
+      carePlacementLabel: "가정 외 보호(친족 보호)",
+      guardianLabel: "친족 보호자"
+    }
+  ] as const)(
+    "LANG-01: resumes a prior $careType-care save and renders household details",
+    async (testCase) => {
+      const start = initialize(testCase.seed, world);
+      const advanced = step(start, { kind: "advance", maxMonths: 120 }, world);
+      expect(advanced.kind).toBe("accepted");
+      if (advanced.kind !== "accepted") {
+        return;
+      }
+
+      const protectedState = advanced.transition.state;
+      const player = protectedState.characters[protectedState.playerId];
+      expect(player?.carePlacement.kind).toBe("out-of-home-care");
+      if (player === undefined) {
+        throw new Error("Expected player in foster-care fixture");
+      }
+      const household = protectedState.households[player.householdId];
+      if (household === undefined) {
+        throw new Error("Expected protected household in fixture");
+      }
+      expect(household.housingTypeKey).toBe(testCase.currentHousingKey);
+
+      const currentEnvelope = createSaveEnvelope(
+        protectedState,
+        `prior-${testCase.careType}-care`,
+        "2026-11-28T00:00:00.000Z"
+      );
+      const legacyEnvelope = {
+        ...currentEnvelope,
+        engineVersion: "0.5.14",
+        state: {
+          ...currentEnvelope.state,
+          engineVersion: "0.5.14",
+          households: {
+            ...currentEnvelope.state.households,
+            [household.id]: {
+              ...currentEnvelope.state.households[household.id],
+              housingTypeKey: testCase.legacyHousingKey
+            }
+          }
+        }
+      };
+      const imported = importSaveJson(JSON.stringify(legacyEnvelope), world);
+      expect(imported.kind).toBe("ok");
+      if (imported.kind !== "ok") {
+        return;
+      }
+      expect(imported.state.phase).toEqual(protectedState.phase);
+
+      const store = new MemorySaveStore();
+      await store.saveSlot(AUTOSAVE_SLOT_NAME, imported.state, "2026-11-28T00:00:00.000Z");
+      render(<App saveStore={store} />);
+      const continueButton = await screen.findByRole("button", { name: "자동 저장 이어하기" });
+      fireEvent.click(continueButton);
+
+      const householdTab = await screen.findByRole("button", { name: "가구/관계" });
+      fireEvent.click(householdTab);
+      expect(screen.getByText(testCase.carePlacementLabel)).toBeInTheDocument();
+      expect(screen.getByText(testCase.housingLabel)).toBeInTheDocument();
+      expect(screen.getByText(new RegExp(`${testCase.guardianLabel}\\(보호자`))).toBeInTheDocument();
+
+      if (protectedState.phase.kind === "awaiting-choice") {
+        expect(screen.getByRole("button", { name: /^1\./ })).toBeInTheDocument();
+      } else {
+        expect(screen.getByRole("button", { name: /개월 진행/ })).toBeInTheDocument();
+      }
+    }
+  );
 
   it("G2 UI: collapses quiet routine streaks in compact view without mutating state and selects relationship targets", async () => {
     const store = new MemorySaveStore();

@@ -175,6 +175,128 @@ describe("AI playtest MCP server", () => {
     }
   });
 
+  it("renders foster and kinship housing after protection transitions and restores prior labels", async () => {
+    const cases = [
+      {
+        seed: "ux-audit-10",
+        housingKey: "housing.foster.home",
+        legacyHousingKey: "housing.foster",
+        housingLabel: "위탁 가정 주택"
+      },
+      {
+        seed: "ux-audit-110",
+        housingKey: "housing.kinship.home",
+        legacyHousingKey: "housing.kinship",
+        housingLabel: "친족 보호 가구"
+      }
+    ] as const;
+
+    for (const testCase of cases) {
+      const server = createPlaytestMcpServer();
+      const client = new Client({ name: "issue-62-care-transition-test", version: "1.0.0" });
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+
+      try {
+        await server.connect(serverTransport);
+        await client.connect(clientTransport);
+
+        const started = await client.callTool({
+          name: "start_life",
+          arguments: { seed: testCase.seed }
+        });
+        expect(started.isError).toBeFalsy();
+
+        const advanced = await client.callTool({
+          name: "advance_life",
+          arguments: { maxMonths: 120 }
+        });
+        expect(advanced.isError).toBeFalsy();
+        const state = readField(parseResult(advanced), "state");
+        const player = readField(state, "player");
+        expect(readString(state, "phase")).toMatch(/^(advancing|awaiting-choice)$/);
+        expect(readString(player, "carePlacement")).toContain("가정 외 보호");
+        expect(readField(readField(state, "household"), "housing")).toBe(testCase.housingLabel);
+
+        const relationships = readField(player, "relationships");
+        expect(
+          Array.isArray(relationships) &&
+            relationships.some((relationship) => readString(relationship, "kind") === "보호자")
+        ).toBe(true);
+
+        const log = await client.callTool({
+          name: "read_life_log",
+          arguments: { filter: "milestones", offset: 0, limit: 100 }
+        });
+        const logEntries = readField(parseResult(log), "entries");
+        expect(
+          Array.isArray(logEntries)
+            ? logEntries.filter((entry) => readString(entry, "kind") === "care-placement-changed")
+                .length
+            : 0
+        ).toBe(1);
+
+        const exported = await client.callTool({ name: "export_life_save", arguments: {} });
+        const saveJson = readField(parseResult(exported), "saveJson");
+        expect(typeof saveJson).toBe("string");
+        if (typeof saveJson !== "string") {
+          throw new Error("MCP save export did not return JSON text");
+        }
+        const priorSave = JSON.parse(saveJson) as {
+          engineVersion: string;
+          state: {
+            engineVersion: string;
+            playerId: string;
+            characters: Record<string, { householdId: string }>;
+            households: Record<string, { housingTypeKey: string }>;
+          };
+        };
+        const savedPlayer = priorSave.state.characters[priorSave.state.playerId];
+        if (savedPlayer === undefined) {
+          throw new Error("MCP save is missing its player");
+        }
+        const savedHousehold = priorSave.state.households[savedPlayer.householdId];
+        if (savedHousehold === undefined) {
+          throw new Error("MCP save is missing the player's household");
+        }
+        expect(savedHousehold.housingTypeKey).toBe(testCase.housingKey);
+        savedHousehold.housingTypeKey = testCase.legacyHousingKey;
+        priorSave.engineVersion = "0.5.14";
+        priorSave.state.engineVersion = "0.5.14";
+
+        const imported = await client.callTool({
+          name: "import_life_save",
+          arguments: { saveJson: JSON.stringify(priorSave) }
+        });
+        expect(imported.isError).toBeFalsy();
+        const restoredState = readField(parseResult(imported), "state");
+        expect(readString(restoredState, "phase")).toBe(readString(state, "phase"));
+        expect(readField(readField(restoredState, "household"), "housing")).toBe(
+          testCase.housingLabel
+        );
+
+        const advancedAgain = await client.callTool({
+          name:
+            readString(restoredState, "phase") === "awaiting-choice"
+              ? "choose_encounter"
+              : "advance_life",
+          arguments:
+            readString(restoredState, "phase") === "awaiting-choice"
+              ? {
+                  choiceId: readString(
+                    readFirstItem(readField(readField(restoredState, "encounter"), "choices")),
+                    "id"
+                  )
+                }
+              : { maxMonths: 1 }
+        });
+        expect(advancedAgain.isError).toBeFalsy();
+      } finally {
+        await client.close();
+        await server.close();
+      }
+    }
+  });
+
   it("serves the configured stdio entrypoint without corrupting the protocol stream", async () => {
     const client = new Client({ name: "leonida-life-stdio-contract-test", version: "1.0.0" });
     const transport = new StdioClientTransport({

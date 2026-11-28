@@ -117,7 +117,7 @@ export {
   type ScheduledParticipantPolicy
 };
 
-export const ENGINE_VERSION = "0.5.14" as const;
+export const ENGINE_VERSION = "0.5.15" as const;
 
 export type NurtureMode = "contact" | "gift-support" | "shared-outing";
 

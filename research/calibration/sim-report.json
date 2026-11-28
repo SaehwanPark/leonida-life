@@ -1,10 +1,10 @@
 {
-  "productVersion": "0.9.6",
-  "engineVersion": "0.5.4",
+  "productVersion": "0.9.7",
+  "engineVersion": "0.5.5",
   "worldPackVersion": "0.6.0-m6",
   "calibrationVersion": "0.6.4-a4",
   "saveSchemaVersion": 6,
-  "sourceCommit": "fe22c1b1ae3860d802ae9d95d97e4ae516a78a77",
+  "sourceCommit": "5254af23dc9a6f2f07260870213f09092ca9a0cb",
   "seedPrefix": "cal-holdout",
   "sampleCount": 200,
   "notRealWorldCausalEstimate": true,
@@ -23,24 +23,24 @@
       "fosterCareStarts": 20,
       "earlyDeathsBefore18": 2,
       "earlyDeathRateBefore18": 0.01,
-      "meanLifespanYears": 72.21,
+      "meanLifespanYears": 72.43,
       "lifespanSeYears": 1.24,
-      "medianLifespanYears": 74.5,
-      "lifespanIqrYears": 20.14,
-      "meanPersonalCashDollars": 314860,
+      "medianLifespanYears": 74.96,
+      "lifespanIqrYears": 20.18,
+      "meanPersonalCashDollars": 539963,
       "meanSavingsDollars": 0,
-      "meanArrearsDollars": 131954,
+      "meanArrearsDollars": 97107,
       "meanFinalDebtDollars": 0,
-      "meanFinalNetWorthDollars": 182906,
-      "medianFinalNetWorthDollars": 315332,
+      "meanFinalNetWorthDollars": 442855,
+      "medianFinalNetWorthDollars": 436336,
       "meanMechanicsSkill": 0.3291,
       "meanLiteracySkill": 0,
-      "meanMonthsWithArrears": 1.16,
+      "meanMonthsWithArrears": 1.15,
       "meanAdultUnemployedMonths": 0,
       "everOwnedHomeRate": 0,
       "everIncarceratedRate": 0,
-      "meanResolvedEncounters": 20.16,
-      "meanNotableChoices": 51.7,
+      "meanResolvedEncounters": 20.17,
+      "meanNotableChoices": 51.72,
       "survivalByAge": [
         {
           "ageYears": 18,
@@ -71,21 +71,21 @@
         },
         {
           "ageYears": 65,
-          "aliveCount": 157,
+          "aliveCount": 158,
           "denominatorCount": 200,
-          "observedRate": 0.785,
+          "observedRate": 0.79,
           "analyticalRate": 0.7925,
           "standardError": 0.0287,
-          "zScore": -0.26
+          "zScore": -0.09
         },
         {
           "ageYears": 85,
-          "aliveCount": 62,
+          "aliveCount": 63,
           "denominatorCount": 200,
-          "observedRate": 0.31,
+          "observedRate": 0.315,
           "analyticalRate": 0.3103,
           "standardError": 0.0327,
-          "zScore": -0.01
+          "zScore": 0.14
         }
       ],
       "ageMilestones": [
@@ -121,22 +121,22 @@
           "survivalRate": 0.955,
           "cashDollars": {
             "min": 0,
-            "p25": 64915,
+            "p25": 64519,
             "median": 104937,
             "p75": 128072,
-            "max": 143213,
-            "iqr": 63157
+            "max": 145341,
+            "iqr": 63553
           },
           "netWorthDollars": {
             "min": -261562,
-            "p25": 64915,
+            "p25": 64519,
             "median": 104937,
             "p75": 128072,
-            "max": 143213,
-            "iqr": 63157
+            "max": 145341,
+            "iqr": 63553
           },
-          "employedCount": 171,
-          "employedRate": 0.8953,
+          "employedCount": 170,
+          "employedRate": 0.8901,
           "meanCredentials": 0.88
         },
         {
@@ -146,19 +146,19 @@
           "survivalRate": 0.91,
           "cashDollars": {
             "min": 0,
-            "p25": 176745,
-            "median": 309696,
-            "p75": 363401,
-            "max": 423393,
-            "iqr": 186656
+            "p25": 186107,
+            "median": 313133,
+            "p75": 371244,
+            "max": 1011582,
+            "iqr": 185137
           },
           "netWorthDollars": {
             "min": -681332,
-            "p25": 176745,
-            "median": 309696,
-            "p75": 363401,
-            "max": 423393,
-            "iqr": 186656
+            "p25": 186107,
+            "median": 313133,
+            "p75": 371244,
+            "max": 1011582,
+            "iqr": 185137
           },
           "employedCount": 145,
           "employedRate": 0.7967,
@@ -166,24 +166,24 @@
         },
         {
           "ageYears": 65,
-          "aliveCount": 157,
+          "aliveCount": 158,
           "denominatorCount": 200,
-          "survivalRate": 0.785,
+          "survivalRate": 0.79,
           "cashDollars": {
             "min": 0,
-            "p25": 149563,
-            "median": 465273,
-            "p75": 554243,
-            "max": 643903,
-            "iqr": 404680
+            "p25": 302488,
+            "median": 486047,
+            "p75": 576400,
+            "max": 1222961,
+            "iqr": 273912
           },
           "netWorthDollars": {
             "min": -1012904,
-            "p25": 149563,
-            "median": 465273,
-            "p75": 554243,
-            "max": 643903,
-            "iqr": 404680
+            "p25": 302488,
+            "median": 486047,
+            "p75": 576400,
+            "max": 1222961,
+            "iqr": 273912
           },
           "employedCount": 0,
           "employedRate": 0,
@@ -193,13 +193,13 @@
       "outliers": {
         "earliestDeathSeed": "cal-holdout-0031",
         "earliestDeathAgeYears": 4.75,
-        "maxNetWorthSeed": "cal-holdout-0000",
-        "maxNetWorthDollars": 619635,
+        "maxNetWorthSeed": "cal-holdout-0192",
+        "maxNetWorthDollars": 1657132,
         "maxArrearsSeed": "cal-holdout-0141",
         "maxArrearsDollars": 1761950
       },
-      "elapsedMs": 1202.1,
-      "msPerLife": 6.01
+      "elapsedMs": 1222.8,
+      "msPerLife": 6.11
     },
     {
       "policy": "frugal-first",
@@ -212,12 +212,12 @@
       "lifespanSeYears": 1.27,
       "medianLifespanYears": 75.58,
       "lifespanIqrYears": 20.09,
-      "meanPersonalCashDollars": 527497,
+      "meanPersonalCashDollars": 774817,
       "meanSavingsDollars": 0,
-      "meanArrearsDollars": 14971,
+      "meanArrearsDollars": 13789,
       "meanFinalDebtDollars": 0,
-      "meanFinalNetWorthDollars": 512526,
-      "medianFinalNetWorthDollars": 580178,
+      "meanFinalNetWorthDollars": 761028,
+      "medianFinalNetWorthDollars": 648257,
       "meanMechanicsSkill": 0.3427,
       "meanLiteracySkill": 0,
       "meanMonthsWithArrears": 0.53,
@@ -306,19 +306,19 @@
           "survivalRate": 0.955,
           "cashDollars": {
             "min": 0,
-            "p25": 128563,
-            "median": 142934,
-            "p75": 152013,
-            "max": 219824,
-            "iqr": 23450
+            "p25": 128759,
+            "median": 143277,
+            "p75": 152161,
+            "max": 256059,
+            "iqr": 23402
           },
           "netWorthDollars": {
             "min": -21536,
-            "p25": 128563,
-            "median": 142934,
-            "p75": 152013,
-            "max": 219824,
-            "iqr": 23450
+            "p25": 128759,
+            "median": 143277,
+            "p75": 152161,
+            "max": 256059,
+            "iqr": 23402
           },
           "employedCount": 191,
           "employedRate": 1,
@@ -331,19 +331,19 @@
           "survivalRate": 0.9,
           "cashDollars": {
             "min": 0,
-            "p25": 361621,
-            "median": 408288,
-            "p75": 442677,
-            "max": 669088,
-            "iqr": 81056
+            "p25": 370673,
+            "median": 416529,
+            "p75": 457625,
+            "max": 946887,
+            "iqr": 86952
           },
           "netWorthDollars": {
             "min": -53777,
-            "p25": 361621,
-            "median": 408288,
-            "p75": 442677,
-            "max": 669088,
-            "iqr": 81056
+            "p25": 370673,
+            "median": 416529,
+            "p75": 457625,
+            "max": 946887,
+            "iqr": 86952
           },
           "employedCount": 180,
           "employedRate": 1,
@@ -356,19 +356,19 @@
           "survivalRate": 0.77,
           "cashDollars": {
             "min": 0,
-            "p25": 555481,
-            "median": 628422,
-            "p75": 679745,
-            "max": 1003848,
-            "iqr": 124264
+            "p25": 580829,
+            "median": 659908,
+            "p75": 708814,
+            "max": 1484006,
+            "iqr": 127985
           },
           "netWorthDollars": {
             "min": -75743,
-            "p25": 555481,
-            "median": 628422,
-            "p75": 679745,
-            "max": 1003848,
-            "iqr": 124264
+            "p25": 580829,
+            "median": 659908,
+            "p75": 708814,
+            "max": 1484006,
+            "iqr": 127985
           },
           "employedCount": 0,
           "employedRate": 0,
@@ -378,13 +378,13 @@
       "outliers": {
         "earliestDeathSeed": "cal-holdout-0031",
         "earliestDeathAgeYears": 4.75,
-        "maxNetWorthSeed": "cal-holdout-0003",
-        "maxNetWorthDollars": 990264,
+        "maxNetWorthSeed": "cal-holdout-0133",
+        "maxNetWorthDollars": 2230514,
         "maxArrearsSeed": "cal-holdout-0166",
         "maxArrearsDollars": 188303
       },
-      "elapsedMs": 1124.1,
-      "msPerLife": 5.62
+      "elapsedMs": 1127.4,
+      "msPerLife": 5.64
     },
     {
       "policy": "study-focused",
@@ -393,16 +393,16 @@
       "fosterCareStarts": 20,
       "earlyDeathsBefore18": 2,
       "earlyDeathRateBefore18": 0.01,
-      "meanLifespanYears": 72.83,
-      "lifespanSeYears": 1.2,
-      "medianLifespanYears": 75.67,
-      "lifespanIqrYears": 18.87,
-      "meanPersonalCashDollars": 15270,
-      "meanSavingsDollars": 926406,
+      "meanLifespanYears": 73.04,
+      "lifespanSeYears": 1.21,
+      "medianLifespanYears": 75.75,
+      "lifespanIqrYears": 18.95,
+      "meanPersonalCashDollars": 169764,
+      "meanSavingsDollars": 993535,
       "meanArrearsDollars": 26247,
       "meanFinalDebtDollars": 0,
-      "meanFinalNetWorthDollars": 915429,
-      "medianFinalNetWorthDollars": 1017827,
+      "meanFinalNetWorthDollars": 1137052,
+      "medianFinalNetWorthDollars": 1123300,
       "meanMechanicsSkill": 0.1647,
       "meanLiteracySkill": 0.9931,
       "meanMonthsWithArrears": 0.52,
@@ -410,7 +410,7 @@
       "everOwnedHomeRate": 0,
       "everIncarceratedRate": 0,
       "meanResolvedEncounters": 20.44,
-      "meanNotableChoices": 55.26,
+      "meanNotableChoices": 55.37,
       "survivalByAge": [
         {
           "ageYears": 18,
@@ -450,12 +450,12 @@
         },
         {
           "ageYears": 85,
-          "aliveCount": 60,
+          "aliveCount": 62,
           "denominatorCount": 200,
-          "observedRate": 0.3,
+          "observedRate": 0.31,
           "analyticalRate": 0.3103,
           "standardError": 0.0327,
-          "zScore": -0.31
+          "zScore": -0.01
         }
       ],
       "ageMilestones": [
@@ -516,19 +516,19 @@
           "survivalRate": 0.92,
           "cashDollars": {
             "min": 0,
-            "p25": 2500,
-            "median": 14761,
-            "p75": 37763,
-            "max": 195262,
-            "iqr": 35263
+            "p25": 6327,
+            "median": 24763,
+            "p75": 39781,
+            "max": 462586,
+            "iqr": 33454
           },
           "netWorthDollars": {
             "min": -81204,
-            "p25": 346961,
-            "median": 476401,
-            "p75": 567638,
-            "max": 744657,
-            "iqr": 220677
+            "p25": 360389,
+            "median": 493330,
+            "p75": 578779,
+            "max": 948148,
+            "iqr": 218390
           },
           "employedCount": 184,
           "employedRate": 1,
@@ -541,19 +541,19 @@
           "survivalRate": 0.81,
           "cashDollars": {
             "min": 0,
-            "p25": 2500,
-            "median": 32553,
-            "p75": 83100,
-            "max": 302794,
-            "iqr": 80600
+            "p25": 7381,
+            "median": 73964,
+            "p75": 89785,
+            "max": 780647,
+            "iqr": 82404
           },
           "netWorthDollars": {
             "min": -115806,
-            "p25": 752009,
-            "median": 904678,
-            "p75": 1035747,
-            "max": 1261157,
-            "iqr": 283738
+            "p25": 789407,
+            "median": 957555,
+            "p75": 1051885,
+            "max": 1756475,
+            "iqr": 262478
           },
           "employedCount": 0,
           "employedRate": 0,
@@ -563,13 +563,13 @@
       "outliers": {
         "earliestDeathSeed": "cal-holdout-0031",
         "earliestDeathAgeYears": 4.75,
-        "maxNetWorthSeed": "cal-holdout-0112",
-        "maxNetWorthDollars": 1659076,
+        "maxNetWorthSeed": "cal-holdout-0143",
+        "maxNetWorthDollars": 2724027,
         "maxArrearsSeed": "cal-holdout-0111",
         "maxArrearsDollars": 341000
       },
-      "elapsedMs": 1110.2,
-      "msPerLife": 5.55
+      "elapsedMs": 1131.1,
+      "msPerLife": 5.66
     },
     {
       "policy": "workshop-focused",
@@ -578,16 +578,16 @@
       "fosterCareStarts": 20,
       "earlyDeathsBefore18": 2,
       "earlyDeathRateBefore18": 0.01,
-      "meanLifespanYears": 72.06,
+      "meanLifespanYears": 72.25,
       "lifespanSeYears": 1.27,
-      "medianLifespanYears": 75.92,
-      "lifespanIqrYears": 19.77,
-      "meanPersonalCashDollars": 16167,
-      "meanSavingsDollars": 1084354,
-      "meanArrearsDollars": 24517,
+      "medianLifespanYears": 75.88,
+      "lifespanIqrYears": 20.02,
+      "meanPersonalCashDollars": 144595,
+      "meanSavingsDollars": 1130894,
+      "meanArrearsDollars": 24238,
       "meanFinalDebtDollars": 0,
-      "meanFinalNetWorthDollars": 1076004,
-      "medianFinalNetWorthDollars": 1179254,
+      "meanFinalNetWorthDollars": 1251251,
+      "medianFinalNetWorthDollars": 1231393,
       "meanMechanicsSkill": 0.9931,
       "meanLiteracySkill": 0,
       "meanMonthsWithArrears": 0.33,
@@ -595,7 +595,7 @@
       "everOwnedHomeRate": 0,
       "everIncarceratedRate": 0,
       "meanResolvedEncounters": 19.54,
-      "meanNotableChoices": 53.68,
+      "meanNotableChoices": 53.78,
       "survivalByAge": [
         {
           "ageYears": 18,
@@ -635,12 +635,12 @@
         },
         {
           "ageYears": 85,
-          "aliveCount": 59,
+          "aliveCount": 61,
           "denominatorCount": 200,
-          "observedRate": 0.295,
+          "observedRate": 0.305,
           "analyticalRate": 0.3103,
           "standardError": 0.0327,
-          "zScore": -0.47
+          "zScore": -0.16
         }
       ],
       "ageMilestones": [
@@ -677,18 +677,18 @@
           "cashDollars": {
             "min": 0,
             "p25": 2500,
-            "median": 2652,
-            "p75": 4618,
-            "max": 50589,
-            "iqr": 2118
+            "median": 2705,
+            "p75": 4684,
+            "max": 55536,
+            "iqr": 2184
           },
           "netWorthDollars": {
             "min": -33824,
-            "p25": 148895,
-            "median": 165709,
-            "p75": 175161,
-            "max": 219889,
-            "iqr": 26266
+            "p25": 149625,
+            "median": 166193,
+            "p75": 175442,
+            "max": 227669,
+            "iqr": 25817
           },
           "employedCount": 191,
           "employedRate": 1,
@@ -701,19 +701,19 @@
           "survivalRate": 0.895,
           "cashDollars": {
             "min": 0,
-            "p25": 7121,
-            "median": 22556,
-            "p75": 42080,
-            "max": 247889,
-            "iqr": 34959
+            "p25": 7857,
+            "median": 31169,
+            "p75": 43109,
+            "max": 317488,
+            "iqr": 35252
           },
           "netWorthDollars": {
             "min": -80804,
-            "p25": 556153,
-            "median": 636748,
-            "p75": 671022,
-            "max": 883835,
-            "iqr": 114869
+            "p25": 559706,
+            "median": 641272,
+            "p75": 675730,
+            "max": 945028,
+            "iqr": 116024
           },
           "employedCount": 179,
           "employedRate": 1,
@@ -726,19 +726,19 @@
           "survivalRate": 0.78,
           "cashDollars": {
             "min": 0,
-            "p25": 8979,
-            "median": 47353,
-            "p75": 88774,
-            "max": 394378,
-            "iqr": 79795
+            "p25": 10646,
+            "median": 76143,
+            "p75": 94305,
+            "max": 840109,
+            "iqr": 83659
           },
           "netWorthDollars": {
             "min": -115406,
-            "p25": 984564,
-            "median": 1100487,
-            "p75": 1168689,
-            "max": 1480324,
-            "iqr": 184125
+            "p25": 1007183,
+            "median": 1110765,
+            "p75": 1175568,
+            "max": 1922612,
+            "iqr": 168385
           },
           "employedCount": 0,
           "employedRate": 0,
@@ -748,13 +748,13 @@
       "outliers": {
         "earliestDeathSeed": "cal-holdout-0031",
         "earliestDeathAgeYears": 4.75,
-        "maxNetWorthSeed": "cal-holdout-0106",
-        "maxNetWorthDollars": 1905828,
+        "maxNetWorthSeed": "cal-holdout-0137",
+        "maxNetWorthDollars": 3425554,
         "maxArrearsSeed": "cal-holdout-0102",
         "maxArrearsDollars": 273014
       },
-      "elapsedMs": 1063.2,
-      "msPerLife": 5.32
+      "elapsedMs": 1076.3,
+      "msPerLife": 5.38
     }
   ],
   "pairedSingleFactorExperiments": [
@@ -779,7 +779,7 @@
           "careerFocus": "steady"
         }
       },
-      "deltaNetWorthAt50Dollars": 23460,
+      "deltaNetWorthAt50Dollars": -5841,
       "deltaArrearsMonths": 0.01,
       "deltaEmployedRateAt30": 0,
       "deltaLiteracy": 0.9796,
@@ -807,8 +807,8 @@
           "careerFocus": "auto-job-search"
         }
       },
-      "deltaNetWorthAt50Dollars": 88346,
-      "deltaArrearsMonths": -0.63,
+      "deltaNetWorthAt50Dollars": 60240,
+      "deltaArrearsMonths": -0.62,
       "deltaEmployedRateAt30": 0.1534,
       "deltaLiteracy": 0,
       "deltaMechanics": 0.017,
@@ -835,7 +835,7 @@
           "careerFocus": "steady"
         }
       },
-      "deltaNetWorthAt50Dollars": 45478,
+      "deltaNetWorthAt50Dollars": 21750,
       "deltaArrearsMonths": -0.02,
       "deltaEmployedRateAt30": 0.0105,
       "deltaLiteracy": 0,
@@ -863,11 +863,11 @@
           "careerFocus": "prioritize-training"
         }
       },
-      "deltaNetWorthAt50Dollars": 279738,
-      "deltaArrearsMonths": -0.14,
+      "deltaNetWorthAt50Dollars": 252711,
+      "deltaArrearsMonths": -0.13,
       "deltaEmployedRateAt30": 0.0582,
       "deltaLiteracy": 0.0066,
-      "deltaMechanics": 0.0165,
+      "deltaMechanics": 0.0171,
       "deltaMeanCredentialsAt30": 0.026
     }
   ],
@@ -877,7 +877,7 @@
       {
         "name": "mc-lifespan-matches-analytical",
         "passed": true,
-        "detail": "observed=72.21y (SE=1.24y) vs analytical=73.13y"
+        "detail": "observed=72.43y (SE=1.24y) vs analytical=73.13y"
       },
       {
         "name": "survival-at-18-matches-analytical",
@@ -897,12 +897,12 @@
       {
         "name": "survival-at-65-matches-analytical",
         "passed": true,
-        "detail": "age=65 alive=157/200 obs=0.785 analytical=0.7925 z=-0.26"
+        "detail": "age=65 alive=158/200 obs=0.79 analytical=0.7925 z=-0.09"
       },
       {
         "name": "survival-at-85-matches-analytical",
         "passed": true,
-        "detail": "age=85 alive=62/200 obs=0.31 analytical=0.3103 z=-0.01"
+        "detail": "age=85 alive=63/200 obs=0.315 analytical=0.3103 z=0.14"
       }
     ],
     "eligibilityChecks": [
@@ -931,7 +931,7 @@
       {
         "name": "paired-savings-frugal-net-worth",
         "passed": true,
-        "detail": "deltaNetWorthAt50=$45478, deltaArrearsMonths=-0.02"
+        "detail": "deltaNetWorthAt50=$21750, deltaArrearsMonths=-0.02"
       },
       {
         "name": "paired-career-training-credentials",
@@ -943,7 +943,7 @@
       {
         "name": "mc-lifespan-matches-analytical",
         "passed": true,
-        "detail": "observed=72.21y (SE=1.24y) vs analytical=73.13y"
+        "detail": "observed=72.43y (SE=1.24y) vs analytical=73.13y"
       },
       {
         "name": "survival-at-18-matches-analytical",
@@ -963,12 +963,12 @@
       {
         "name": "survival-at-65-matches-analytical",
         "passed": true,
-        "detail": "age=65 alive=157/200 obs=0.785 analytical=0.7925 z=-0.26"
+        "detail": "age=65 alive=158/200 obs=0.79 analytical=0.7925 z=-0.09"
       },
       {
         "name": "survival-at-85-matches-analytical",
         "passed": true,
-        "detail": "age=85 alive=62/200 obs=0.31 analytical=0.3103 z=-0.01"
+        "detail": "age=85 alive=63/200 obs=0.315 analytical=0.3103 z=0.14"
       },
       {
         "name": "zero-ineligible-family-starts",
@@ -993,7 +993,7 @@
       {
         "name": "paired-savings-frugal-net-worth",
         "passed": true,
-        "detail": "deltaNetWorthAt50=$45478, deltaArrearsMonths=-0.02"
+        "detail": "deltaNetWorthAt50=$21750, deltaArrearsMonths=-0.02"
       },
       {
         "name": "paired-career-training-credentials",

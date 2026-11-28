@@ -1881,4 +1881,275 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
       expect(validateGameState(state, noEncounterWorld)).toEqual([]);
     }
   });
+
+  it("E2: co-resident spouse death updates joint household income, shared costs, org slot, and cash across 12 months", () => {
+    const noEncounterWorld = {
+      ...world,
+      pack: { ...world.pack, sharedShocks: [], encounters: [] }
+    };
+    const spouseFatalPack = {
+      ...worldPackJson,
+      regions: worldPackJson.regions.map((r) => ({
+        ...r,
+        annualMortalityByAgeBand: r.annualMortalityByAgeBand.map((b) => {
+          if (b.minAgeYears === 45 && b.maxAgeYearsInclusive === 64) {
+            return { ...b, annualProbability: 0.999999 };
+          }
+          if (b.minAgeYears === 18 && b.maxAgeYearsInclusive === 44) {
+            return { ...b, annualProbability: 0 };
+          }
+          return b;
+        })
+      }))
+    };
+    const spouseFatalBase = validateWorldAndCatalog(spouseFatalPack, koCatalogJson);
+    const spouseFatalWorld = {
+      ...spouseFatalBase,
+      pack: { ...spouseFatalBase.pack, sharedShocks: [], encounters: [] }
+    };
+
+    const initial = makeHealthyAdult("e2-spouse-death", 240);
+    const basePlayer = initial.characters[initial.playerId];
+    if (basePlayer === undefined) {
+      return;
+    }
+    const region = noEncounterWorld.regionsById.get(basePlayer.regionId);
+    if (region === undefined) {
+      return;
+    }
+
+    const unemployedBase = terminateCharacterEmployment(
+      basePlayer,
+      initial.organizations,
+      initial.currentMonth,
+      { kind: "unemployed" }
+    );
+    let state: GameState = {
+      ...initial,
+      phase: { kind: "advancing" },
+      organizations: unemployedBase.organizations,
+      characters: {
+        ...initial.characters,
+        [basePlayer.id]: {
+          ...unemployedBase.character,
+          cashCents: asCents(5000000),
+          savingsAssetsCents: asCents(0),
+          arrearsCents: asCents(0),
+          debts: [],
+          training: null,
+          business: null,
+          health: DEFAULT_HEALTH_STATE,
+          benefits: {
+            foodAssistanceActive: false,
+            healthSubsidyActive: false,
+            independentLivingSupportActive: false
+          }
+        }
+      },
+      policy: {
+        savingsFocus: "balanced",
+        activityFocus: "balanced",
+        careerFocus: "steady"
+      }
+    };
+
+    if (state.characters[state.playerId]?.housingTier === "shared-room") {
+      const upg = step(state, { kind: "perform-action", action: "upgrade-housing" }, noEncounterWorld);
+      expect(upg.kind).toBe("accepted");
+      if (upg.kind !== "accepted") {
+        return;
+      }
+      state = upg.transition.state;
+    }
+
+    const pAdult = state.characters[state.playerId];
+    if (pAdult === undefined) {
+      return;
+    }
+    const spouseId = asCharacterId("char-e2-fatal-spouse");
+    const spouseHh = ensureNpcIndependentHousehold(
+      state.households,
+      spouseId,
+      pAdult.regionId,
+      asCents(region.adultMonthlyEssentialCostCents)
+    );
+    // Age 50 so only the 45-64 band in spouseFatalWorld applies
+    const olderSpouse = createNpcCharacter({
+      id: spouseId,
+      name: "사망 테스트 배우자",
+      birthMonth: addMonths(pAdult.birthMonth, -360),
+      origin: "procedural",
+      resolution: "active",
+      lastUpdatedMonth: state.currentMonth,
+      regionId: pAdult.regionId,
+      householdId: spouseHh.householdId,
+      attributes: pAdult.attributes
+    });
+    const localOrg = Object.values(state.organizations).find(
+      (org) =>
+        org.regionId === pAdult.regionId &&
+        org.status === "operating" &&
+        org.knownMemberIds.length + org.anonymousMemberCount < org.capacity
+    );
+    const localOcc = noEncounterWorld.pack.occupations.find(
+      (o) =>
+        (o.regionIds === undefined || o.regionIds.includes(pAdult.regionId)) &&
+        o.barredByLegalRecord !== true &&
+        o.requiredCredential === undefined &&
+        o.requiredSkill === undefined
+    );
+    if (localOrg === undefined || localOcc === undefined) {
+      return;
+    }
+    const hired = assignCharacterEmployment(
+      olderSpouse,
+      {
+        occupationId: localOcc.id,
+        employerNameKey: localOrg.nameKey,
+        employerOrgId: localOrg.id,
+        monthlyWageCents: localOcc.monthlyWageCents
+      },
+      state.currentMonth,
+      noEncounterWorld,
+      state.organizations
+    );
+    expect(hired.ok).toBe(true);
+    if (!hired.ok) {
+      return;
+    }
+
+    let relationships = upsertRelationship(state.relationships, {
+      fromId: pAdult.id,
+      toId: spouseId,
+      kind: "spouse",
+      closenessDelta: 0.6,
+      trustDelta: 0.6,
+      month: state.currentMonth
+    });
+    relationships = upsertRelationship(relationships, {
+      fromId: spouseId,
+      toId: pAdult.id,
+      kind: "spouse",
+      closenessDelta: 0.6,
+      trustDelta: 0.6,
+      month: state.currentMonth
+    });
+    const merged = mergeIntoJointHousehold({
+      characters: { ...state.characters, [spouseId]: hired.character },
+      households: spouseHh.households,
+      player: pAdult,
+      partner: hired.character,
+      adultBaseCostCents: region.adultMonthlyEssentialCostCents,
+      month: state.currentMonth
+    });
+    const withChild = addChildToHousehold({
+      characters: merged.characters,
+      households: merged.households,
+      relationships,
+      player: merged.characters[pAdult.id] ?? pAdult,
+      coParent: merged.characters[spouseId],
+      childName: "유족 테스트 자녀",
+      month: state.currentMonth
+    });
+    state = {
+      ...state,
+      characters: withChild.characters,
+      households: withChild.households,
+      organizations: hired.organizations,
+      relationships: withChild.relationships
+    };
+    const jointHhId = merged.jointHouseholdId;
+    const childId = withChild.child.id;
+
+    // Advance 3 normal months so spouse accumulates net cash after support transfers
+    for (let m = 0; m < 3; m += 1) {
+      const adv = step(state, { kind: "advance", maxMonths: 1 }, noEncounterWorld);
+      expect(adv.kind).toBe("accepted");
+      if (adv.kind !== "accepted") {
+        return;
+      }
+      state = adv.transition.state;
+    }
+    expect((state.characters[spouseId]?.cashCents ?? 0) as number).toBeGreaterThan(0);
+
+    // Advance until spouse dies under fatal mortality in spouse's age band
+    let spouseDiedEvent = false;
+    for (let m = 0; m < 12; m += 1) {
+      const playerBefore = state.characters[state.playerId];
+      const spouseBefore = state.characters[spouseId];
+      const adv = step(state, { kind: "advance", maxMonths: 1 }, spouseFatalWorld);
+      expect(adv.kind).toBe("accepted");
+      if (adv.kind !== "accepted") {
+        return;
+      }
+      state = adv.transition.state;
+      if (adv.transition.events.some((e) => e.kind === "npc-died" && e.characterId === spouseId)) {
+        spouseDiedEvent = true;
+        const playerAfter = state.characters[state.playerId];
+        const spouseAfter = state.characters[spouseId];
+        expect(spouseAfter?.survival.kind).toBe("deceased");
+        expect(spouseAfter?.cashCents).toBe(asCents(0));
+        expect(state.organizations[localOrg.id]?.knownMemberIds).not.toContain(spouseId);
+        const hhAfter = state.households[jointHhId];
+        const studioBaseline = calculateSingleAdultBaselineCostCents(
+          "studio-rental",
+          region.adultMonthlyEssentialCostCents
+        ) as number;
+        expect(hhAfter?.monthlyIncomeCents).toBe(asCents(0));
+        expect(hhAfter?.monthlyEssentialCostCents).toBe(asCents(studioBaseline + 35000));
+        expect((playerAfter?.cashCents ?? 0) as number).toBeGreaterThan(
+          playerBefore?.cashCents ?? 0
+        );
+        expect((spouseBefore?.cashCents ?? 0) as number).toBeGreaterThan(0);
+        expect(validateGameState(state, spouseFatalWorld)).toEqual([]);
+        break;
+      }
+    }
+    expect(spouseDiedEvent).toBe(true);
+
+    // Save/restore and advance 12 more months; spouse stays deceased, child stays with player, child cost remains active
+    const saved = exportSaveJson(state, "e2-spouse-deceased", "2026-11-27T00:00:00.000Z");
+    const restored = importSaveJson(saved, noEncounterWorld);
+    expect(restored.kind).toBe("ok");
+    if (restored.kind !== "ok") {
+      return;
+    }
+    state = restored.state;
+    const expectedSurvivingCost =
+      (calculateSingleAdultBaselineCostCents(
+        "studio-rental",
+        region.adultMonthlyEssentialCostCents
+      ) as number) + 35000;
+    for (let m = 0; m < 12; m += 1) {
+      const beforeP = state.characters[state.playerId];
+      const hhBefore = state.households[jointHhId];
+      if (beforeP === undefined || hhBefore === undefined) {
+        return;
+      }
+      expect(
+        calculateCoResidentSupportTransfers(
+          beforeP,
+          hhBefore,
+          state.characters,
+          expectedSurvivingCost,
+          addMonths(state.currentMonth, 1)
+        )
+      ).toEqual([]);
+      const adv = step(state, { kind: "advance", maxMonths: 1 }, noEncounterWorld);
+      expect(adv.kind).toBe("accepted");
+      if (adv.kind !== "accepted") {
+        return;
+      }
+      state = adv.transition.state;
+      const afterP = state.characters[state.playerId];
+      if (afterP === undefined) {
+        return;
+      }
+      expect((beforeP.cashCents as number) - (afterP.cashCents as number)).toBe(
+        expectedSurvivingCost
+      );
+      expect(state.characters[childId]?.householdId).toBe(jointHhId);
+      expect(validateGameState(state, noEncounterWorld)).toEqual([]);
+    }
+  });
 });

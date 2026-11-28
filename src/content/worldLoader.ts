@@ -198,6 +198,7 @@ export const REQUIRED_UI_KEYS = [
   "lifeAction.nurtureRelationship.supportive",
   "lifeAction.nurtureRelationship.outing",
   "lifeAction.nurtureRelationship.time",
+  "lifeAction.nurtureRelationship.remoteDeceased",
   "lifeAction.communityEngagement",
   "lifeAction.enjoySurplusExperience",
   "lifeAction.enjoySurplusExperience.withCompanion",

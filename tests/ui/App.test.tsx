@@ -275,6 +275,32 @@ describe("App UI integration (DET-01, SAVE-01, UX-01)", () => {
 
     expect(screen.getByText(/최근 소식 없음\(타 지역\)/)).toBeInTheDocument();
     expect(screen.queryByText(/·사망/)).not.toBeInTheDocument();
+
+    // Relationship selector must also keep the unobserved remote relative instead of leaking their death
+    const relSelect = screen.getByLabelText("돌봄·연락 대상");
+    expect(relSelect).toHaveTextContent(target.name);
+    fireEvent.change(relSelect, { target: { value: target.id } });
+    fireEvent.change(screen.getByLabelText("돌봄·연락 방식"), { target: { value: "gift-support" } });
+    const cashBeforeMatch = /개인 현금(US\$[0-9,]+)/.exec(document.body.textContent);
+    const cashBeforeText = cashBeforeMatch?.[1] ?? "";
+    expect(cashBeforeText).not.toBe("");
+
+    fireEvent.click(screen.getByRole("button", { name: "가까운 이 돌봄·연락" }));
+
+    // Relationships tab immediately reflects newly observed death and hides target from living contacts
+    await waitFor(() => {
+      expect(screen.getByText(/·사망/)).toBeInTheDocument();
+    });
+    expect(document.body.textContent).toContain(`개인 현금${cashBeforeText}`);
+    expect(
+      screen.getByLabelText("돌봄·연락 대상").querySelector(`option[value="${target.id}"]`)
+    ).toBeNull();
+
+    // Switch back to life log tab and verify discovery notice
+    fireEvent.click(screen.getByRole("button", { name: "생애 기록" }));
+    expect(screen.getByRole("region", { name: "생애 기록" })).toHaveTextContent(
+      /세상을 떠났다는 소식을 전해 들었다/
+    );
   });
 
   it("E4 UI: lets an unemployed adult pick a specific eligible occupation from the career selector", async () => {

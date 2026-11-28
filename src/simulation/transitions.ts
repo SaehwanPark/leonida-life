@@ -626,6 +626,103 @@ export function assignCharacterEmployment(
 /**
  * Updates or inserts a directional relationship (`fromId -> toId`), clamping closeness and trust in [0, 1].
  */
+export type RelationshipObservationState = Readonly<{
+  isLocallyObservable: boolean;
+  isRemoteUnobserved: boolean;
+  knownAlive: boolean;
+  knownDeceased: boolean;
+}>;
+
+/**
+ * Returns true when a character shares the player's household or active region.
+ */
+export function isLocallyObservableTarget(player: Character, target: Character): boolean {
+  return (
+    target.householdId === player.householdId ||
+    (target.regionId === player.regionId && target.resolution !== "dormant")
+  );
+}
+
+/**
+ * Evaluates what the player currently knows about a relationship target's survival and details
+ * without leaking unobserved remote deaths or status transitions.
+ */
+export function getRelationshipObservationState(
+  player: Character,
+  rel: Relationship,
+  characters: Readonly<Record<string, Character>>
+): RelationshipObservationState {
+  const target = characters[rel.toId];
+  if (target === undefined) {
+    return {
+      isLocallyObservable: false,
+      isRemoteUnobserved: false,
+      knownAlive: false,
+      knownDeceased: rel.knownSurvival === "deceased"
+    };
+  }
+  const locallyObservable = isLocallyObservableTarget(player, target);
+  if (locallyObservable) {
+    const knownDeceased = target.survival.kind === "deceased";
+    return {
+      isLocallyObservable: true,
+      isRemoteUnobserved: false,
+      knownAlive: !knownDeceased,
+      knownDeceased
+    };
+  }
+  const knownDeceased = rel.knownSurvival === "deceased";
+  return {
+    isLocallyObservable: false,
+    isRemoteUnobserved: !knownDeceased,
+    knownAlive: !knownDeceased,
+    knownDeceased
+  };
+}
+
+/**
+ * Returns true when the player knows (or believes based on last observation) the target is alive.
+ */
+export function isRelationshipTargetKnownAlive(
+  player: Character,
+  rel: Relationship,
+  characters: Readonly<Record<string, Character>>
+): boolean {
+  return getRelationshipObservationState(player, rel, characters).knownAlive;
+}
+
+/**
+ * Records explicit player observation of a relationship target's survival at observedMonth.
+ */
+export function recordRelationshipObservation(
+  relationships: readonly Relationship[],
+  params: Readonly<{
+    playerId: CharacterId;
+    targetId: CharacterId;
+    knownSurvival: "alive" | "deceased";
+    observedMonth: MonthIndex;
+  }>
+): readonly Relationship[] {
+  return relationships.map((rel) => {
+    const isDirect = rel.fromId === params.playerId && rel.toId === params.targetId;
+    const isReciprocal = rel.fromId === params.targetId && rel.toId === params.playerId;
+    if (!isDirect && !isReciprocal) {
+      return rel;
+    }
+    if (
+      rel.knownSurvival === params.knownSurvival &&
+      rel.lastObservedMonth === params.observedMonth
+    ) {
+      return rel;
+    }
+    return {
+      ...rel,
+      knownSurvival: params.knownSurvival,
+      lastObservedMonth: params.observedMonth
+    };
+  });
+}
+
 export function upsertRelationship(
   relationships: readonly Relationship[],
   params: Readonly<{
@@ -635,6 +732,8 @@ export function upsertRelationship(
     closenessDelta?: number;
     trustDelta?: number;
     month: MonthIndex;
+    knownSurvival?: "alive" | "deceased";
+    lastObservedMonth?: MonthIndex;
   }>
 ): readonly Relationship[] {
   if (params.fromId === params.toId) {
@@ -648,12 +747,16 @@ export function upsertRelationship(
     if (prev === undefined) {
       return relationships;
     }
+    const nextKnownSurvival = params.knownSurvival ?? prev.knownSurvival;
+    const nextObservedMonth = params.lastObservedMonth ?? prev.lastObservedMonth;
     const updated: Relationship = {
       ...prev,
       kind: params.kind ?? prev.kind,
       closeness: clampUnit(prev.closeness + (params.closenessDelta ?? 0)),
       trust: clampUnit(prev.trust + (params.trustDelta ?? 0)),
-      lastInteractionMonth: params.month
+      lastInteractionMonth: params.month,
+      ...(nextKnownSurvival !== undefined ? { knownSurvival: nextKnownSurvival } : {}),
+      ...(nextObservedMonth !== undefined ? { lastObservedMonth: nextObservedMonth } : {})
     };
     return relationships.map((r, idx) => (idx === existingIdx ? updated : r));
   }
@@ -674,7 +777,11 @@ export function upsertRelationship(
       kind: params.kind ?? "acquaintance",
       closeness: clampUnit(0.5 + (params.closenessDelta ?? 0)),
       trust: clampUnit(0.5 + (params.trustDelta ?? 0)),
-      lastInteractionMonth: params.month
+      lastInteractionMonth: params.month,
+      ...(params.knownSurvival !== undefined ? { knownSurvival: params.knownSurvival } : {}),
+      ...(params.lastObservedMonth !== undefined
+        ? { lastObservedMonth: params.lastObservedMonth }
+        : {})
     }
   ];
 }

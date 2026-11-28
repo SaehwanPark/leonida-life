@@ -35,6 +35,7 @@ export type PlaytestTraceReport = Readonly<{
   finalHousingTier: string;
   finalNetWorthDollars: number;
   relationshipCount: number;
+  livingRelationshipCount: number;
   closeRelationshipCount: number;
   socialPct: number;
   creativityPct: number;
@@ -459,7 +460,17 @@ export function runRepresentativePlaytestProfile(
     finalEmploymentKind: finalPlayer.employment.kind,
     finalHousingTier: finalPlayer.housingTier,
     finalNetWorthDollars: Math.round((calculateNetWorthCents(finalPlayer) as number) / 100),
-    relationshipCount: state.relationships.filter((r) => r.fromId === finalPlayer.id).length,
+    relationshipCount: state.phase.summary.relationshipCount,
+    livingRelationshipCount:
+      state.phase.summary.livingRelationshipCount ??
+      new Set(
+        state.relationships
+          .filter(
+            (r) =>
+              r.fromId === finalPlayer.id && state.characters[r.toId]?.survival.kind === "alive"
+          )
+          .map((r) => r.toId)
+      ).size,
     closeRelationshipCount,
     socialPct: Math.round(finalPlayer.attributes.social * 100),
     creativityPct: Math.round(finalPlayer.attributes.creativity * 100),

@@ -154,6 +154,8 @@ export type Relationship = Readonly<{
   closeness: number;
   trust: number;
   lastInteractionMonth: MonthIndex;
+  knownSurvival?: "alive" | "deceased";
+  lastObservedMonth?: MonthIndex;
 }>;
 
 export type Character = Readonly<{

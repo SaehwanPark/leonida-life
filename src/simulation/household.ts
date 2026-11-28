@@ -30,6 +30,7 @@ import {
   ensureNpcIndependentHousehold,
   isOriginOrCareHousehold,
   moveCharacterToHousehold,
+  recordRelationshipObservation,
   settleDissolvedHouseholdResources,
   terminateCharacterEmployment,
   transitionMinorToCareHousehold,
@@ -659,6 +660,41 @@ export function applyFamilyRegionMigration(params: Readonly<{
   };
   nextCharacters[movedPlayer.id] = movedPlayer;
 
+  let nextRelationships = state.relationships;
+  for (const rel of state.relationships) {
+    if (rel.fromId !== movedPlayer.id) {
+      continue;
+    }
+    const target = nextCharacters[rel.toId];
+    if (target === undefined || target.regionId !== toRegionId) {
+      continue;
+    }
+    if (target.survival.kind === "deceased") {
+      if (rel.knownSurvival !== "deceased") {
+        nextRelationships = recordRelationshipObservation(nextRelationships, {
+          playerId: movedPlayer.id,
+          targetId: target.id,
+          knownSurvival: "deceased",
+          observedMonth: state.currentMonth
+        });
+        emittedEvents.push({
+          kind: "npc-died",
+          month: state.currentMonth,
+          characterId: target.id,
+          name: target.name,
+          causeKey: target.survival.causeKey
+        });
+      }
+    } else {
+      nextRelationships = recordRelationshipObservation(nextRelationships, {
+        playerId: movedPlayer.id,
+        targetId: target.id,
+        knownSurvival: "alive",
+        observedMonth: state.currentMonth
+      });
+    }
+  }
+
   const movedEvent: DomainEvent = {
     kind: "region-moved",
     month: state.currentMonth,
@@ -674,6 +710,7 @@ export function applyFamilyRegionMigration(params: Readonly<{
       characters: nextCharacters,
       households: nextHouseholds,
       organizations: nextOrganizations,
+      relationships: nextRelationships,
       lifeLog: [...state.lifeLog, ...allEvents],
       rng: {
         ...state.rng,
@@ -970,6 +1007,14 @@ export function advanceActiveNpcsAndGuardians(params: Readonly<{
         isInPlayerHousehold ||
         nextRelationships.some((r) => r.toId === npc.id || r.fromId === npc.id);
       if (hasPlayerTie && isLocallyObservable) {
+        nextRelationships = [
+          ...recordRelationshipObservation(nextRelationships, {
+            playerId: params.player.id,
+            targetId: stepOut.character.id,
+            knownSurvival: "deceased",
+            observedMonth: nextMonth
+          })
+        ];
         emittedEvents.push({
           kind: "npc-died",
           month: nextMonth,

@@ -55,7 +55,8 @@ const COMPATIBLE_PRIOR_ENGINE_VERSIONS_BY_SCHEMA = new Map<number, ReadonlySet<s
       "0.5.9",
       "0.5.10",
       "0.5.11",
-      "0.5.12"
+      "0.5.12",
+      "0.5.13"
     ])
   ]
 ]);
@@ -192,7 +193,9 @@ const RelationshipSchema = z.object({
   ]),
   closeness: z.number().min(0).max(1),
   trust: z.number().min(0).max(1),
-  lastInteractionMonth: z.number().int().nonnegative().default(0)
+  lastInteractionMonth: z.number().int().nonnegative().default(0),
+  knownSurvival: z.enum(["alive", "deceased"]).optional(),
+  lastObservedMonth: z.number().int().nonnegative().optional()
 });
 
 const CharacterSchema = z.object({
@@ -590,6 +593,7 @@ const LifeSummarySchema = z.object({
   credentialsCount: z.number().int().nonnegative().default(0),
   legalRecordCount: z.number().int().nonnegative().default(0),
   relationshipCount: z.number().int().nonnegative().default(0),
+  livingRelationshipCount: z.number().int().nonnegative().optional(),
   resolvedEncounterCount: z.number().int().nonnegative(),
   finalLifeFocus: LifeFocusSchema.optional(),
   closeRelationshipCount: z.number().int().nonnegative().optional(),
@@ -1508,7 +1512,11 @@ export function restoreGameStateFromEnvelope(
       kind: r.kind,
       closeness: r.closeness,
       trust: r.trust,
-      lastInteractionMonth: asMonthIndex(r.lastInteractionMonth)
+      lastInteractionMonth: asMonthIndex(r.lastInteractionMonth),
+      ...(r.knownSurvival !== undefined ? { knownSurvival: r.knownSurvival } : {}),
+      ...(r.lastObservedMonth !== undefined
+        ? { lastObservedMonth: asMonthIndex(r.lastObservedMonth) }
+        : {})
     }));
 
     let phase: GamePhase;
@@ -1572,6 +1580,9 @@ export function restoreGameStateFromEnvelope(
         credentialsCount: s.credentialsCount,
         legalRecordCount: s.legalRecordCount,
         relationshipCount: s.relationshipCount,
+        ...(s.livingRelationshipCount !== undefined
+          ? { livingRelationshipCount: s.livingRelationshipCount }
+          : {}),
         resolvedEncounterCount: s.resolvedEncounterCount,
         ...(s.finalLifeFocus !== undefined ? { finalLifeFocus: s.finalLifeFocus } : {}),
         ...(s.closeRelationshipCount !== undefined

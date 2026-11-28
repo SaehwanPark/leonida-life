@@ -6,9 +6,13 @@ import { loadDefaultWorld } from "../../src/content/worldLoader.js";
 import type { ChoiceId } from "../../src/domain/types.js";
 import { asCents, asRegionId } from "../../src/domain/types.js";
 import { MemorySaveStore, type SaveStore } from "../../src/persistence/storage.js";
+import { importSaveJson } from "../../src/persistence/saveEnvelope.js";
 import { initialize, step, type GameState } from "../../src/simulation/engine.js";
 import { validateGameState } from "../../src/simulation/invariants.js";
-import { releaseCharacterOrganizationMembership } from "../../src/simulation/transitions.js";
+import {
+  releaseCharacterOrganizationMembership,
+  terminateCharacterEmployment
+} from "../../src/simulation/transitions.js";
 import { App } from "../../src/ui/App.js";
 
 const world = loadDefaultWorld();
@@ -271,5 +275,114 @@ describe("App UI integration (DET-01, SAVE-01, UX-01)", () => {
 
     expect(screen.getByText(/최근 소식 없음\(타 지역\)/)).toBeInTheDocument();
     expect(screen.queryByText(/·사망/)).not.toBeInTheDocument();
+  });
+
+  it("E4 UI: lets an unemployed adult pick a specific eligible occupation from the career selector", async () => {
+    let state = initialize("playtest-pg-steady", world);
+    for (let guard = 0; guard < 240; guard += 1) {
+      if (state.phase.kind === "ended") {
+        break;
+      }
+      if (state.phase.kind === "awaiting-choice") {
+        const cid = state.phase.encounter.availableChoiceIds[0];
+        if (cid === undefined) {
+          break;
+        }
+        const res = step(
+          state,
+          { kind: "choose", encounterId: state.phase.encounter.encounterId, choiceId: cid },
+          world
+        );
+        if (res.kind !== "accepted") {
+          break;
+        }
+        state = res.transition.state;
+        continue;
+      }
+      const player = state.characters[state.playerId];
+      if (player !== undefined && (state.currentMonth as number) - (player.birthMonth as number) >= 220) {
+        break;
+      }
+      const res = step(state, { kind: "advance", maxMonths: 1 }, world);
+      if (res.kind !== "accepted") {
+        break;
+      }
+      state = res.transition.state;
+    }
+
+    const basePlayer = state.characters[state.playerId];
+    if (basePlayer === undefined) {
+      return;
+    }
+    const termRes = terminateCharacterEmployment(
+      basePlayer,
+      state.organizations,
+      state.currentMonth,
+      { kind: "unemployed" }
+    );
+
+    const adultUiState: GameState = {
+      ...state,
+      phase: { kind: "advancing" },
+      lastJobSearchMonth: null,
+      organizations: termRes.organizations,
+      characters: {
+        ...state.characters,
+        [basePlayer.id]: {
+          ...termRes.character,
+          incarceratedMonthsRemaining: 0,
+          educationStage: "graduated",
+          skills: { ...termRes.character.skills, retail: 0.1, mechanics: 0.1 }
+        }
+      }
+    };
+    expect(adultUiState.characters[adultUiState.playerId]?.regionId).toBe(
+      asRegionId("port-gellhorn")
+    );
+    expect(validateGameState(adultUiState, world)).toEqual([]);
+
+    const store = new MemorySaveStore();
+    await store.saveSlot(AUTOSAVE_SLOT_NAME, adultUiState, "2026-11-28T00:00:00.000Z");
+    render(<App saveStore={store} />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "자동 저장 이어하기" })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "자동 저장 이어하기" }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("지원 직종")).toBeInTheDocument();
+    });
+    const occupationSelect = screen.getByLabelText("지원 직종");
+    fireEvent.change(occupationSelect, { target: { value: "port-retail-clerk" } });
+    fireEvent.click(screen.getByRole("button", { name: "구직 시도" }));
+
+    const cliRes = step(
+      adultUiState,
+      {
+        kind: "perform-action",
+        action: "seek-adult-employment",
+        occupationId: "port-retail-clerk"
+      },
+      world
+    );
+    expect(cliRes.kind).toBe("accepted");
+    if (cliRes.kind !== "accepted") {
+      return;
+    }
+
+    await waitFor(async () => {
+      const saved = await store.loadSlot(AUTOSAVE_SLOT_NAME);
+      expect(saved).toBeDefined();
+      if (saved === undefined) {
+        return;
+      }
+      const imported = importSaveJson(JSON.stringify(saved.envelope), world);
+      expect(imported.kind).toBe("ok");
+      if (imported.kind === "ok") {
+        expect(imported.state.characters[imported.state.playerId]?.employment).toEqual(
+          cliRes.transition.state.characters[cliRes.transition.state.playerId]?.employment
+        );
+      }
+    });
   });
 });

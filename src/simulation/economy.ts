@@ -393,39 +393,77 @@ export function evaluateBenefitsEligibility(
   };
 }
 
+export type OccupationQualificationFailure =
+  | "region-mismatch"
+  | "missing-education"
+  | "barred-by-legal-record"
+  | "missing-credential"
+  | "missing-skill";
+
+/**
+ * Checks whether a character meets region, education, legal record, credential, and skill
+ * prerequisites for an occupation definition.
+ */
+export function getOccupationQualificationFailure(
+  occ: OccupationDefinition,
+  character: Character
+): OccupationQualificationFailure | null {
+  if (occ.regionIds !== undefined && !occ.regionIds.includes(character.regionId)) {
+    return "region-mismatch";
+  }
+  const hasHighSchoolDiploma =
+    character.educationStage === "graduated" || character.credentials.includes("cred.ged");
+  if (occ.requiresHighSchool === true && !hasHighSchoolDiploma) {
+    return "missing-education";
+  }
+  if (occ.barredByLegalRecord === true && character.legalRecordCount > 0) {
+    return "barred-by-legal-record";
+  }
+  if (
+    occ.requiredCredential !== undefined &&
+    !character.credentials.includes(occ.requiredCredential)
+  ) {
+    return "missing-credential";
+  }
+  if (occ.requiredSkill !== undefined) {
+    const level = character.skills[occ.requiredSkill.skillId] ?? 0;
+    if (level < occ.requiredSkill.level) {
+      return "missing-skill";
+    }
+  }
+  return null;
+}
+
 export function selectEligibleOccupations(
   occupations: readonly OccupationDefinition[],
-  player: Character
+  player: Character,
+  regionalDemandIndex: number = 1.0
 ): readonly OccupationDefinition[] {
-  const hasHighSchoolDiploma =
-    player.educationStage === "graduated" || player.credentials.includes("cred.ged");
+  const scoreOccupation = (occ: OccupationDefinition): number => {
+    const dynamicWage = calculateDynamicOccupationWageCents(
+      occ.monthlyWageCents,
+      regionalDemandIndex,
+      player
+    ) as number;
+    const credentialBonus =
+      occ.requiredCredential !== undefined && player.credentials.includes(occ.requiredCredential)
+        ? 35000
+        : 0;
+    const skillAffinity =
+      occ.requiredSkill !== undefined
+        ? Math.round((player.skills[occ.requiredSkill.skillId] ?? 0) * 45000)
+        : 0;
+    return dynamicWage + credentialBonus + skillAffinity;
+  };
 
   return occupations
-    .filter((occ) => {
-      if (occ.regionIds !== undefined && !occ.regionIds.includes(player.regionId)) {
-        return false;
-      }
-      if (occ.requiresHighSchool === true && !hasHighSchoolDiploma) {
-        return false;
-      }
-      if (occ.barredByLegalRecord === true && player.legalRecordCount > 0) {
-        return false;
-      }
-      if (
-        occ.requiredCredential !== undefined &&
-        !player.credentials.includes(occ.requiredCredential)
-      ) {
-        return false;
-      }
-      if (occ.requiredSkill !== undefined) {
-        const level = player.skills[occ.requiredSkill.skillId] ?? 0;
-        if (level < occ.requiredSkill.level) {
-          return false;
-        }
-      }
-      return true;
-    })
-    .sort((a, b) => b.monthlyWageCents - a.monthlyWageCents || a.id.localeCompare(b.id));
+    .filter((occ) => getOccupationQualificationFailure(occ, player) === null)
+    .sort(
+      (a, b) =>
+        scoreOccupation(b) - scoreOccupation(a) ||
+        b.monthlyWageCents - a.monthlyWageCents ||
+        a.id.localeCompare(b.id)
+    );
 }
 
 export const OWNED_HOME_EQUITY_CENTS = 1200000;
@@ -656,7 +694,13 @@ export function calculateMonthlyTimeBudget(
   const overbookedHours = Math.max(0, usedHours - MONTHLY_ACTIVE_TIME_HOURS);
   const discretionaryFactor = clampUnit(remainingHours / 120);
   const businessCapacityFactor =
-    workHours > 0 ? (overbookedHours > 0 ? 0.55 : 0.72) : 1.0;
+    workHours > 0
+      ? overbookedHours > 0
+        ? 0.55
+        : 0.72
+      : overbookedHours > 0
+        ? Math.max(0.5, 1 - overbookedHours / 160)
+        : 1.0;
 
   return {
     totalHours: MONTHLY_ACTIVE_TIME_HOURS,

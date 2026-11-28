@@ -106,7 +106,7 @@ import {
   type RngStreams
 } from "./prng.js";
 
-export const ENGINE_VERSION = "0.5.6" as const;
+export const ENGINE_VERSION = "0.5.7" as const;
 
 export type PlayerPolicy = Readonly<{
   savingsFocus: SavingsFocus;
@@ -166,7 +166,7 @@ export type Command =
   | Readonly<{ kind: "advance"; maxMonths: number }>
   | Readonly<{ kind: "choose"; encounterId: EncounterId; choiceId: ChoiceId }>
   | Readonly<{ kind: "set-policy"; policy: PlayerPolicy }>
-  | Readonly<{ kind: "perform-action"; action: PerformableAction }>
+  | Readonly<{ kind: "perform-action"; action: PerformableAction; occupationId?: string }>
   | Readonly<{ kind: "move-region"; toRegionId: RegionId }>;
 
 export type CommandError =
@@ -186,7 +186,8 @@ export type CommandError =
   | "invalid-route"
   | "incarcerated"
   | "retired"
-  | "job-search-limit-reached";
+  | "job-search-limit-reached"
+  | "ineligible-occupation";
 
 export type Transition = Readonly<{
   state: GameState;
@@ -336,11 +337,32 @@ function evaluateEncounterChoices(
     const employmentOutcomes = choice.outcomes.filter((o) => o.grantEmployment !== undefined);
     if (
       employmentOutcomes.length > 0 &&
-      employmentOutcomes.every(
-        (o) =>
-          o.grantEmployment !== undefined &&
-          !checkEmploymentEligibility(player, o.grantEmployment, month, world, organizations).ok
-      )
+      employmentOutcomes.every((o) => {
+        if (o.grantEmployment === undefined) {
+          return false;
+        }
+        const projectedPlayer: Character = {
+          ...player,
+          ...(o.setEducationStage !== undefined ? { educationStage: o.setEducationStage } : {}),
+          ...(o.skillDelta !== undefined
+            ? {
+                skills: {
+                  ...player.skills,
+                  [o.skillDelta.skillId]: clampUnit(
+                    (player.skills[o.skillDelta.skillId] ?? 0) + o.skillDelta.amount
+                  )
+                }
+              }
+            : {})
+        };
+        return !checkEmploymentEligibility(
+          projectedPlayer,
+          o.grantEmployment,
+          month,
+          world,
+          organizations
+        ).ok;
+      })
     ) {
       unavailableChoices.push({
         choiceId: asChoiceId(choice.id),
@@ -392,8 +414,12 @@ function attemptAdultJobSearch(
   world: LoadedWorld,
   organizations: Readonly<Record<string, Organization>>,
   regionalDemandIndex: number = 1.0,
-  options?: Readonly<{ requireCredentialUpgradeFromWageCents?: number }>
+  options?: Readonly<{
+    requireCredentialUpgradeFromWageCents?: number;
+    preferredOccupationId?: string;
+  }>
 ): Readonly<{
+  rejected?: boolean;
   updatedPlayer: Character;
   organizations: Readonly<Record<string, Organization>>;
   event: DomainEvent;
@@ -405,34 +431,76 @@ function attemptAdultJobSearch(
       ? { ...player, employment: { kind: "unemployed" as const } }
       : player;
 
-  const eligible = selectEligibleOccupations(world.pack.occupations, player).filter((occ) => {
-    if (upgradeBaselineWage !== undefined) {
-      if (occ.requiredCredential === undefined) {
-        return false;
-      }
-      const dynWage = calculateDynamicOccupationWageCents(
-        occ.monthlyWageCents,
-        regionalDemandIndex,
-        player
-      );
-      if ((dynWage as number) < Math.round(upgradeBaselineWage * 1.25)) {
-        return false;
-      }
+  let targetOcc = undefined;
+  if (options?.preferredOccupationId !== undefined) {
+    const requestedOcc = world.occupationsById.get(options.preferredOccupationId);
+    if (requestedOcc === undefined) {
+      return {
+        rejected: true,
+        updatedPlayer: player,
+        organizations,
+        event: { kind: "job-search-failed", month },
+        nextRng: rng
+      };
     }
-    return checkEmploymentEligibility(
+    const check = checkEmploymentEligibility(
       eligibilityProbePlayer,
       {
-        occupationId: occ.id,
-        employerNameKey: occ.employerNameKey,
-        ...(occ.employerOrgId !== undefined ? { employerOrgId: occ.employerOrgId } : {}),
-        monthlyWageCents: occ.monthlyWageCents
+        occupationId: requestedOcc.id,
+        employerNameKey: requestedOcc.employerNameKey,
+        ...(requestedOcc.employerOrgId !== undefined
+          ? { employerOrgId: requestedOcc.employerOrgId }
+          : {}),
+        monthlyWageCents: requestedOcc.monthlyWageCents
       },
       month,
       world,
       organizations
-    ).ok;
-  });
-  const targetOcc = eligible[0];
+    );
+    if (!check.ok) {
+      return {
+        rejected: true,
+        updatedPlayer: player,
+        organizations,
+        event: { kind: "job-search-failed", month },
+        nextRng: rng
+      };
+    }
+    targetOcc = requestedOcc;
+  } else {
+    const eligible = selectEligibleOccupations(
+      world.pack.occupations,
+      player,
+      regionalDemandIndex
+    ).filter((occ) => {
+      if (upgradeBaselineWage !== undefined) {
+        if (occ.requiredCredential === undefined) {
+          return false;
+        }
+        const dynWage = calculateDynamicOccupationWageCents(
+          occ.monthlyWageCents,
+          regionalDemandIndex,
+          player
+        );
+        if ((dynWage as number) < Math.round(upgradeBaselineWage * 1.25)) {
+          return false;
+        }
+      }
+      return checkEmploymentEligibility(
+        eligibilityProbePlayer,
+        {
+          occupationId: occ.id,
+          employerNameKey: occ.employerNameKey,
+          ...(occ.employerOrgId !== undefined ? { employerOrgId: occ.employerOrgId } : {}),
+          monthlyWageCents: occ.monthlyWageCents
+        },
+        month,
+        world,
+        organizations
+      ).ok;
+    });
+    targetOcc = eligible[0];
+  }
   if (targetOcc === undefined) {
     return {
       updatedPlayer: player,
@@ -1983,7 +2051,18 @@ function advanceSingleMonth(
     (s) => (nextMonth as number) <= (s.expiresMonth as number)
   );
   if (!isIncarcerated) {
-    const hasMentor = postNpcState.relationships.some((r) => r.kind === "mentor");
+    const hasActiveLocalMentor = postNpcState.relationships.some((r) => {
+      if (r.fromId !== updatedPlayer.id || r.kind !== "mentor") {
+        return false;
+      }
+      const mentor = postNpcState.characters[r.toId];
+      return (
+        mentor !== undefined &&
+        mentor.survival.kind === "alive" &&
+        mentor.resolution === "active" &&
+        mentor.regionId === updatedPlayer.regionId
+      );
+    });
     let chosenCandidate: Readonly<{
       encounter: EncounterDefinition;
       participantIds: readonly Character["id"][];
@@ -2008,7 +2087,7 @@ function advanceSingleMonth(
         nextOrganizations,
         nextMonth,
         ageMonths,
-        hasMentor,
+        hasActiveLocalMentor,
         true
       );
       if (!check.eligible) {
@@ -2045,7 +2124,7 @@ function advanceSingleMonth(
           nextOrganizations,
           nextMonth,
           ageMonths,
-          hasMentor
+          hasActiveLocalMentor
         );
         if (res.eligible) {
           eligibleList.push(enc);
@@ -2286,7 +2365,12 @@ function handleChoose(
   let nextEmployment = player.employment;
   if (outcome.grantEmployment !== undefined) {
     const empRes = assignCharacterEmployment(
-      { ...player, employment: nextEmployment },
+      {
+        ...player,
+        skills: nextSkills,
+        educationStage: nextEducationStage,
+        employment: nextEmployment
+      },
       outcome.grantEmployment,
       state.currentMonth,
       world,
@@ -2844,7 +2928,8 @@ function handleMoveRegion(
 function handlePerformAction(
   state: GameState,
   action: PerformableAction,
-  world: LoadedWorld
+  world: LoadedWorld,
+  occupationId?: string
 ): StepResult {
   if (state.phase.kind === "ended") {
     return { kind: "rejected", reason: "ended" };
@@ -2885,8 +2970,12 @@ function handlePerformAction(
         state.rng,
         world,
         state.organizations,
-        currentDemand
+        currentDemand,
+        occupationId !== undefined ? { preferredOccupationId: occupationId } : undefined
       );
+      if (jobRes.rejected === true) {
+        return { kind: "rejected", reason: "ineligible-occupation" };
+      }
       return {
         kind: "accepted",
         transition: {
@@ -3181,7 +3270,7 @@ export function step(
     case "set-policy":
       return handleSetPolicy(state, command.policy);
     case "perform-action":
-      return handlePerformAction(state, command.action, world);
+      return handlePerformAction(state, command.action, world, command.occupationId);
     case "move-region":
       return handleMoveRegion(state, command.toRegionId, world);
   }

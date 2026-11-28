@@ -6,6 +6,7 @@ import {
   asChoiceId,
   asEncounterId,
   asEncounterInstanceId,
+  asHouseholdId,
   asRegionId
 } from "../../src/domain/types.js";
 import { initialize, step, type Command, type GameState } from "../../src/simulation/engine.js";
@@ -18,6 +19,7 @@ import {
   releaseEmployeeFromOrganization
 } from "../../src/simulation/population.js";
 import {
+  addChildToHousehold,
   assignCharacterEmployment,
   releaseCharacterOrganizationMembership,
   terminateCharacterEmployment
@@ -559,5 +561,62 @@ describe("Audit A1: state invariants, household/org membership, and command elig
       ),
       { numRuns: 15 }
     );
+  });
+
+  it("detects minor separation from living guardians and housing tier mismatches", () => {
+    const adult = advanceToAgeMonths(initialize("inv-minor-guard-check", world), 220);
+    if (adult.phase.kind === "ended") {
+      return;
+    }
+    const cleanAdult: GameState =
+      adult.phase.kind === "awaiting-choice" ? { ...adult, phase: { kind: "advancing" } } : adult;
+    const player = cleanAdult.characters[cleanAdult.playerId];
+    const hh = player !== undefined ? cleanAdult.households[player.householdId] : undefined;
+    if (player === undefined || hh === undefined) {
+      return;
+    }
+
+    const withChild = addChildToHousehold({
+      characters: cleanAdult.characters,
+      households: cleanAdult.households,
+      relationships: cleanAdult.relationships,
+      player,
+      childName: "검증 자녀",
+      month: cleanAdult.currentMonth
+    });
+    const separateHhId = asHouseholdId("hh-inv-separated-parent");
+    const separatedState: GameState = {
+      ...cleanAdult,
+      characters: {
+        ...withChild.characters,
+        [player.id]: {
+          ...player,
+          householdId: separateHhId,
+          housingTier: "one-bedroom"
+        }
+      },
+      households: {
+        ...withChild.households,
+        [hh.id]: {
+          ...hh,
+          memberIds: hh.memberIds.filter((id) => id !== player.id).concat(withChild.child.id),
+          guardianIds: hh.guardianIds.filter((id) => id !== player.id)
+        },
+        [separateHhId]: {
+          id: separateHhId,
+          regionId: player.regionId,
+          housingTypeKey: "housingTier.studio-rental",
+          memberIds: [player.id],
+          guardianIds: [],
+          cashCents: asCents(0),
+          arrearsCents: asCents(0),
+          monthlyIncomeCents: asCents(0),
+          monthlyEssentialCostCents: asCents(135000)
+        }
+      }
+    };
+    const violations = validateGameState(separatedState, world).map((v) => v.code);
+    expect(violations).toContain("minor-separated-from-living-guardian");
+    expect(violations).toContain("household-housing-tier-mismatch");
   });
 });

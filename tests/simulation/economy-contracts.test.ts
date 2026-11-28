@@ -26,6 +26,7 @@ import { validateGameState } from "../../src/simulation/invariants.js";
 import { stepNonPlayerOrganizationLifecycle } from "../../src/simulation/population.js";
 import { createRngStreams } from "../../src/simulation/prng.js";
 import {
+  addChildToHousehold,
   buildIndependentAdultHousehold,
   createNpcCharacter,
   moveCharacterToHousehold,
@@ -1148,7 +1149,7 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
     }
   });
 
-  it("E2: employed adult co-resident wages and support transfers balance across a year and save restore", () => {
+  it("E2: spouse and child household costs balance with co-resident transfers and save restore", () => {
     const initial = makeHealthyAdult("e2-co-resident-ledger", 240);
     const originalPlayer = initial.characters[initial.playerId];
     if (originalPlayer === undefined) {
@@ -1242,17 +1243,26 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
       trustDelta: 0.6,
       month: initial.currentMonth
     });
-    let state: GameState = {
-      ...initial,
-      phase: { kind: "advancing" },
+    const childHousehold = addChildToHousehold({
       characters: {
         ...initial.characters,
         [player.id]: player,
         [spouseId]: employedSpouse
       },
       households,
+      relationships,
+      player,
+      coParent: employedSpouse,
+      childName: "테스트 자녀",
+      month: initial.currentMonth
+    });
+    let state: GameState = {
+      ...initial,
+      phase: { kind: "advancing" },
+      characters: childHousehold.characters,
+      households: childHousehold.households,
       organizations: playerTermination.organizations,
-      relationships
+      relationships: childHousehold.relationships
     };
 
     const noEncounterWorld = {
@@ -1272,12 +1282,27 @@ describe("Audit A2: economy, training tuition, benefits re-eval, birth FPG, and 
       if (regionNow === undefined) {
         return;
       }
+      const rent = getHousingMonthlyRentCents(
+        playerBefore.housingTier,
+        regionNow.adultMonthlyEssentialCostCents
+      ) as number;
+      const baselineNonRent = Math.max(
+        10000,
+        Math.round(regionNow.adultMonthlyEssentialCostCents * 0.45)
+      );
+      const costFactor = state.policy.savingsFocus === "frugal" ? 0.92 : 1;
+      const sharedHouseholdCostDelta = Math.max(
+        0,
+        (householdBefore.monthlyEssentialCostCents as number) - rent - baselineNonRent
+      );
+      expect(sharedHouseholdCostDelta).toBeGreaterThan(0);
       const monthlyCost =
-        (getHousingMonthlyRentCents(
-          playerBefore.housingTier,
-          regionNow.adultMonthlyEssentialCostCents
-        ) as number) +
-        Math.max(10000, Math.round(regionNow.adultMonthlyEssentialCostCents * 0.45)) +
+        rent +
+        Math.max(
+          10000,
+          Math.round(regionNow.adultMonthlyEssentialCostCents * 0.45 * costFactor)
+        ) +
+        Math.round(sharedHouseholdCostDelta * costFactor) +
         (calculateOutOfPocketMedicalCostCents(
           playerBefore.health,
           playerBefore.benefits.healthSubsidyActive

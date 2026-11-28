@@ -106,7 +106,7 @@ import {
   type RngStreams
 } from "./prng.js";
 
-export const ENGINE_VERSION = "0.5.2" as const;
+export const ENGINE_VERSION = "0.5.3" as const;
 
 export type PlayerPolicy = Readonly<{
   savingsFocus: SavingsFocus;
@@ -1862,6 +1862,15 @@ function advanceSingleMonth(
       updatedPlayer.housingTier,
       region.adultMonthlyEssentialCostCents
     );
+    const singleAdultBaseline =
+      (rentCost as number) +
+      Math.max(10000, Math.round(region.adultMonthlyEssentialCostCents * 0.45));
+    // Household cost is a total; adult settlement rebuilds tier and benefit costs.
+    // Add only its excess over that baseline to avoid charging the single-adult cost twice.
+    const sharedHouseholdCostDelta = Math.max(
+      0,
+      (household.monthlyEssentialCostCents as number) - singleAdultBaseline
+    );
     const nonRentBase = Math.round(region.adultMonthlyEssentialCostCents * 0.45 * costFactor);
     const foodDiscount = updatedPlayer.benefits.foodAssistanceActive ? 22000 : 0;
     const healthDiscount = updatedPlayer.benefits.healthSubsidyActive ? 12000 : 0;
@@ -1872,6 +1881,7 @@ function advanceSingleMonth(
     const baseEssentialBeforeSupport =
       (rentCost as number) +
       Math.max(10000, nonRentBase - foodDiscount - healthDiscount) +
+      Math.round(sharedHouseholdCostDelta * costFactor) +
       medicalCost +
       sharedPlayerShockCostCents;
     coResidentTransfers = calculateCoResidentSupportTransfers(

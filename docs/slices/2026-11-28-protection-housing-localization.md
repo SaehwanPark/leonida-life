@@ -31,4 +31,9 @@
 - 검증 결과: `npm run lint`, `npm run typecheck`, `npm run validate:world`(467개 한국어 키), `npm test`(19개 파일·123개 테스트 통과), `npm run build`, `npm run test:e2e`(2건 통과), `git diff --check`, 실제 stdio MCP 두 시드 smoke 통과.
 - 명세→코드/테스트 감사: `LANG-01` 누락 키 없이 정상 표시, `EVT-02` 선택 대기와 RNG가 세이브로 유지, `MCP-01` 정상 조회와 진행, `SAVE-01` 호환 엔진의 저장 복원, 미성년 보호 전이의 보호자/가구 참조를 검증했다. 코드→명세 감사에서도 변경은 주거 표시 키만 바로잡으며 보호 자격·자원·RNG 순서를 바꾸지 않는다. 따라서 제품 patch `0.9.21`, 상태 전이 버그 수정에 따른 엔진 patch `0.5.15`, schema `6`·World Pack `0.6.0-m6` 유지가 서로 일치한다.
 - 한계: Computer Use는 위탁 시드에서 확인했고 친족 시드는 같은 UI 경로의 자동 회귀와 MCP trace로 확인했다. UI 확대/반응형 레이아웃이나 사람 대상 마찰 검증은 이 라벨 수정 범위에 포함하지 않는다. 빌드 경고로 500 kB 초과 청크가 보고됐으나 빌드는 성공했다.
-- 커밋, 원격 푸시, PR 생성 및 머지 상태는 코드 리뷰 가능한 브랜치/PR 단계에서 갱신한다.
+## 전달 상태
+
+- 구현 커밋: `9bf7d1f`; 원격 브랜치에 푸시했다.
+- PR: [#68](https://github.com/SaehwanPark/leonida-life/pull/68), 2026-11-28에 `main`의 `211f220`으로 squash 머지했다.
+- 이슈: [#62](https://github.com/SaehwanPark/leonida-life/issues/62)를 PR 병합과 함께 닫았다.
+- 슬라이스 전용 브랜치는 병합 시 삭제됐다. 이 최종 상태 기록만 문서 전용 커밋으로 `main`에 추가한다.

@@ -22,7 +22,7 @@ import {
   calculateOutOfPocketMedicalCostCents,
   stepCharacterHealth
 } from "../../src/simulation/economy.js";
-import { initialize, step } from "../../src/simulation/engine.js";
+import { initialize, step, type GameState } from "../../src/simulation/engine.js";
 import { validateGameState } from "../../src/simulation/invariants.js";
 import {
   closeOrganizationAndPropagate,
@@ -1024,6 +1024,216 @@ describe("Mixed-resolution population, organization, and world shocks (M4)", () 
           expect(validateGameState(restored.state, world)).toEqual([]);
         }
       }
+    }
+  });
+
+  it("E3: persistent family and NPC health/mortality remain invariant to unrelated region moves and activation timing", () => {
+    const noEncounterWorld = {
+      ...world,
+      pack: { ...world.pack, sharedShocks: [], encounters: [] }
+    };
+    const startBase = initialize("e3-observation-independence", noEncounterWorld);
+    let adultBase = startBase;
+    const pBirth = startBase.characters[startBase.playerId]?.birthMonth;
+    if (pBirth === undefined) {
+      return;
+    }
+    while ((adultBase.currentMonth as number) - (pBirth as number) < 220) {
+      const adv = step(adultBase, { kind: "advance", maxMonths: 1 }, noEncounterWorld);
+      if (adv.kind !== "accepted") {
+        return;
+      }
+      adultBase = adv.transition.state;
+      if (adultBase.phase.kind === "ended") {
+        return;
+      }
+    }
+    const basePlayer = adultBase.characters[adultBase.playerId];
+    if (basePlayer === undefined) {
+      return;
+    }
+    const fundedAdult: GameState = {
+      ...adultBase,
+      characters: {
+        ...adultBase.characters,
+        [basePlayer.id]: {
+          ...basePlayer,
+          cashCents: asCents(10000000),
+          regionId: asRegionId("port-gellhorn")
+        }
+      },
+      households: {
+        ...adultBase.households,
+        [basePlayer.householdId]: {
+          ...(adultBase.households[basePlayer.householdId] ?? {
+            id: basePlayer.householdId,
+            regionId: asRegionId("port-gellhorn"),
+            housingTypeKey: "housing.shared.room",
+            memberIds: [basePlayer.id],
+            guardianIds: [],
+            cashCents: asCents(0),
+            arrearsCents: asCents(0),
+            monthlyIncomeCents: asCents(0),
+            monthlyEssentialCostCents: asCents(135000)
+          }),
+          regionId: asRegionId("port-gellhorn")
+        }
+      }
+    };
+    const upgRes = step(fundedAdult, { kind: "perform-action", action: "upgrade-housing" }, noEncounterWorld);
+    expect(upgRes.kind).toBe("accepted");
+    if (upgRes.kind !== "accepted") {
+      return;
+    }
+    const startCompare = upgRes.transition.state;
+
+    // Run A: stay in port-gellhorn for 36 months, then visit vice-city and leonida-keys
+    let runA = startCompare;
+    for (let m = 0; m < 36; m += 1) {
+      const res = step(runA, { kind: "advance", maxMonths: 1 }, noEncounterWorld);
+      expect(res.kind).toBe("accepted");
+      if (res.kind !== "accepted") {
+        return;
+      }
+      runA = res.transition.state;
+    }
+
+    // Run B: move to vice-city immediately, stay 24 months (reactivating VC NPC), move back to port-gellhorn for 12 months
+    const moveOut = step(
+      startCompare,
+      { kind: "move-region", toRegionId: asRegionId("vice-city") },
+      noEncounterWorld
+    );
+    expect(moveOut.kind).toBe("accepted");
+    if (moveOut.kind !== "accepted") {
+      return;
+    }
+    let runB = moveOut.transition.state;
+    for (let m = 0; m < 24; m += 1) {
+      const res = step(runB, { kind: "advance", maxMonths: 1 }, noEncounterWorld);
+      expect(res.kind).toBe("accepted");
+      if (res.kind !== "accepted") {
+        return;
+      }
+      runB = res.transition.state;
+    }
+    const moveBack = step(
+      runB,
+      { kind: "move-region", toRegionId: asRegionId("port-gellhorn") },
+      noEncounterWorld
+    );
+    expect(moveBack.kind).toBe("accepted");
+    if (moveBack.kind !== "accepted") {
+      return;
+    }
+    runB = moveBack.transition.state;
+    for (let m = 24; m < 36; m += 1) {
+      const res = step(runB, { kind: "advance", maxMonths: 1 }, noEncounterWorld);
+      expect(res.kind).toBe("accepted");
+      if (res.kind !== "accepted") {
+        return;
+      }
+      runB = res.transition.state;
+    }
+
+    expect(runB.currentMonth).toBe(runA.currentMonth);
+    const originFamilyIds = Object.keys(startCompare.characters).filter((id) => {
+      const char = startCompare.characters[id];
+      return (
+        id !== startCompare.playerId &&
+        char !== undefined &&
+        char.resolution === "active" &&
+        char.regionId === "port-gellhorn"
+      );
+    });
+    expect(originFamilyIds.length).toBeGreaterThanOrEqual(1);
+    for (const famId of originFamilyIds) {
+      expect(runB.characters[famId]?.survival).toEqual(runA.characters[famId]?.survival);
+      expect(runB.characters[famId]?.health).toEqual(runA.characters[famId]?.health);
+      expect(runB.characters[famId]?.lastUpdatedMonth).toBe(runA.characters[famId]?.lastUpdatedMonth);
+    }
+
+    // Unrelated authored NPCs in vice-city / leonida-keys reactivated at month 36 produce identical
+    // survival/health regardless of whether the player previously visited vice-city for 24 months
+    const moveVcA = step(
+      runA,
+      { kind: "move-region", toRegionId: asRegionId("vice-city") },
+      noEncounterWorld
+    );
+    const moveVcB = step(
+      runB,
+      { kind: "move-region", toRegionId: asRegionId("vice-city") },
+      noEncounterWorld
+    );
+    expect(moveVcA.kind).toBe("accepted");
+    expect(moveVcB.kind).toBe("accepted");
+    if (moveVcA.kind !== "accepted" || moveVcB.kind !== "accepted") {
+      return;
+    }
+    const moveKeysA = step(
+      moveVcA.transition.state,
+      { kind: "move-region", toRegionId: asRegionId("leonida-keys") },
+      noEncounterWorld
+    );
+    const moveKeysB = step(
+      moveVcB.transition.state,
+      { kind: "move-region", toRegionId: asRegionId("leonida-keys") },
+      noEncounterWorld
+    );
+    expect(moveKeysA.kind).toBe("accepted");
+    expect(moveKeysB.kind).toBe("accepted");
+    if (moveKeysA.kind === "accepted" && moveKeysB.kind === "accepted") {
+      const calA = moveKeysA.transition.state.characters["char-authored-cal-hampton-indirect"];
+      const calB = moveKeysB.transition.state.characters["char-authored-cal-hampton-indirect"];
+      const vcSupA = moveKeysA.transition.state.characters["char-authored-vc-supervisor"];
+      const vcSupB = moveKeysB.transition.state.characters["char-authored-vc-supervisor"];
+      expect(calB?.survival).toEqual(calA?.survival);
+      expect(calB?.health).toEqual(calA?.health);
+      expect(vcSupB?.survival).toEqual(vcSupA?.survival);
+      expect(vcSupB?.health).toEqual(vcSupA?.health);
+      expect(validateGameState(moveKeysB.transition.state, noEncounterWorld)).toEqual([]);
+    }
+  });
+
+  it("E3: dormant catch-up avoids retroactive hiring into present-day orgs and persists across save restore", () => {
+    const state = initialize("e3-no-retro-hire", world);
+    const vcNpc = state.characters["char-authored-vc-supervisor"];
+    const vcOrg = state.organizations["org-ocean-view-hotel"];
+    expect(vcNpc?.resolution).toBe("dormant");
+    expect(vcOrg?.status).toBe("operating");
+    if (vcNpc === undefined || vcOrg === undefined) {
+      return;
+    }
+
+    const targetMonth = addMonths(state.currentMonth, 48);
+    const reactivated = reactivateNpc(
+      vcNpc,
+      targetMonth,
+      world,
+      state.rng.npc,
+      state.appliedShocks,
+      state.organizations,
+      state.seed
+    );
+    // Retroactive catch-up must not hire dormant NPCs into present-day org slots
+    expect(reactivated.character.employment.kind).toBe("unemployed");
+    expect(reactivated.organizations[vcOrg.id]?.knownMemberIds).not.toContain(vcNpc.id);
+
+    const updatedState: GameState = {
+      ...state,
+      currentMonth: targetMonth,
+      characters: {
+        ...state.characters,
+        [vcNpc.id]: reactivated.character
+      },
+      organizations: reactivated.organizations
+    };
+    const saved = createSaveEnvelope(updatedState, "e3-reactivated", "2026-11-27T00:00:00.000Z");
+    const restored = restoreGameStateFromEnvelope(saved, world);
+    expect(restored.kind).toBe("ok");
+    if (restored.kind === "ok") {
+      expect(restored.state.characters[vcNpc.id]?.survival).toEqual(reactivated.character.survival);
+      expect(validateGameState(restored.state, world)).toEqual([]);
     }
   });
 });

@@ -178,7 +178,7 @@ describe("Save envelope, migration & storage validation (SAVE-01)", () => {
       "2026-11-27T00:00:00.000Z"
     );
 
-    for (const priorEngineVersion of ["0.5.0", "0.5.1", "0.5.2", "0.5.3", "0.5.4"]) {
+    for (const priorEngineVersion of ["0.5.0", "0.5.1", "0.5.2", "0.5.3", "0.5.4", "0.5.5"]) {
       const priorEnvelope = {
         ...currentEnvelope,
         engineVersion: priorEngineVersion,

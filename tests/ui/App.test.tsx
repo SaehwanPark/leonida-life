@@ -4,8 +4,11 @@ import { describe, expect, it } from "vitest";
 import { AUTOSAVE_SLOT_NAME } from "../../src/application/session.js";
 import { loadDefaultWorld } from "../../src/content/worldLoader.js";
 import type { ChoiceId } from "../../src/domain/types.js";
+import { asCents, asRegionId } from "../../src/domain/types.js";
 import { MemorySaveStore, type SaveStore } from "../../src/persistence/storage.js";
 import { initialize, step, type GameState } from "../../src/simulation/engine.js";
+import { validateGameState } from "../../src/simulation/invariants.js";
+import { releaseCharacterOrganizationMembership } from "../../src/simulation/transitions.js";
 import { App } from "../../src/ui/App.js";
 
 const world = loadDefaultWorld();
@@ -138,5 +141,135 @@ describe("App UI integration (DET-01, SAVE-01, UX-01)", () => {
     expect(screen.getByRole("region", { name: "생애 기록" }).querySelectorAll("li")).toHaveLength(
       allCount
     );
+  });
+
+  it("E3: hides remote deceased/trust details behind unknownRemoteFact until player returns to NPC region", async () => {
+    let state = initialize("e3-ui-remote-knowledge", world);
+    const birth = state.characters[state.playerId]?.birthMonth;
+    if (birth === undefined) {
+      return;
+    }
+    while ((state.currentMonth as number) - (birth as number) < 220) {
+      if (state.phase.kind === "awaiting-choice") {
+        const c = state.phase.encounter.availableChoiceIds[0];
+        if (c === undefined) {
+          return;
+        }
+        const res = step(
+          state,
+          { kind: "choose", encounterId: state.phase.encounter.encounterId, choiceId: c },
+          world
+        );
+        if (res.kind !== "accepted") {
+          return;
+        }
+        state = res.transition.state;
+      } else {
+        const res = step(state, { kind: "advance", maxMonths: 1 }, world);
+        if (res.kind !== "accepted") {
+          return;
+        }
+        state = res.transition.state;
+      }
+      if (state.phase.kind === "ended") {
+        return;
+      }
+    }
+    if (state.phase.kind === "awaiting-choice") {
+      state = { ...state, phase: { kind: "advancing" } };
+    }
+    const basePlayer = state.characters[state.playerId];
+    if (basePlayer === undefined) {
+      return;
+    }
+    state = {
+      ...state,
+      characters: {
+        ...state.characters,
+        [basePlayer.id]: {
+          ...basePlayer,
+          regionId: asRegionId("port-gellhorn"),
+          cashCents: asCents(1000000)
+        }
+      },
+      households: {
+        ...state.households,
+        [basePlayer.householdId]: {
+          ...(state.households[basePlayer.householdId] ?? {
+            id: basePlayer.householdId,
+            regionId: asRegionId("port-gellhorn"),
+            housingTypeKey: "housing.shared.room",
+            memberIds: [basePlayer.id],
+            guardianIds: [],
+            cashCents: asCents(0),
+            arrearsCents: asCents(0),
+            monthlyIncomeCents: asCents(0),
+            monthlyEssentialCostCents: asCents(135000)
+          }),
+          regionId: asRegionId("port-gellhorn")
+        }
+      }
+    };
+    const moveRes = step(
+      state,
+      { kind: "move-region", toRegionId: asRegionId("vice-city") },
+      world
+    );
+    expect(moveRes.kind).toBe("accepted");
+    if (moveRes.kind !== "accepted") {
+      return;
+    }
+    state = moveRes.transition.state;
+
+    const player = state.characters[state.playerId];
+    const rel = state.relationships.find((r) => r.fromId === state.playerId);
+    const target = rel !== undefined ? state.characters[rel.toId] : undefined;
+    if (player === undefined || rel === undefined || target === undefined) {
+      return;
+    }
+    const targetHh = state.households[target.householdId];
+    if (targetHh === undefined) {
+      return;
+    }
+
+    const remoteDeceasedState: GameState = {
+      ...state,
+      organizations: releaseCharacterOrganizationMembership(target, state.organizations),
+      characters: {
+        ...state.characters,
+        [target.id]: {
+          ...target,
+          resolution: "archived",
+          survival: {
+            kind: "deceased",
+            deathMonth: state.currentMonth,
+            causeKey: "death.cause.aging"
+          }
+        }
+      },
+      households: {
+        ...state.households,
+        [targetHh.id]: {
+          ...targetHh,
+          guardianIds: targetHh.guardianIds.filter((id) => id !== target.id)
+        }
+      }
+    };
+    expect(validateGameState(remoteDeceasedState, world)).toEqual([]);
+
+    const store = new MemorySaveStore();
+    await store.saveSlot(AUTOSAVE_SLOT_NAME, remoteDeceasedState, "2026-11-27T00:00:00.000Z");
+    render(<App saveStore={store} />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "자동 저장 이어하기" })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "자동 저장 이어하기" }));
+    await waitFor(() => {
+      expect(screen.getAllByText(/바이스 시티/).length).toBeGreaterThanOrEqual(1);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "가구/관계" }));
+
+    expect(screen.getByText(/최근 소식 없음\(타 지역\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/·사망/)).not.toBeInTheDocument();
   });
 });

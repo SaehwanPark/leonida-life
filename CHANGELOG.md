@@ -2,6 +2,12 @@
 
 완료된 제품 변경을 최신 버전부터 기록한다. 버전 증가 및 기록 기준은 [버전 관리 정책](docs/VERSIONING.md)을 따른다.
 
+## 0.9.18 - 2026-11-28
+- 원거리 인물 지식과 관계 행동·생애 결산 일관성 정비 (#55):
+  - `Relationship`에 관측 상태(`knownSurvival`, `lastObservedMonth`)와 공통 관측 계약(`isLocallyObservableTarget`, `getRelationshipObservationState`, `isRelationshipTargetKnownAlive`, `recordRelationshipObservation`)을 도입해, 타 지역·휴면 상태의 미관측 사망이 UI 대상 목록이나 `nurture-relationship`·분기 `family-care`·예약 인카운터에서 사전에 누출되지 않도록 통일(엔진 `0.5.14`, 제품 `0.9.18`).
+  - 타 지역의 미관측 고인에게 연락(`nurture-relationship`)하거나 분기 `family-care` 근황 확인 또는 해당 지역 재방문(`applyFamilyRegionMigration`) 시 RNG 소비와 현금 지출(`gift-support` 포함 `$0`) 없이 명시적으로 사망 사실을 관측·기록하고(`lifeAction.nurtureRelationship.remoteDeceased`, `npc-died`), 이후 관계 탭·선택기에서 일관되게 반영되도록 개선.
+  - `LifeSummary`와 `tools/playtest.ts` 및 UI 결산에서 `relationshipCount`(플레이어의 평생 고유 인물 수, 고인 포함), `livingRelationshipCount`(종료 시점 생존 인물 수), `closeRelationshipCount`(깊은 유대 수)를 일치시켜 다수 NPC 간 edge나 역방향 edge가 중복 집계되지 않도록 수정하고 세이브 스키마 6(`0.5.0`~`0.5.13` 호환)을 동기화.
+
 ## 0.9.17 - 2026-11-28
 - 개인 목표 행동 시간 예산 누적·분기 방향 시간 검증·UI 비용·여력 안내 추가 (#54):
   - `GameState.discretionaryHoursUsedThisMonth`와 `calculateMonthlyTimeBudget(..., discretionaryHoursUsed)`를 연결해 동일 월 내 직접 행동(`nurture-relationship` 10h, `community-engagement` 15h, `enjoy-surplus-experience` 15h)과 분기 `lifeFocus` 효과(`career-craft` 15h, `family-care` 10h, `community-roots` 15h, `personal-freedom` 25h)가 월간 가용 여력을 실제로 공유·차감하고, 부족 시 `insufficient-time` 또는 분기 효과 생략으로 일관되게 거부되도록 수정(엔진 `0.5.13`, 제품 `0.9.17`).

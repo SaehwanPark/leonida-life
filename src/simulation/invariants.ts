@@ -544,6 +544,12 @@ export function validateGameState(
     if ((rel.lastInteractionMonth as number) > (state.currentMonth as number)) {
       push("future-relationship-month", `Relationship ${rel.id} lastInteractionMonth exceeds currentMonth`);
     }
+    if (
+      rel.lastObservedMonth !== undefined &&
+      (rel.lastObservedMonth as number) > (state.currentMonth as number)
+    ) {
+      push("future-relationship-observed-month", `Relationship ${rel.id} lastObservedMonth exceeds currentMonth`);
+    }
   }
 
   // World regions & shocks

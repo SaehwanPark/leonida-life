@@ -39,7 +39,11 @@ import {
 import type { Command, GameState, NurtureMode } from "../simulation/engine.js";
 import { LIFE_FOCUS_QUARTERLY_HOURS, queryAdultActionAvailability } from "../simulation/engine.js";
 import { getRegionPopulationTotal, getTotalOccupiedSlots } from "../simulation/population.js";
-import { checkEmploymentEligibility } from "../simulation/transitions.js";
+import {
+  checkEmploymentEligibility,
+  getRelationshipObservationState,
+  isRelationshipTargetKnownAlive
+} from "../simulation/transitions.js";
 import styles from "./App.module.css";
 
 type AppProps = Readonly<{
@@ -245,8 +249,7 @@ export function App({ saveStore }: AppProps) {
         if (rel.fromId !== player.id) {
           return false;
         }
-        const target = gameState.characters[rel.toId];
-        return target !== undefined && target.survival.kind === "alive";
+        return isRelationshipTargetKnownAlive(player, rel, gameState.characters);
       })
       .sort((a, b) => b.closeness - a.closeness || a.toId.localeCompare(b.toId));
   }, [gameState.characters, gameState.relationships, player]);
@@ -663,19 +666,12 @@ export function App({ saveStore }: AppProps) {
                     const targetChar = gameState.characters[rel.toId];
                     const targetName = targetChar?.name ?? rel.toId;
                     const kindLabel = formatText(catalog, `relationship.${rel.kind}`);
-                    const isRemoteUnobserved =
-                      targetChar !== undefined &&
-                      (targetChar.resolution === "dormant" ||
-                        (targetChar.regionId !== player.regionId &&
-                          targetChar.householdId !== player.householdId));
-                    const deceasedNote =
-                      !isRemoteUnobserved && targetChar?.survival.kind === "deceased"
-                        ? "·사망"
-                        : "";
+                    const obs = getRelationshipObservationState(player, rel, gameState.characters);
+                    const deceasedNote = obs.knownDeceased ? "·사망" : "";
                     const statusNote =
                       targetChar === undefined
                         ? formatText(catalog, "ui.unknownFact")
-                        : isRemoteUnobserved
+                        : obs.isRemoteUnobserved
                           ? formatText(catalog, "ui.unknownRemoteFact")
                           : `유대 ${String(Math.round(rel.closeness * 100))}% · 신뢰 ${String(
                               Math.round(rel.trust * 100)
@@ -1348,11 +1344,14 @@ export function App({ saveStore }: AppProps) {
               {`${formatText(catalog, "ui.lifeSummaryGoalLabel")}: ${formatText(
                 catalog,
                 `lifeFocus.${gameState.phase.summary.finalLifeFocus ?? "balanced"}`
-              )} · ${formatText(catalog, "ui.lifeSummaryRelationshipsLabel")}: ${String(
+              )} · ${formatText(catalog, "ui.lifeSummaryRelationshipsLabel")}: 평생 ${String(
                 gameState.phase.summary.relationshipCount
-              )}명 중 깊은 유대 ${String(
+              )}명 (생존 ${String(
+                gameState.phase.summary.livingRelationshipCount ??
+                  gameState.phase.summary.relationshipCount
+              )}명 · 깊은 유대 ${String(
                 gameState.phase.summary.closeRelationshipCount ?? 0
-              )}명`}
+              )}명, 고인 포함)`}
             </p>
             {gameState.phase.summary.lifeActionCounts !== undefined && (
               <p className={styles.hint}>

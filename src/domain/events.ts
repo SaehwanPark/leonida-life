@@ -288,6 +288,7 @@ export type LifeSummary = Readonly<{
   credentialsCount: number;
   legalRecordCount: number;
   relationshipCount: number;
+  livingRelationshipCount?: number;
   resolvedEncounterCount: number;
   finalLifeFocus?: LifeFocus;
   closeRelationshipCount?: number;

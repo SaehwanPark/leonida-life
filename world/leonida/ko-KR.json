@@ -392,6 +392,7 @@
   "lifeAction.nurtureRelationship.supportive": "{targetName}에게 실질적인 생활 보탬({cash})과 마음을 전하며 유대를 다졌다.",
   "lifeAction.nurtureRelationship.outing": "{targetName}{targetParticle} 함께 식사·외출 경험({cash})을 나누며 유대를 다졌다.",
   "lifeAction.nurtureRelationship.time": "{targetName}{targetParticle} 함께 넉넉한 시간을 보내며 오랜 신뢰와 관계를 이어갔다.",
+  "lifeAction.nurtureRelationship.remoteDeceased": "{targetName}에게 연락을 시도했으나 타 지역에서 이미 세상을 떠났다는 소식을 전해 들었다.",
   "lifeAction.communityEngagement": "지역 공동체 모임과 이웃 일에 시간을 보태며 유대와 생활 리듬을 다졌다.",
   "lifeAction.enjoySurplusExperience": "여유 자금({cash})과 시간을 들여 휴식과 취미·건강 회복에 숨을 돌렸다.",
   "lifeAction.enjoySurplusExperience.withCompanion": "{targetName}{targetParticle} 함께 여유 자금({cash})과 시간을 나누며 값진 휴식과 경험을 쌓았다.",

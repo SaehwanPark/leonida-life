@@ -82,6 +82,9 @@ import {
   checkEmploymentEligibility,
   createNpcCharacter,
   ensureNpcIndependentHousehold,
+  isLocallyObservableTarget,
+  isRelationshipTargetKnownAlive,
+  recordRelationshipObservation,
   releaseCharacterOrganizationMembership,
   terminateCharacterEmployment,
   upsertRelationship
@@ -114,7 +117,7 @@ export {
   type ScheduledParticipantPolicy
 };
 
-export const ENGINE_VERSION = "0.5.13" as const;
+export const ENGINE_VERSION = "0.5.14" as const;
 
 export type NurtureMode = "contact" | "gift-support" | "shared-outing";
 
@@ -325,8 +328,23 @@ function buildLifeSummary(
       lifeActionCounts[ev.actionKind] += 1;
     }
   }
-  const closeRelationshipCount = state.relationships.filter(
-    (rel) => rel.fromId === player.id && rel.closeness >= 0.7 && rel.trust >= 0.65
+  const playerUniqueRelationships = new Map<Character["id"], Relationship>();
+  for (const rel of state.relationships) {
+    if (rel.fromId !== player.id) {
+      continue;
+    }
+    const prev = playerUniqueRelationships.get(rel.toId);
+    if (prev === undefined || rel.closeness > prev.closeness || rel.trust > prev.trust) {
+      playerUniqueRelationships.set(rel.toId, rel);
+    }
+  }
+  const uniqueTargets = [...playerUniqueRelationships.values()];
+  const relationshipCount = uniqueTargets.length;
+  const livingRelationshipCount = uniqueTargets.filter(
+    (rel) => state.characters[rel.toId]?.survival.kind === "alive"
+  ).length;
+  const closeRelationshipCount = uniqueTargets.filter(
+    (rel) => rel.closeness >= 0.7 && rel.trust >= 0.65
   ).length;
   return {
     playerName: player.name,
@@ -348,7 +366,8 @@ function buildLifeSummary(
     finalArrearsCents: addCents(player.arrearsCents, household.arrearsCents),
     credentialsCount: player.credentials.length,
     legalRecordCount: player.legalRecordCount,
-    relationshipCount: state.relationships.length,
+    relationshipCount,
+    livingRelationshipCount,
     resolvedEncounterCount: state.notableChoices.length,
     finalLifeFocus: state.policy.lifeFocus ?? "balanced",
     closeRelationshipCount,
@@ -914,6 +933,7 @@ function applyQuarterlyLifeFocusEffects(params: Readonly<{
   player: Character;
   relationships: readonly Relationship[];
   hoursConsumed: number;
+  events: readonly DomainEvent[];
 }> {
   const {
     lifeFocus,
@@ -933,14 +953,14 @@ function applyQuarterlyLifeFocusEffects(params: Readonly<{
     ageMonths < ADULTHOOD_MONTHS ||
     ageMonths % 3 !== 0
   ) {
-    return { player, relationships, hoursConsumed: 0 };
+    return { player, relationships, hoursConsumed: 0, events: [] };
   }
 
   switch (lifeFocus) {
     case "career-craft": {
       const requiredHours = LIFE_FOCUS_QUARTERLY_HOURS["career-craft"];
       if ((player.employment.kind !== "employed" && player.training === null) || remainingHours < requiredHours) {
-        return { player, relationships, hoursConsumed: 0 };
+        return { player, relationships, hoursConsumed: 0, events: [] };
       }
       const trainingSkill =
         player.training !== null
@@ -970,14 +990,15 @@ function applyQuarterlyLifeFocusEffects(params: Readonly<{
           }
         },
         relationships,
-        hoursConsumed: requiredHours
+        hoursConsumed: requiredHours,
+        events: []
       };
     }
 
     case "family-care": {
       const requiredHours = LIFE_FOCUS_QUARTERLY_HOURS["family-care"];
       if (remainingHours < requiredHours) {
-        return { player, relationships, hoursConsumed: 0 };
+        return { player, relationships, hoursConsumed: 0, events: [] };
       }
       const kinKinds = new Set<Relationship["kind"]>([
         "parent",
@@ -987,29 +1008,49 @@ function applyQuarterlyLifeFocusEffects(params: Readonly<{
         "child",
         "sibling"
       ]);
-      const livingKin = relationships
+      const knownLivingKin = relationships
         .filter(
           (r) =>
             r.fromId === player.id &&
             kinKinds.has(r.kind) &&
-            characters[r.toId]?.survival.kind === "alive"
+            isRelationshipTargetKnownAlive(player, r, characters)
         )
         .sort((a, b) => b.closeness - a.closeness || a.toId.localeCompare(b.toId))[0];
-      const nextRelationships =
-        livingKin !== undefined
-          ? upsertRelationship(relationships, {
-              fromId: player.id,
-              toId: livingKin.toId,
-              closenessDelta: 0.02,
-              trustDelta: 0.015,
-              month: nextMonth
-            })
-          : relationships;
+      let nextRelationships = relationships;
+      const focusEvents: DomainEvent[] = [];
+      if (knownLivingKin !== undefined) {
+        const targetChar = characters[knownLivingKin.toId];
+        if (targetChar !== undefined && targetChar.survival.kind === "deceased") {
+          nextRelationships = recordRelationshipObservation(relationships, {
+            playerId: player.id,
+            targetId: targetChar.id,
+            knownSurvival: "deceased",
+            observedMonth: nextMonth
+          });
+          focusEvents.push({
+            kind: "npc-died",
+            month: nextMonth,
+            characterId: targetChar.id,
+            name: targetChar.name,
+            causeKey: targetChar.survival.causeKey
+          });
+        } else if (targetChar !== undefined) {
+          nextRelationships = upsertRelationship(relationships, {
+            fromId: player.id,
+            toId: knownLivingKin.toId,
+            closenessDelta: 0.02,
+            trustDelta: 0.015,
+            month: nextMonth,
+            knownSurvival: "alive",
+            lastObservedMonth: nextMonth
+          });
+        }
+      }
       const hasCoResident = household.memberIds.some(
         (mid) => mid !== player.id && characters[mid]?.survival.kind === "alive"
       );
-      if (livingKin === undefined && !hasCoResident) {
-        return { player, relationships, hoursConsumed: 0 };
+      if (knownLivingKin === undefined && !hasCoResident) {
+        return { player, relationships, hoursConsumed: 0, events: [] };
       }
       return {
         player: hasCoResident
@@ -1022,14 +1063,15 @@ function applyQuarterlyLifeFocusEffects(params: Readonly<{
             }
           : player,
         relationships: nextRelationships,
-        hoursConsumed: requiredHours
+        hoursConsumed: requiredHours,
+        events: focusEvents
       };
     }
 
     case "community-roots": {
       const requiredHours = LIFE_FOCUS_QUARTERLY_HOURS["community-roots"];
       if (remainingHours < requiredHours) {
-        return { player, relationships, hoursConsumed: 0 };
+        return { player, relationships, hoursConsumed: 0, events: [] };
       }
       const communityKinds = new Set<Relationship["kind"]>([
         "friend",
@@ -1038,13 +1080,18 @@ function applyQuarterlyLifeFocusEffects(params: Readonly<{
         "coworker"
       ]);
       const localContact = relationships
-        .filter(
-          (r) =>
-            r.fromId === player.id &&
-            communityKinds.has(r.kind) &&
-            characters[r.toId]?.survival.kind === "alive" &&
-            characters[r.toId]?.regionId === player.regionId
-        )
+        .filter((r) => {
+          if (r.fromId !== player.id || !communityKinds.has(r.kind)) {
+            return false;
+          }
+          const target = characters[r.toId];
+          return (
+            target !== undefined &&
+            target.survival.kind === "alive" &&
+            isLocallyObservableTarget(player, target) &&
+            target.regionId === player.regionId
+          );
+        })
         .sort((a, b) => b.closeness - a.closeness || a.toId.localeCompare(b.toId))[0];
       const nextRelationships =
         localContact !== undefined
@@ -1053,7 +1100,9 @@ function applyQuarterlyLifeFocusEffects(params: Readonly<{
               toId: localContact.toId,
               closenessDelta: 0.025,
               trustDelta: 0.02,
-              month: nextMonth
+              month: nextMonth,
+              knownSurvival: "alive",
+              lastObservedMonth: nextMonth
             })
           : relationships;
       return {
@@ -1066,14 +1115,15 @@ function applyQuarterlyLifeFocusEffects(params: Readonly<{
           }
         },
         relationships: nextRelationships,
-        hoursConsumed: requiredHours
+        hoursConsumed: requiredHours,
+        events: []
       };
     }
 
     case "personal-freedom": {
       const requiredHours = LIFE_FOCUS_QUARTERLY_HOURS["personal-freedom"];
       if (remainingHours < requiredHours || (player.arrearsCents as number) > 0) {
-        return { player, relationships, hoursConsumed: 0 };
+        return { player, relationships, hoursConsumed: 0, events: [] };
       }
       const nextHealth =
         player.health.condition === "chronic-strain" && player.health.recoveryMonthsRemaining >= 2
@@ -1093,7 +1143,8 @@ function applyQuarterlyLifeFocusEffects(params: Readonly<{
           }
         },
         relationships,
-        hoursConsumed: requiredHours
+        hoursConsumed: requiredHours,
+        events: []
       };
     }
   }
@@ -1928,6 +1979,10 @@ function advanceSingleMonth(
     world
   });
   updatedPlayer = lifeFocusStep.player;
+  if (lifeFocusStep.events.length > 0) {
+    events.push(...lifeFocusStep.events);
+    logAdditions.push(...lifeFocusStep.events);
+  }
   const playerHealthStep = stepCharacterHealth(
     updatedPlayer.health,
     ageYears,
@@ -2423,8 +2478,7 @@ function resolveNurtureRelationshipPlan(
     if (rel.fromId !== player.id) {
       return false;
     }
-    const target = state.characters[rel.toId];
-    return target !== undefined && target.survival.kind === "alive";
+    return isRelationshipTargetKnownAlive(player, rel, state.characters);
   });
   if (livingRelationships.length === 0) {
     return { ok: false, reason: "no-living-relationship" };
@@ -2442,7 +2496,7 @@ function resolveNurtureRelationshipPlan(
     return { ok: false, reason: "invalid-target" };
   }
   const targetChar = state.characters[chosenRel.toId];
-  if (targetChar === undefined || targetChar.survival.kind !== "alive") {
+  if (targetChar === undefined || !isRelationshipTargetKnownAlive(player, chosenRel, state.characters)) {
     return { ok: false, reason: "invalid-target" };
   }
 
@@ -3178,12 +3232,52 @@ function handlePerformAction(
       const { targetChar, cashCostCents, recipientTransferCents, closenessDelta, trustDelta, socialDelta, summaryKey } =
         planRes.plan;
 
+      if (targetChar.survival.kind === "deceased") {
+        const nextRelationships = recordRelationshipObservation(state.relationships, {
+          playerId: player.id,
+          targetId: targetChar.id,
+          knownSurvival: "deceased",
+          observedMonth: state.currentMonth
+        });
+        const actionEv: DomainEvent = {
+          kind: "life-action-taken",
+          month: state.currentMonth,
+          actionKind: "nurture-relationship",
+          targetId: targetChar.id,
+          targetName: targetChar.name,
+          cashDeltaCents: asCents(0),
+          summaryKey: "lifeAction.nurtureRelationship.remoteDeceased"
+        };
+        const diedNoticeEv: DomainEvent = {
+          kind: "npc-died",
+          month: state.currentMonth,
+          characterId: targetChar.id,
+          name: targetChar.name,
+          causeKey: targetChar.survival.causeKey
+        };
+        return {
+          kind: "accepted",
+          transition: {
+            state: {
+              ...state,
+              discretionaryHoursUsedThisMonth:
+                (state.discretionaryHoursUsedThisMonth ?? 0) + nurtureAvail.hoursRequired,
+              relationships: nextRelationships,
+              lifeLog: [...state.lifeLog, actionEv, diedNoticeEv]
+            },
+            events: [actionEv, diedNoticeEv]
+          }
+        };
+      }
+
       let nextRelationships = upsertRelationship(state.relationships, {
         fromId: player.id,
         toId: targetChar.id,
         closenessDelta,
         trustDelta,
-        month: state.currentMonth
+        month: state.currentMonth,
+        knownSurvival: "alive",
+        lastObservedMonth: state.currentMonth
       });
       if (
         state.relationships.some((r) => r.fromId === targetChar.id && r.toId === player.id)
@@ -3193,7 +3287,9 @@ function handlePerformAction(
           toId: player.id,
           closenessDelta: closenessDelta * 0.75,
           trustDelta: trustDelta * 0.75,
-          month: state.currentMonth
+          month: state.currentMonth,
+          knownSurvival: "alive",
+          lastObservedMonth: state.currentMonth
         });
       }
 

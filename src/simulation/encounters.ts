@@ -33,6 +33,7 @@ import {
   sampleWeighted,
   type RngStreams
 } from "./prng.js";
+import { isLocallyObservableTarget } from "./transitions.js";
 import {
   addChildToHousehold,
   allocateUniqueId,
@@ -424,6 +425,17 @@ function checkBoundScheduledParticipant(
   }
   const policy = sched.participantPolicy ?? "strict";
   const target = characters[sched.participantId];
+  const targetRel = relationships.find(
+    (r) => r.fromId === player.id && r.toId === sched.participantId
+  );
+  if (
+    target !== undefined &&
+    !isLocallyObservableTarget(player, target) &&
+    targetRel?.knownSurvival !== "deceased" &&
+    policy !== "rebind"
+  ) {
+    return { status: "defer" };
+  }
   if (target === undefined || target.survival.kind !== "alive") {
     return policy === "rebind"
       ? { status: "rebind" }

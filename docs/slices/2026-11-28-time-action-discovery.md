@@ -35,3 +35,9 @@
 - 2026-11-28 검증: `npm run typecheck`, `npm run lint`, `npm run validate:world` (584 한국어 키), `npm test` (21개 파일/148개 테스트), `npm run build`, `npm run test:e2e` (4개 통과), `git diff --check`. Build는 성공했으며 Zod 외부 코드의 Rollup 주석 제거 및 500KB 초과 번들 경고가 남았다. MCP는 시드 한 개의 상호작용 관측이며 표본/모델 보정 증거가 아니다.
 - 자기 감사: 명세의 연령별 UI 범위 안에서만 기본값을 정했고 실제 engine state 경계와 선택 ID로 확인했다. 기본/보조 선택 결과를 UI 계약 테스트로 확인했으며 UI/엔진 동등성은 기존 엔진을 쓰는 MCP 및 E2E 추적으로 살폈다. 저장된 세이브 모양은 바뀌지 않아 마이그레이션이 필요 없다. 120개월 완료 reason은 UI 매퍼 단위 계약으로 검증했으며 MCP `leonida-001`은 그 전에 인카운터에서 멈췄다.
 - 제품 버전은 UI 진행 조작과 정보 접근 방식의 체감 변화에 따라 `0.13.0 → 0.14.0` minor로 올렸다. 엔진·World Pack·세이브 버전은 유지한다.
+
+## 완료 요약
+
+- PR [#74](https://github.com/SaehwanPark/leonida-life/pull/74)는 2026-11-28에 필수 검사가 모두 통과한 뒤 merge commit `543616bd16eed681baa59e56716ed853e5257d51`로 `main`에 병합됐다. PR의 `Closes #66` 참조로 이슈 #66이 종료됐다.
+- 완료된 검증은 위에 기록한 대로다. 병합 상태만 갱신한 문서 전용 커밋에서는 제품 테스트·lint·typecheck·build를 다시 실행하지 않는다.
+- 원격 작업 브랜치는 병합 시 자동 삭제되지 않았으며, 슬라이스 기록을 `main`에 반영한 뒤 로컬·원격 임시 브랜치를 삭제한다.

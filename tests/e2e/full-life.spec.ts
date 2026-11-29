@@ -9,6 +9,15 @@ async function pressEnterOn(locator: Locator, page: Page): Promise<void> {
   await page.keyboard.press("Enter");
 }
 
+async function pressEnterOnProgressOption(page: Page, buttonName: string): Promise<void> {
+  const disclosure = page.locator("details").filter({ hasText: "다른 진행 간격 선택" });
+  const summary = disclosure.locator("summary");
+  if ((await disclosure.getAttribute("open")) === null) {
+    await pressEnterOn(summary, page);
+  }
+  await pressEnterOn(page.getByRole("button", { name: buttonName }), page);
+}
+
 test.describe("Leonida Life E2E (UX-01/02/03/04, LANG-01, EVT-02, SAVE-01/02)", () => {
   test("keyboard-only title, save management, full playthrough, reload, and replay", async ({
     page
@@ -48,6 +57,7 @@ test.describe("Leonida Life E2E (UX-01/02/03/04, LANG-01, EVT-02, SAVE-01/02)", 
     await expect(acceptCandidateButton).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { name: "생애 기록" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "12개월 진행" })).toBeVisible();
 
     // Help toggle via keyboard Enter
     const helpBtn = page.getByRole("button", { name: "도움말" });
@@ -63,7 +73,10 @@ test.describe("Leonida Life E2E (UX-01/02/03/04, LANG-01, EVT-02, SAVE-01/02)", 
     await expect(page.getByRole("button", { name: "세계" })).toBeFocused();
 
     // Advance via keyboard until first encounter stops progression
-    await pressEnterOn(page.getByRole("button", { name: "다음 선택까지 진행" }), page);
+    await pressEnterOnProgressOption(page, "다음 선택까지 진행");
+    await expect(page.getByRole("region", { name: "현재 상황 및 선택" })).toContainText(
+      /진행 결과: \d+개월 경과\. 새 선택이 대기해 멈췄습니다\./
+    );
     const firstChoiceBtn = page.locator("button", { hasText: /^1\./ });
     await expect(firstChoiceBtn).toBeVisible();
 
@@ -74,10 +87,11 @@ test.describe("Leonida Life E2E (UX-01/02/03/04, LANG-01, EVT-02, SAVE-01/02)", 
     const slotItem = page.locator("li", { hasText: "slot-1" });
     await expect(slotItem).toBeVisible();
     await pressEnterOn(page.getByRole("button", { name: "현재 세션으로 돌아가기" }), page);
-    const encounterPromptBefore = await page
-      .locator("section[aria-label='현재 상황 및 선택'] p")
-      .first()
-      .innerText();
+    const encounterPanel = page.getByRole("region", { name: "현재 상황 및 선택" });
+    const encounterPromptBefore = (await encounterPanel.innerText()).replace(
+      /^진행 결과:.*\n/m,
+      ""
+    ).trim();
 
     // Resolve once directly to capture expected outcome text, then reload slot-1 and verify identical outcome
     await page.keyboard.press("1");
@@ -92,10 +106,10 @@ test.describe("Leonida Life E2E (UX-01/02/03/04, LANG-01, EVT-02, SAVE-01/02)", 
     await expect(page.locator("li", { hasText: "slot-1" })).toBeVisible();
     await pressEnterOn(page.getByRole("button", { name: "불러오기" }).first(), page);
 
-    const encounterPromptAfter = await page
-      .locator("section[aria-label='현재 상황 및 선택'] p")
-      .first()
-      .innerText();
+    const encounterPromptAfter = (await encounterPanel.innerText()).replace(
+      /^진행 결과:.*\n/m,
+      ""
+    ).trim();
     expect(encounterPromptAfter).toBe(encounterPromptBefore);
 
     await page.keyboard.press("1");
@@ -130,7 +144,7 @@ test.describe("Leonida Life E2E (UX-01/02/03/04, LANG-01, EVT-02, SAVE-01/02)", 
         await page.keyboard.press("1");
         await page.keyboard.press("Enter");
       } else {
-        await pressEnterOn(page.getByRole("button", { name: "다음 선택까지 진행" }), page);
+        await pressEnterOnProgressOption(page, "다음 선택까지 진행");
       }
     }
 
@@ -183,6 +197,7 @@ test.describe("Leonida Life E2E (UX-01/02/03/04, LANG-01, EVT-02, SAVE-01/02)", 
     await pressEnterOn(page.getByRole("button", { name: "출생 후보로 돌아가기" }), page);
     await pressEnterOn(page.getByRole("button", { name: "이 삶 시작" }), page);
     await expect(page.getByText("0세 0개월")).toBeVisible();
+    await expect(page.getByText(/^진행 결과:/)).toHaveCount(0);
     await pressEnterOn(page.getByRole("button", { name: "타이틀", exact: true }), page);
     await pressEnterOn(page.getByRole("button", { name: "저장 관리" }), page);
     await expect(page.locator("li", { hasText: "slot-1" })).toBeVisible();
@@ -199,7 +214,8 @@ test.describe("Leonida Life E2E (UX-01/02/03/04, LANG-01, EVT-02, SAVE-01/02)", 
     await pressEnterOn(startLifeButton, page);
     await expect(page.getByRole("heading", { name: "출생 조건 미리보기" })).toBeFocused();
     await pressEnterOn(page.getByRole("button", { name: "이 삶 시작" }), page);
-    await pressEnterOn(page.getByRole("button", { name: "1개월 진행" }), page);
+    await pressEnterOn(page.getByRole("button", { name: "12개월 진행" }), page);
+    await expect(page.getByText("진행 결과: 1개월 경과. 생애가 끝나 멈췄습니다.")).toBeVisible();
 
     const endingHeading = page.getByRole("heading", { name: "생애 결산" });
     await expect(endingHeading).toBeFocused();
@@ -285,7 +301,7 @@ test.describe("Leonida Life E2E (UX-01/02/03/04, LANG-01, EVT-02, SAVE-01/02)", 
       await expect(startLifeButton).toBeEnabled();
       await pressEnterOn(startLifeButton, page);
       await pressEnterOn(page.getByRole("button", { name: "이 삶 시작" }), page);
-      await page.getByRole("button", { name: "다음 선택까지 진행" }).click();
+      await pressEnterOnProgressOption(page, "다음 선택까지 진행");
 
       const firstChoice = page.locator("button[data-choice-idx='0']");
       const choiceBox = await firstChoice.boundingBox();

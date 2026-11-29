@@ -47,6 +47,13 @@ import {
   getRelationshipObservationState,
   isRelationshipTargetKnownAlive
 } from "../simulation/transitions.js";
+import {
+  getAdditionalProgressOptions,
+  getProgressStopReason,
+  getRecommendedProgressMonths,
+  type ProgressDurationMonths,
+  type ProgressStopReason
+} from "./timeProgression.js";
 import styles from "./App.module.css";
 
 type AppProps = Readonly<{
@@ -103,6 +110,7 @@ export function App({ saveStore }: AppProps) {
   const [selectedOccupationId, setSelectedOccupationId] = useState("auto");
   const [selectedRelTargetId, setSelectedRelTargetId] = useState("auto");
   const [selectedNurtureMode, setSelectedNurtureMode] = useState<NurtureMode>("contact");
+  const [timeProgressMessage, setTimeProgressMessage] = useState<string | null>(null);
   const loadSeqRef = useRef(0);
   const pendingAutosaveRef = useRef<Promise<SaveSlotRecord> | null>(null);
   const randomSeedSequenceRef = useRef(0);
@@ -170,6 +178,28 @@ export function App({ saveStore }: AppProps) {
         return;
       }
       const nextState = result.transition.state;
+      if (command.kind === "advance") {
+        const elapsedMonths = nextState.currentMonth - gameState.currentMonth;
+        const stopReason = getProgressStopReason(
+          nextState.phase.kind,
+          elapsedMonths,
+          command.maxMonths
+        );
+        const stopReasonKeys: Record<ProgressStopReason, string> = {
+          choice: "ui.progressStoppedForChoice",
+          death: "ui.progressStoppedForDeath",
+          duration: "ui.progressDurationComplete",
+          limit: "ui.progressReachedLimit"
+        };
+        setTimeProgressMessage(
+          formatText(catalog, "ui.progressResult", {
+            months: elapsedMonths,
+            reason: formatText(catalog, stopReasonKeys[stopReason])
+          })
+        );
+      } else {
+        setTimeProgressMessage(null);
+      }
       setErrorMessage(null);
       setShowSaveRecovery(false);
       setGameState(nextState);
@@ -262,6 +292,7 @@ export function App({ saveStore }: AppProps) {
         return;
       }
       setGameState(nextState);
+      setTimeProgressMessage(null);
       setHasActiveSession(true);
       setSelectedChoiceIdx(0);
       setActiveTab("log");
@@ -398,6 +429,12 @@ export function App({ saveStore }: AppProps) {
     player !== undefined ? deriveAgeMonths(player.birthMonth, gameState.currentMonth) : 0;
   const ageYears =
     player !== undefined ? deriveAgeYears(player.birthMonth, gameState.currentMonth) : 0;
+  const recommendedProgressMonths = getRecommendedProgressMonths(ageYears);
+  const additionalProgressOptions = getAdditionalProgressOptions(ageYears);
+  const formatProgressButtonLabel = (months: ProgressDurationMonths): string =>
+    months === 120
+      ? formatText(catalog, "ui.advanceToChoice")
+      : formatText(catalog, "ui.advanceMonths", { months });
   const eligibleAdultOccupations = useMemo(() => {
     if (player === undefined || ageYears < 18 || ageYears >= 65 || player.employment.kind !== "unemployed") {
       return [];
@@ -541,6 +578,7 @@ export function App({ saveStore }: AppProps) {
       setErrorMessage(null);
       setShowSaveRecovery(false);
       setGameState(state);
+      setTimeProgressMessage(null);
       setHasActiveSession(true);
       setSelectedChoiceIdx(0);
       setActiveTab("log");
@@ -1732,6 +1770,11 @@ export function App({ saveStore }: AppProps) {
         aria-label={formatText(catalog, "ui.currentActionTitle")}
         aria-live="polite"
       >
+        {timeProgressMessage !== null && (
+          <p role="status" className={styles.statusMessage}>
+            {timeProgressMessage}
+          </p>
+        )}
         {gameState.phase.kind === "awaiting-choice" && activeEncounter !== null && (
           <>
             <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.currentActionTitle")}</h2>
@@ -1808,115 +1851,131 @@ export function App({ saveStore }: AppProps) {
         {gameState.phase.kind === "advancing" && (
           <>
             <h2 className={styles.sectionTitle}>{formatText(catalog, "ui.currentActionTitle")}</h2>
-            <div className={styles.formRow}>
-              <label htmlFor="policy-select">{formatText(catalog, "ui.policyLabel")}</label>
-              <select
-                id="policy-select"
-                className={styles.select}
-                value={gameState.policy.savingsFocus}
-                onChange={(e) => {
-                  const nextFocus = e.target.value as SavingsFocus;
-                  dispatchCommand({
-                    kind: "set-policy",
-                    policy: { ...gameState.policy, savingsFocus: nextFocus }
-                  });
-                }}
-              >
-                <option value="balanced">{formatText(catalog, "policy.balanced")}</option>
-                <option value="frugal">{formatText(catalog, "policy.frugal")}</option>
-                <option value="invest-savings">{formatText(catalog, "policy.invest-savings")}</option>
-              </select>
-
-              <label htmlFor="activity-select">{formatText(catalog, "ui.activityFocusLabel")}</label>
-              <select
-                id="activity-select"
-                className={styles.select}
-                value={gameState.policy.activityFocus}
-                onChange={(e) => {
-                  const nextActivity = e.target.value as ChildhoodActivityFocus;
-                  dispatchCommand({
-                    kind: "set-policy",
-                    policy: { ...gameState.policy, activityFocus: nextActivity }
-                  });
-                }}
-              >
-                <option value="balanced">{formatText(catalog, "activity.balanced")}</option>
-                <option value="study">{formatText(catalog, "activity.study")}</option>
-                <option value="workshop">{formatText(catalog, "activity.workshop")}</option>
-                <option value="social">{formatText(catalog, "activity.social")}</option>
-                <option value="household-help">{formatText(catalog, "activity.household-help")}</option>
-              </select>
-
-              {ageYears >= 18 && (
-                <>
-                  <label htmlFor="career-select">{formatText(catalog, "ui.careerFocusLabel")}</label>
-                  <select
-                    id="career-select"
-                    className={styles.select}
-                    value={gameState.policy.careerFocus}
-                    onChange={(e) => {
-                      const nextCareer = e.target.value as CareerFocus;
-                      dispatchCommand({
-                        kind: "set-policy",
-                        policy: { ...gameState.policy, careerFocus: nextCareer }
-                      });
-                    }}
-                  >
-                    <option value="steady">{formatText(catalog, "career.steady")}</option>
-                    <option value="auto-job-search">{formatText(catalog, "career.auto-job-search")}</option>
-                    <option value="prioritize-training">{formatText(catalog, "career.prioritize-training")}</option>
-                  </select>
-
-                  <label htmlFor="life-focus-select">{formatText(catalog, "ui.lifeFocusLabel")}</label>
-                  <select
-                    id="life-focus-select"
-                    className={styles.select}
-                    value={gameState.policy.lifeFocus ?? "balanced"}
-                    onChange={(e) => {
-                      const nextLifeFocus = e.target.value as LifeFocus;
-                      dispatchCommand({
-                        kind: "set-policy",
-                        policy: { ...gameState.policy, lifeFocus: nextLifeFocus }
-                      });
-                    }}
-                  >
-                    <option value="balanced">{formatText(catalog, "lifeFocus.balanced")}</option>
-                    <option value="family-care">{formatText(catalog, "lifeFocus.family-care")}</option>
-                    <option value="career-craft">{formatText(catalog, "lifeFocus.career-craft")}</option>
-                    <option value="community-roots">{formatText(catalog, "lifeFocus.community-roots")}</option>
-                    <option value="personal-freedom">{formatText(catalog, "lifeFocus.personal-freedom")}</option>
-                  </select>
-                </>
-              )}
-            </div>
+            <p className={styles.hint}>
+              {formatText(catalog, "ui.progressRecommendation", {
+                months: recommendedProgressMonths
+              })}
+            </p>
             <div className={styles.buttonRow}>
               <button
                 type="button"
                 className={cx(styles.button, styles.buttonPrimary)}
                 onClick={() => {
-                  dispatchCommand({ kind: "advance", maxMonths: 1 });
+                  dispatchCommand({
+                    kind: "advance",
+                    maxMonths: recommendedProgressMonths
+                  });
                 }}
               >
-                {formatText(catalog, "ui.advance1Month")}
+                {formatProgressButtonLabel(recommendedProgressMonths)}
               </button>
-              <button
-                type="button"
-                className={styles.button}
-                onClick={() => {
-                  dispatchCommand({ kind: "advance", maxMonths: 12 });
-                }}
-              >
-                {formatText(catalog, "ui.advance12Months")}
-              </button>
-              <button
-                type="button"
-                className={styles.button}
-                onClick={() => {
-                  dispatchCommand({ kind: "advance", maxMonths: 120 });
-                }}
-              >
-                {formatText(catalog, "ui.advanceToChoice")}
-              </button>
+            </div>
+            <details className={styles.actionDisclosure}>
+              <summary>{formatText(catalog, "ui.progressOptions")}</summary>
+              <div className={styles.actionDisclosureContent}>
+                <div className={styles.buttonRow}>
+                  {additionalProgressOptions.map((months) => (
+                    <button
+                      key={months}
+                      type="button"
+                      className={styles.button}
+                      onClick={() => {
+                        dispatchCommand({ kind: "advance", maxMonths: months });
+                      }}
+                    >
+                      {formatProgressButtonLabel(months)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </details>
+            <details className={styles.actionDisclosure}>
+              <summary>{formatText(catalog, "ui.policyOptions")}</summary>
+              <div className={styles.actionDisclosureContent}>
+                <div className={styles.formRow}>
+                  <label htmlFor="policy-select">{formatText(catalog, "ui.policyLabel")}</label>
+                  <select
+                    id="policy-select"
+                    className={styles.select}
+                    value={gameState.policy.savingsFocus}
+                    onChange={(e) => {
+                      const nextFocus = e.target.value as SavingsFocus;
+                      dispatchCommand({
+                        kind: "set-policy",
+                        policy: { ...gameState.policy, savingsFocus: nextFocus }
+                      });
+                    }}
+                  >
+                    <option value="balanced">{formatText(catalog, "policy.balanced")}</option>
+                    <option value="frugal">{formatText(catalog, "policy.frugal")}</option>
+                    <option value="invest-savings">{formatText(catalog, "policy.invest-savings")}</option>
+                  </select>
+
+                  <label htmlFor="activity-select">{formatText(catalog, "ui.activityFocusLabel")}</label>
+                  <select
+                    id="activity-select"
+                    className={styles.select}
+                    value={gameState.policy.activityFocus}
+                    onChange={(e) => {
+                      const nextActivity = e.target.value as ChildhoodActivityFocus;
+                      dispatchCommand({
+                        kind: "set-policy",
+                        policy: { ...gameState.policy, activityFocus: nextActivity }
+                      });
+                    }}
+                  >
+                    <option value="balanced">{formatText(catalog, "activity.balanced")}</option>
+                    <option value="study">{formatText(catalog, "activity.study")}</option>
+                    <option value="workshop">{formatText(catalog, "activity.workshop")}</option>
+                    <option value="social">{formatText(catalog, "activity.social")}</option>
+                    <option value="household-help">{formatText(catalog, "activity.household-help")}</option>
+                  </select>
+
+                  {ageYears >= 18 && (
+                    <>
+                      <label htmlFor="career-select">{formatText(catalog, "ui.careerFocusLabel")}</label>
+                      <select
+                        id="career-select"
+                        className={styles.select}
+                        value={gameState.policy.careerFocus}
+                        onChange={(e) => {
+                          const nextCareer = e.target.value as CareerFocus;
+                          dispatchCommand({
+                            kind: "set-policy",
+                            policy: { ...gameState.policy, careerFocus: nextCareer }
+                          });
+                        }}
+                      >
+                        <option value="steady">{formatText(catalog, "career.steady")}</option>
+                        <option value="auto-job-search">{formatText(catalog, "career.auto-job-search")}</option>
+                        <option value="prioritize-training">{formatText(catalog, "career.prioritize-training")}</option>
+                      </select>
+
+                      <label htmlFor="life-focus-select">{formatText(catalog, "ui.lifeFocusLabel")}</label>
+                      <select
+                        id="life-focus-select"
+                        className={styles.select}
+                        value={gameState.policy.lifeFocus ?? "balanced"}
+                        onChange={(e) => {
+                          const nextLifeFocus = e.target.value as LifeFocus;
+                          dispatchCommand({
+                            kind: "set-policy",
+                            policy: { ...gameState.policy, lifeFocus: nextLifeFocus }
+                          });
+                        }}
+                      >
+                        <option value="balanced">{formatText(catalog, "lifeFocus.balanced")}</option>
+                        <option value="family-care">{formatText(catalog, "lifeFocus.family-care")}</option>
+                        <option value="career-craft">{formatText(catalog, "lifeFocus.career-craft")}</option>
+                        <option value="community-roots">{formatText(catalog, "lifeFocus.community-roots")}</option>
+                        <option value="personal-freedom">{formatText(catalog, "lifeFocus.personal-freedom")}</option>
+                      </select>
+                    </>
+                  )}
+                </div>
+              </div>
+            </details>
+            <div className={styles.buttonRow}>
               {ageYears >= 18 &&
                 ageYears < 65 &&
                 player?.employment.kind === "unemployed" &&
@@ -1997,238 +2056,254 @@ export function App({ saveStore }: AppProps) {
                   </button>
                 </>
               )}
-              {ageYears >= 18 && (player?.incarceratedMonthsRemaining ?? 0) === 0 && (
-                <>
-                  <button
-                    type="button"
-                    className={styles.button}
-                    onClick={() => {
-                      dispatchCommand({ kind: "perform-action", action: "apply-benefits" });
-                    }}
-                  >
-                    {formatText(catalog, "ui.applyBenefits")}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.button}
-                    onClick={() => {
-                      dispatchCommand({ kind: "perform-action", action: "take-loan" });
-                    }}
-                  >
-                    {formatText(catalog, "ui.takeLoan")}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.button}
-                    onClick={() => {
-                      dispatchCommand({ kind: "perform-action", action: "upgrade-housing" });
-                    }}
-                  >
-                    {formatText(catalog, "ui.upgradeHousing")}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.button}
-                    onClick={() => {
-                      dispatchCommand({ kind: "perform-action", action: "downgrade-housing" });
-                    }}
-                  >
-                    {formatText(catalog, "ui.downgradeHousing")}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.button}
-                    onClick={() => {
-                      dispatchCommand({ kind: "perform-action", action: "deposit-savings" });
-                    }}
-                  >
-                    {formatText(catalog, "ui.depositSavings")}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.button}
-                    onClick={() => {
-                      dispatchCommand({ kind: "perform-action", action: "withdraw-savings" });
-                    }}
-                  >
-                    {formatText(catalog, "ui.withdrawSavings")}
-                  </button>
-                  {livingRelationships.length > 0 && (
-                    <>
-                      <select
-                        aria-label={formatText(catalog, "ui.targetRelationshipLabel")}
-                        className={styles.select}
-                        value={effectiveRelTargetId}
-                        onChange={(e) => {
-                          setSelectedRelTargetId(e.target.value);
-                        }}
-                      >
-                        <option value="auto">{formatText(catalog, "ui.targetRelationshipAuto")}</option>
-                        {livingRelationships.map((rel) => {
-                          const targetChar = gameState.characters[rel.toId];
-                          return (
-                            <option key={rel.toId} value={rel.toId}>
-                              {`${targetChar?.name ?? rel.toId} (${formatText(
-                                catalog,
-                                `relationship.${rel.kind}`
-                              )}, 유대 ${String(Math.round(rel.closeness * 100))}%)`}
-                            </option>
-                          );
-                        })}
-                      </select>
-                      <select
-                        aria-label={formatText(catalog, "ui.nurtureModeLabel")}
-                        className={styles.select}
-                        value={selectedNurtureMode}
-                        onChange={(e) => {
-                          const mode = e.target.value;
-                          if (mode === "contact" || mode === "gift-support" || mode === "shared-outing") {
-                            setSelectedNurtureMode(mode);
-                          }
-                        }}
-                      >
-                        <option value="contact">{formatText(catalog, "ui.nurtureMode.contact")}</option>
-                        <option value="gift-support">
-                          {formatText(catalog, "ui.nurtureMode.gift-support")}
-                        </option>
-                        <option value="shared-outing">
-                          {formatText(catalog, "ui.nurtureMode.shared-outing")}
-                        </option>
-                      </select>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    className={styles.button}
-                    disabled={
-                      adultActionAvailability !== null &&
-                      !adultActionAvailability.actions["nurture-relationship"].available
-                    }
-                    onClick={() => {
-                      dispatchCommand({
-                        kind: "perform-action",
-                        action: "nurture-relationship",
-                        nurtureMode: selectedNurtureMode,
-                        ...(effectiveRelTargetId !== "auto"
-                          ? { targetCharacterId: asCharacterId(effectiveRelTargetId) }
-                          : {})
-                      });
-                    }}
-                  >
-                    {formatText(catalog, "ui.nurtureRelationship")}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.button}
-                    disabled={
-                      adultActionAvailability !== null &&
-                      !adultActionAvailability.actions["community-engagement"].available
-                    }
-                    onClick={() => {
-                      dispatchCommand({ kind: "perform-action", action: "community-engagement" });
-                    }}
-                  >
-                    {formatText(catalog, "ui.communityEngagement")}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.button}
-                    disabled={
-                      adultActionAvailability !== null &&
-                      !adultActionAvailability.actions["enjoy-surplus-experience"].available
-                    }
-                    onClick={() => {
-                      dispatchCommand({
-                        kind: "perform-action",
-                        action: "enjoy-surplus-experience"
-                      });
-                    }}
-                  >
-                    {formatText(catalog, "ui.enjoySurplusExperience")}
-                  </button>
-                </>
-              )}
             </div>
+              {ageYears >= 18 && (player?.incarceratedMonthsRemaining ?? 0) === 0 && (
+                <details className={styles.actionDisclosure}>
+                  <summary>{formatText(catalog, "ui.additionalAdultActions")}</summary>
+                  <div className={styles.actionDisclosureContent}>
+                    <h3 className={styles.actionGroupTitle}>
+                      {formatText(catalog, "ui.financialHousingActions")}
+                    </h3>
+                    <div className={styles.buttonRow}>
+                      <button
+                        type="button"
+                        className={styles.button}
+                        onClick={() => {
+                          dispatchCommand({ kind: "perform-action", action: "apply-benefits" });
+                        }}
+                      >
+                        {formatText(catalog, "ui.applyBenefits")}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.button}
+                        onClick={() => {
+                          dispatchCommand({ kind: "perform-action", action: "take-loan" });
+                        }}
+                      >
+                        {formatText(catalog, "ui.takeLoan")}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.button}
+                        onClick={() => {
+                          dispatchCommand({ kind: "perform-action", action: "upgrade-housing" });
+                        }}
+                      >
+                        {formatText(catalog, "ui.upgradeHousing")}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.button}
+                        onClick={() => {
+                          dispatchCommand({ kind: "perform-action", action: "downgrade-housing" });
+                        }}
+                      >
+                        {formatText(catalog, "ui.downgradeHousing")}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.button}
+                        onClick={() => {
+                          dispatchCommand({ kind: "perform-action", action: "deposit-savings" });
+                        }}
+                      >
+                        {formatText(catalog, "ui.depositSavings")}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.button}
+                        onClick={() => {
+                          dispatchCommand({ kind: "perform-action", action: "withdraw-savings" });
+                        }}
+                      >
+                        {formatText(catalog, "ui.withdrawSavings")}
+                      </button>
+                    </div>
+                    <h3 className={styles.actionGroupTitle}>
+                      {formatText(catalog, "ui.relationshipExperienceActions")}
+                    </h3>
+                    <div className={styles.buttonRow}>
+                      {livingRelationships.length > 0 && (
+                        <>
+                          <select
+                            aria-label={formatText(catalog, "ui.targetRelationshipLabel")}
+                            className={styles.select}
+                            value={effectiveRelTargetId}
+                            onChange={(e) => {
+                              setSelectedRelTargetId(e.target.value);
+                            }}
+                          >
+                            <option value="auto">{formatText(catalog, "ui.targetRelationshipAuto")}</option>
+                            {livingRelationships.map((rel) => {
+                              const targetChar = gameState.characters[rel.toId];
+                              return (
+                                <option key={rel.toId} value={rel.toId}>
+                                  {`${targetChar?.name ?? rel.toId} (${formatText(
+                                    catalog,
+                                    `relationship.${rel.kind}`
+                                  )}, 유대 ${String(Math.round(rel.closeness * 100))}%)`}
+                                </option>
+                              );
+                            })}
+                          </select>
+                          <select
+                            aria-label={formatText(catalog, "ui.nurtureModeLabel")}
+                            className={styles.select}
+                            value={selectedNurtureMode}
+                            onChange={(e) => {
+                              const mode = e.target.value;
+                              if (mode === "contact" || mode === "gift-support" || mode === "shared-outing") {
+                                setSelectedNurtureMode(mode);
+                              }
+                            }}
+                          >
+                            <option value="contact">{formatText(catalog, "ui.nurtureMode.contact")}</option>
+                            <option value="gift-support">
+                              {formatText(catalog, "ui.nurtureMode.gift-support")}
+                            </option>
+                            <option value="shared-outing">
+                              {formatText(catalog, "ui.nurtureMode.shared-outing")}
+                            </option>
+                          </select>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        className={styles.button}
+                        disabled={
+                          adultActionAvailability !== null &&
+                          !adultActionAvailability.actions["nurture-relationship"].available
+                        }
+                        onClick={() => {
+                          dispatchCommand({
+                            kind: "perform-action",
+                            action: "nurture-relationship",
+                            nurtureMode: selectedNurtureMode,
+                            ...(effectiveRelTargetId !== "auto"
+                              ? { targetCharacterId: asCharacterId(effectiveRelTargetId) }
+                              : {})
+                          });
+                        }}
+                      >
+                        {formatText(catalog, "ui.nurtureRelationship")}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.button}
+                        disabled={
+                          adultActionAvailability !== null &&
+                          !adultActionAvailability.actions["community-engagement"].available
+                        }
+                        onClick={() => {
+                          dispatchCommand({ kind: "perform-action", action: "community-engagement" });
+                        }}
+                      >
+                        {formatText(catalog, "ui.communityEngagement")}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.button}
+                        disabled={
+                          adultActionAvailability !== null &&
+                          !adultActionAvailability.actions["enjoy-surplus-experience"].available
+                        }
+                        onClick={() => {
+                          dispatchCommand({
+                            kind: "perform-action",
+                            action: "enjoy-surplus-experience"
+                          });
+                        }}
+                      >
+                        {formatText(catalog, "ui.enjoySurplusExperience")}
+                      </button>
+                    </div>
+                  </div>
+                </details>
+              )}
             {adultTimeBudget !== null && adultActionAvailability !== null && player !== undefined && (
-              <>
-                <p className={styles.hint}>
-                  {`현재 여력: ${String(adultTimeBudget.remainingHours)}h / ${String(
-                    adultTimeBudget.totalHours
-                  )}h (자유·방향 ${String(adultTimeBudget.discretionaryHoursUsed)}h 사용) · 미납금: ${formatUsdCents(
-                    player.arrearsCents
-                  )} · 방향: ${formatText(
-                    catalog,
-                    `lifeFocus.${gameState.policy.lifeFocus ?? "balanced"}`
-                  )} (분기 ${String(
-                    LIFE_FOCUS_QUARTERLY_HOURS[gameState.policy.lifeFocus ?? "balanced"]
-                  )}h)`}
-                </p>
-                <div className={styles.hint} aria-label="개인 목표 행동 안내">
-                  {(() => {
-                    const nurture = adultActionAvailability.actions["nurture-relationship"];
-                    const comm = adultActionAvailability.actions["community-engagement"];
-                    const surplus = adultActionAvailability.actions["enjoy-surplus-experience"];
-                    const neg = adultActionAvailability.actions["negotiate-arrears"];
-                    const statusSuffix = (
-                      item: typeof nurture
-                    ): string => {
-                      if (item.available) {
-                        return "실행 가능";
-                      }
-                      if (item.cooldownMonthsRemaining > 0 && item.reason === "action-cooldown") {
-                        return `쿨타임 ${String(item.cooldownMonthsRemaining)}개월 남음`;
-                      }
-                      return item.reason !== undefined
-                        ? `불가: ${formatCommandError(catalog, item.reason)}`
-                        : "실행 불가";
-                    };
-                    const nurtureRecipient =
-                      nurture.resolvedTargetName !== undefined
-                        ? (nurture.recipientCashGainCents ?? 0) > 0
-                          ? ` · 대상 ${nurture.resolvedTargetName} (+${formatUsdCents(
-                              nurture.recipientCashGainCents ?? asCents(0)
-                            )} 수령)`
-                          : ` · 대상 ${nurture.resolvedTargetName} (현금 수령 없음)`
+              <details className={styles.actionDisclosure}>
+                <summary>{formatText(catalog, "ui.actionAvailabilityDetails")}</summary>
+                <div className={styles.actionDisclosureContent}>
+                  <p className={styles.hint}>
+                    {`현재 여력: ${String(adultTimeBudget.remainingHours)}h / ${String(
+                      adultTimeBudget.totalHours
+                    )}h (자유·방향 ${String(adultTimeBudget.discretionaryHoursUsed)}h 사용) · 미납금: ${formatUsdCents(
+                      player.arrearsCents
+                    )} · 방향: ${formatText(
+                      catalog,
+                      `lifeFocus.${gameState.policy.lifeFocus ?? "balanced"}`
+                    )} (분기 ${String(
+                      LIFE_FOCUS_QUARTERLY_HOURS[gameState.policy.lifeFocus ?? "balanced"]
+                    )}h)`}
+                  </p>
+                  <div className={styles.hint} aria-label="개인 목표 행동 안내">
+                    {(() => {
+                      const nurture = adultActionAvailability.actions["nurture-relationship"];
+                      const comm = adultActionAvailability.actions["community-engagement"];
+                      const surplus = adultActionAvailability.actions["enjoy-surplus-experience"];
+                      const neg = adultActionAvailability.actions["negotiate-arrears"];
+                      const statusSuffix = (
+                        item: typeof nurture
+                      ): string => {
+                        if (item.available) {
+                          return "실행 가능";
+                        }
+                        if (item.cooldownMonthsRemaining > 0 && item.reason === "action-cooldown") {
+                          return `쿨타임 ${String(item.cooldownMonthsRemaining)}개월 남음`;
+                        }
+                        return item.reason !== undefined
+                          ? `불가: ${formatCommandError(catalog, item.reason)}`
+                          : "실행 불가";
+                      };
+                      const nurtureRecipient =
+                        nurture.resolvedTargetName !== undefined
+                          ? (nurture.recipientCashGainCents ?? 0) > 0
+                            ? ` · 대상 ${nurture.resolvedTargetName} (+${formatUsdCents(
+                                nurture.recipientCashGainCents ?? asCents(0)
+                              )} 수령)`
+                            : ` · 대상 ${nurture.resolvedTargetName} (현금 수령 없음)`
+                          : "";
+                      const surplusUpcoming =
+                        surplus.upcomingEssentialCostCents !== undefined
+                          ? ` · 다음 달 예상 필수 생활비 ${formatUsdCents(surplus.upcomingEssentialCostCents)}`
+                          : "";
+                      const surplusWarning = surplus.opportunityCostWarning
+                        ? ` · 기회비용 주의: 지출 후 현금이 다음 달 필수 생활비보다 적거나 미납·부채(${formatUsdCents(
+                            surplus.outstandingArrearsAndDebtCents ?? asCents(0)
+                          )})가 남아 있습니다.`
                         : "";
-                    const surplusUpcoming =
-                      surplus.upcomingEssentialCostCents !== undefined
-                        ? ` · 다음 달 예상 필수 생활비 ${formatUsdCents(surplus.upcomingEssentialCostCents)}`
-                        : "";
-                    const surplusWarning = surplus.opportunityCostWarning
-                      ? ` · 기회비용 주의: 지출 후 현금이 다음 달 필수 생활비보다 적거나 미납·부채(${formatUsdCents(
-                          surplus.outstandingArrearsAndDebtCents ?? asCents(0)
-                        )})가 남아 있습니다.`
-                      : "";
-                    return (
-                      <>
-                        <div>
-                          {`돌봄·연락: ${String(nurture.hoursRequired)}h · ${formatUsdCents(
-                            nurture.cashCostCents
-                          )}${nurtureRecipient} — ${statusSuffix(nurture)}`}
-                        </div>
-                        <div>
-                          {`지역사회 활동: ${String(comm.hoursRequired)}h · $0 — ${statusSuffix(comm)}`}
-                        </div>
-                        <div>
-                          {`여유 생활·경험: ${String(surplus.hoursRequired)}h · ${formatUsdCents(
-                            surplus.cashCostCents
-                          )} (현금 ${formatUsdCents(
-                            surplus.minimumCashRequiredCents ?? asCents(80000)
-                          )} & 유동자산 ${formatUsdCents(
-                            surplus.minimumLiquidAssetsCents ?? asCents(200000)
-                          )} 이상 필요)${surplusUpcoming} — ${statusSuffix(surplus)}${surplusWarning}`}
-                        </div>
-                        {((player.arrearsCents as number) > 0 ||
-                          ((household?.arrearsCents ?? 0) as number) > 0) && (
+                      return (
+                        <>
                           <div>
-                            {`미납금 조정: ${String(neg.hoursRequired)}h · $0 — ${statusSuffix(neg)}`}
+                            {`돌봄·연락: ${String(nurture.hoursRequired)}h · ${formatUsdCents(
+                              nurture.cashCostCents
+                            )}${nurtureRecipient} — ${statusSuffix(nurture)}`}
                           </div>
-                        )}
-                      </>
+                          <div>
+                            {`지역사회 활동: ${String(comm.hoursRequired)}h · $0 — ${statusSuffix(comm)}`}
+                          </div>
+                          <div>
+                            {`여유 생활·경험: ${String(surplus.hoursRequired)}h · ${formatUsdCents(
+                              surplus.cashCostCents
+                            )} (현금 ${formatUsdCents(
+                              surplus.minimumCashRequiredCents ?? asCents(80000)
+                            )} & 유동자산 ${formatUsdCents(
+                              surplus.minimumLiquidAssetsCents ?? asCents(200000)
+                            )} 이상 필요)${surplusUpcoming} — ${statusSuffix(surplus)}${surplusWarning}`}
+                          </div>
+                          {((player.arrearsCents as number) > 0 ||
+                            ((household?.arrearsCents ?? 0) as number) > 0) && (
+                            <div>
+                              {`미납금 조정: ${String(neg.hoursRequired)}h · $0 — ${statusSuffix(neg)}`}
+                            </div>
+                          )}
+                        </>
                     );
                   })()}
+                  </div>
                 </div>
-              </>
+              </details>
             )}
           </>
         )}

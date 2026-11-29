@@ -404,6 +404,37 @@ body {
   outline-offset: 3px;
 }
 
+.actionDisclosure {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.actionDisclosure > summary {
+  width: fit-content;
+  color: var(--accent-strong);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.actionDisclosure > summary:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 3px;
+}
+
+.actionDisclosureContent {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.actionGroupTitle {
+  margin: 0;
+  color: var(--accent);
+  font-size: 15px;
+}
+
 .lifeSummaryRecordList {
   max-height: 22rem;
   overflow-y: auto;

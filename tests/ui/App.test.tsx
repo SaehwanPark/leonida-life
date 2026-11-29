@@ -147,6 +147,28 @@ describe("App UI integration (DET-01, SAVE-01/02, UX-01/02/04)", () => {
     );
   });
 
+  it("opens policy and time disclosures without changing the current month or RNG state", async () => {
+    const store = new MemorySaveStore();
+    await renderFreshLife(store);
+    const before = await store.loadSlot(AUTOSAVE_SLOT_NAME);
+    expect(before).toBeDefined();
+
+    const policySummary = screen.getByText("생활 방침 조정");
+    const progressSummary = screen.getByText("다른 진행 간격 선택");
+    fireEvent.focus(policySummary);
+    fireEvent.click(policySummary);
+    fireEvent.focus(progressSummary);
+    fireEvent.click(progressSummary);
+
+    expect(screen.getByLabelText("생활 방침")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "1개월 진행" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "다음 선택까지 진행" })).toBeInTheDocument();
+
+    const after = await store.loadSlot(AUTOSAVE_SLOT_NAME);
+    expect(after?.envelope.state.currentMonth).toBe(before?.envelope.state.currentMonth);
+    expect(after?.envelope.state.rng).toEqual(before?.envelope.state.rng);
+  });
+
   it("generates a fresh default seed after returning from a candidate preview", async () => {
     const random = vi.spyOn(Math, "random");
     random.mockReturnValueOnce(0.2).mockReturnValueOnce(0.3);
@@ -562,6 +584,7 @@ describe("App UI integration (DET-01, SAVE-01/02, UX-01/02/04)", () => {
     await renderFreshLife(store);
 
     fireEvent.click(screen.getByRole("button", { name: "12개월 진행" }));
+    fireEvent.click(screen.getByText("생활 방침 조정"));
     const selectEl = screen.getByLabelText("생활 방침");
     fireEvent.change(selectEl, { target: { value: "frugal" } });
 
@@ -935,6 +958,7 @@ describe("App UI integration (DET-01, SAVE-01/02, UX-01/02/04)", () => {
     await renderFreshLife(store);
 
     // Advance and change policy repeatedly so both routine events and resolved encounters compact cleanly
+    fireEvent.click(screen.getByText("생활 방침 조정"));
     fireEvent.change(screen.getByLabelText("생활 방침"), { target: { value: "frugal" } });
     fireEvent.change(screen.getByLabelText("활동 방향"), { target: { value: "study" } });
     fireEvent.click(screen.getByRole("button", { name: "12개월 진행" }));
